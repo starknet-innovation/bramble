@@ -244,6 +244,18 @@ export const createMultisigClient = (runtime?: RuntimeApi) => {
       });
       return refresh;
     },
+    async renameMultisig(multisigId: string, name: string): Promise<void> {
+      invalidateRefreshes();
+      const trimmed = name.trim();
+      const response = await sendMessage({
+        multisigId,
+        ...(trimmed.length === 0 ? {} : { name: trimmed }),
+        type: "wallet.renameMultisig",
+      });
+      if (!isOkResponse(response)) {
+        throw responseError(response, "rename multisig failed");
+      }
+    },
     async removeMultisig(multisigId: string, confirmHistoryRemoval = false): Promise<void> {
       invalidateRefreshes();
       const response = await sendMessage({

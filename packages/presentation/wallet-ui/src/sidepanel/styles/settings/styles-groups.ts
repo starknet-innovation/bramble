@@ -111,10 +111,9 @@ export const GROUP_STYLES = `
     button.group-icon-option[aria-pressed="true"]:not(:disabled):hover { background: var(--bramble-accent-soft); color: var(--bramble-accent); }
   }
   button.group-icon-option[aria-pressed="true"] { background: var(--bramble-accent-soft); color: var(--bramble-accent); }
-  /* Account names: one row per account — avatar, the name field with the
-     account's address and folders beneath it, and its own save control. The
-     field carries the generated name as a placeholder, so an unnamed account
-     still reads as the name the rest of the wallet shows. */
+  /* Account names: one row per account or multisig — avatar, the name field
+     with the address beneath it, and its own save control. The placeholder is
+     the name used when the field is empty. */}
   .account-name-list {
     background: var(--bramble-panel);
     border-radius: ${RADIUS.lg};

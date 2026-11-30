@@ -205,6 +205,12 @@ describe("walletEventBroadcasts", () => {
     }
   });
 
+  test("a multisig display-name change does not announce accountsChanged", () => {
+    // The name is local. Connected sites see the address, not the label, and
+    // setAccountLabel follows the same rule.
+    expect(walletEventBroadcasts({ type: "wallet.renameMultisig" }, { ok: true })).toEqual([]);
+  });
+
   test("announces removal of a multisig so pages drop that account", () => {
     expect(walletEventBroadcasts({ type: "wallet.removeMultisig" }, { ok: true })).toEqual([
       accountsChanged,

@@ -251,7 +251,12 @@ export const hydrateView = async (deps: HydrateDeps): Promise<void> => {
     walletBalanceView || activeView === "multisig-home" || activeView === "multisig-propose";
   const activityView =
     activeView === "activity" || activeView === "home" || activeView === "multisig-home";
-  const registryView = cache.multisigsNetworkId !== status.networkId || activeView === "multisigs";
+  // Manage accounts renames multisigs. Their names live on this registry, so
+  // that screen reloads it; a preferences refresh would keep the old name.
+  const registryView =
+    cache.multisigsNetworkId !== status.networkId ||
+    activeView === "multisigs" ||
+    activeView === "account";
   const multisigBalanceView =
     selectedMultisigId !== null &&
     (activeView === "multisig-home" ||

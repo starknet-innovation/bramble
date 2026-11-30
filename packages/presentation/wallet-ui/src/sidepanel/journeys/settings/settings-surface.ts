@@ -10,6 +10,7 @@ import { bindFindAccounts } from "./find-accounts-ui";
 import { bindImportKey } from "./import-key-ui";
 import { bindImportPhrase } from "./import-phrase-ui";
 import { bindLanguage } from "./language-ui";
+import { bindMultisigNames } from "./multisig-name-ui";
 import { bindPrivacyUnlock } from "./privacy-unlock";
 import {
   bindAccountLabel,
@@ -28,13 +29,16 @@ import {
  * `setExpandedGroup` and `setOpenAssign` exist because a full-shell repaint would
  * otherwise close the editor the user is typing in.
  */
-export type SettingsSurfaceDeps = SettingsUiDeps;
+export type SettingsSurfaceDeps = SettingsUiDeps & {
+  readonly renameMultisig: (multisigId: string, name: string) => Promise<void>;
+};
 
 /**
  * Binds every settings control against one shared dependency object.
  */
 export const bindSettingsSurface = (deps: SettingsSurfaceDeps): void => {
   bindAccountLabel(deps);
+  bindMultisigNames(deps);
   bindAccountVisibility(deps);
   bindAddAccount(deps);
   bindImportKey(deps);
