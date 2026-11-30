@@ -284,8 +284,14 @@ class LedgerSigner(
                     }
                 device = null
                 when {
-                    checked is OsGateResult.Passed && cancelled -> checked.link.close()
-                    checked is OsGateResult.Refused && !cancelled -> gateRefusal = checked.reason
+                    checked is OsGateResult.Passed && cancelled -> {
+                        checked.link.close()
+                    }
+
+                    checked is OsGateResult.Refused && !cancelled -> {
+                        gateRefusal = checked.reason
+                    }
+
                     checked is OsGateResult.Passed -> {
                         verified.ids += ledger.id
                         gateRefusal = null

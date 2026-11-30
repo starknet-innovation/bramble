@@ -191,7 +191,7 @@ class LedgerSignerTest {
         }
 
     @Test
-    fun pageGoneDuringConnectDropsItsLateResult() =
+    fun pageGoneDropsLateLink() =
         runBlocking {
             val gate = CompletableDeferred<Unit>()
             val late = ReplayDevice(recordedExchanges())
