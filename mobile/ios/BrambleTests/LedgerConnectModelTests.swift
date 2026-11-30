@@ -49,29 +49,33 @@ final class LedgerConnectModelTests: XCTestCase {
         XCTAssertTrue(model.chosen.isEmpty)
     }
 
-    func testReadyReadsReadysSchemeAsArgentAccounts() async throws {
-        let picked = try picker(.ready) { _ in LedgerActivity(deployed: .present, funded: .absent) }
-        await picked.model.choose(ledger)
-        let row = try XCTUnwrap(picked.model.rows.first)
-        XCTAssertEqual(picked.model.rows.count, 1)
-        XCTAssertEqual(row.candidate.request.scheme, .ready)
-        XCTAssertEqual(row.family, .argent)
-        XCTAssertEqual(row.candidate.request.publicKeyX, Self.ready0)
-        XCTAssertEqual(row.status, "Deployed on Starknet")
-        XCTAssertEqual(picked.model.chosen, [row.candidate.request])
-        XCTAssertEqual(LedgerCopy.title(picked.model), "Select Ready accounts")
-        XCTAssertEqual(picked.model.groups.map(\.title), ["Ready accounts"])
+    func testReadyPlacesArgentAndBraavosAtTheSamePath() async throws {
+        let ready = try Self.address(.ready, Self.ready0, .argent)
+        let deployed = LedgerActivity(deployed: .present, funded: .absent)
+        for state in [deployed, LedgerActivity(deployed: .absent, funded: .absent), .unknown] {
+            let picked = try picker(.ready) { address in address == ready ? deployed : state }
+            let model = picked.model
+            await model.choose(ledger)
+            XCTAssertEqual(model.rows.map(\.family), [.argent, .braavos])
+            XCTAssertTrue(model.rows.allSatisfy { $0.candidate.request.scheme == .ready })
+            XCTAssertTrue(model.rows.allSatisfy { $0.candidate.request.publicKeyX == Self.ready0 })
+            XCTAssertEqual(model.rows.first?.id, ready)
+            XCTAssertEqual(model.groups.map(\.title), ["Ready accounts", "Braavos accounts"])
+            XCTAssertEqual(model.rows.last?.selectable, state.active)
+            XCTAssertEqual(model.chosen.map(\.family), state.active ? [.argent, .braavos] : [.argent])
+        }
     }
 
     func testFirstRunReadsBothSchemes() async throws {
         let picked = try picker(.firstRun)
         await picked.model.choose(ledger)
         let rows = picked.model.rows
-        XCTAssertEqual(rows.map(\.family), [.openZeppelin, .argent, .argent])
-        XCTAssertEqual(rows.map(\.candidate.request.scheme), [.bramble, .bramble, .ready])
+        XCTAssertEqual(rows.map(\.family), [.openZeppelin, .argent, .argent, .braavos])
+        XCTAssertEqual(rows.map(\.candidate.request.scheme), [.bramble, .bramble, .ready, .ready])
         // An unused Argent account at Bramble's path is left out beside Ready's.
-        XCTAssertEqual(picked.model.groups.map(\.title), ["Bramble accounts", "Ready accounts"])
-        XCTAssertEqual(picked.model.groups.last?.rows.map(\.candidate.request.scheme), [.ready])
+        XCTAssertEqual(picked.model.groups.map(\.title), ["Bramble accounts", "Ready accounts", "Braavos accounts"])
+        let ready = picked.model.groups.first { $0.title == "Ready accounts" }
+        XCTAssertEqual(ready?.rows.map(\.candidate.request.scheme), [.ready])
     }
 
     func testShowMoreReadsTheNextPage() async throws {

@@ -20,18 +20,14 @@ object LedgerCopy {
     const val OPTION_DETAIL = "Connect a Ledger and pick its accounts."
 
     /** Import's Ready Ledger option. */
-    const val READY_TITLE = "Ready Ledger account"
+    const val READY_TITLE = "Ready or Braavos Ledger account"
 
     /** Its detail. */
-    const val READY_DETAIL = "Bring over a Ledger account created in Ready (Argent X)."
+    const val READY_DETAIL = "Import an existing account."
 
     /** The screen's heading (`pickerCopy` once the list shows). */
     fun title(model: LedgerConnectModel): String =
-        when {
-            model.stage != LedgerStage.Picking -> CONNECT_TITLE
-            model.route == LedgerRoute.READY -> "Select Ready accounts"
-            else -> "Select accounts"
-        }
+        if (model.stage == LedgerStage.Picking) "Select accounts" else CONNECT_TITLE
 
     /** The lede under the heading. */
     fun lede(model: LedgerConnectModel): String =

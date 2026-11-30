@@ -11,12 +11,15 @@ extension WalletStore {
     /// so onboarding moves on and a retry never meets "a wallet already exists".
     func createLedgerWallet(password: String, requests: [LedgerAccountRequest]) async throws {
         guard let first = requests.first else { throw LedgerWalletError.noAccounts }
+        let activity = try await ledgerActivityReplies(for: requests)
         let core = core
         let failed: Int
         do {
             failed = try await work {
-                let record = try core.createLedgerWallet(password: password, request: first)
-                let refused = requests.dropFirst().filter { (try? core.addLedgerAccount(request: $0)) == nil }.count
+                let record = try core.createLedgerWallet(password: password, request: first, activity: activity[0])
+                let refused = zip(requests.dropFirst(), activity.dropFirst()).filter { request, replies in
+                    (try? core.addLedgerAccount(request: request, activity: replies)) == nil
+                }.count
                 if requests.count > 1 { try? core.selectAccount(accountId: record.id) }
                 return refused
             }
@@ -36,14 +39,37 @@ extension WalletStore {
     /// Adds the picked Ledger accounts to the unlocked wallet; the last one added is active, as
     /// each add makes its account active.
     func addLedgerAccounts(_ requests: [LedgerAccountRequest]) async throws {
+        let activity = try await ledgerActivityReplies(for: requests)
         let core = core
         try await work {
-            for request in requests { _ = try core.addLedgerAccount(request: request) }
+            for (request, replies) in zip(requests, activity) {
+                _ = try core.addLedgerAccount(request: request, activity: replies)
+            }
         }
         scheduleIdleLock()
         await reloadAccounts()
         await refreshBalances(reset: true)
         notify(requests.count == 1 ? "Account added" : "\(requests.count) accounts added")
+    }
+
+    /// Recheck picked Braavos accounts at the vault boundary. Each account's replies stay in
+    /// its own batch. A failed read gives the core no evidence, so it refuses the import.
+    private func ledgerActivityReplies(for requests: [LedgerAccountRequest]) async throws -> [[RpcResponse]] {
+        let generation = lockGeneration
+        var activity: [[RpcResponse]] = []
+        for request in requests {
+            guard request.family == .braavos else {
+                activity.append([])
+                continue
+            }
+            let network = endpointNetwork(request.network, wallet: core)
+            let reads = try ledgerAccountActivityRequests(request: request)
+            let replies = try? await rpc.send(reads, on: network)
+            try Task.checkCancellation()
+            guard lockGeneration == generation else { throw CoreError.Locked }
+            activity.append(replies ?? [])
+        }
+        return activity
     }
 
     /// Whether the unlocked wallet has a recovery phrase; a Ledger-only wallet has none and hides

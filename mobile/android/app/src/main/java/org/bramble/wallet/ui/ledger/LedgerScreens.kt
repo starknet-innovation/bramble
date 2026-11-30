@@ -187,10 +187,7 @@ fun LedgerConnectAction(
     }
 }
 
-/**
- * `ledgerAccountPicker`: the route's groups (Bramble and Argent or Ready accounts, each a
- * disclosure that opens once it has an active account), or Ready's one list, then "Show more".
- */
+/** Family groups and "Show more". On the Ready and Braavos route both lists are visible. */
 @Composable
 private fun LedgerAccountList(model: LedgerConnectModel) {
     val scope = rememberCoroutineScope()

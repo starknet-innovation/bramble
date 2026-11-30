@@ -50,7 +50,7 @@ fun LedgerOnboardingStep(
 }
 
 /**
- * Add account's "Ledger account" ([LedgerRoute.BRAMBLE]) and Import's "Ready Ledger account"
+ * Add account's "Ledger account" ([LedgerRoute.BRAMBLE]) and Import's "Ready or Braavos Ledger account"
  * ([LedgerRoute.READY]), twin of iOS `LedgerAddAccountFlow`: connect, pick, add.
  */
 @Composable

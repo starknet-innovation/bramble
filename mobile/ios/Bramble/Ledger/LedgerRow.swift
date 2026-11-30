@@ -2,7 +2,7 @@ import BrambleCore
 import Foundation
 
 /// Which accounts a Ledger flow reads (`onboard-session.ts`): Add account's "Ledger account" reads
-/// Bramble's scheme, "Ready Ledger account" reads Ready's, and first-run setup reads both.
+/// Bramble's scheme, "Ready or Braavos Ledger account" reads Ready's, and first-run setup reads both.
 enum LedgerRoute: Equatable {
     case bramble, ready, firstRun
 
@@ -19,10 +19,9 @@ enum LedgerRoute: Equatable {
         }
     }
 
-    /// The families a key read at `scheme` is placed as. The extension also places a Ready-scheme
-    /// key as Braavos; the core refuses Braavos Ledger accounts, so mobile does not.
+    /// The families a key read at `scheme` is placed as. Ready and Braavos share a scheme.
     static func families(_ scheme: LedgerScheme) -> [AccountFamily] {
-        scheme == .bramble ? [.openZeppelin, .argent] : [.argent]
+        scheme == .bramble ? [.openZeppelin, .argent] : [.argent, .braavos]
     }
 }
 
@@ -57,8 +56,8 @@ struct LedgerRow: Equatable, Identifiable {
     var active: Bool { activity?.active == true }
     private var atBramblePath: Bool { family == .argent && candidate.request.scheme == .bramble }
 
-    /// `ledgerCandidateSelectable`: never a held account; an Argent one only when it is active,
-    /// since adding an unused one would deploy a family Bramble does not create.
+    /// `ledgerCandidateSelectable`: never a held account; Argent and Braavos require activity
+    /// because Bramble only creates OpenZeppelin accounts.
     var selectable: Bool {
         !existing && (family == .openZeppelin || active)
     }
@@ -89,6 +88,9 @@ struct LedgerRow: Equatable, Identifiable {
         }
         // The check ran but could not read the deployment: never "Checking…" forever.
         if activity.deployed == .unknown { return Self.unchecked }
+        if family == .braavos {
+            return "No on-chain activity found — Bramble only imports existing Braavos accounts"
+        }
         if family == .argent {
             return candidate.request.scheme == .ready
                 ? "No on-chain activity found — Bramble only imports existing Ready accounts"
@@ -98,7 +100,7 @@ struct LedgerRow: Equatable, Identifiable {
     }
 }
 
-/// One group of the picker (`candidateGroup`, or Ready's flat list).
+/// One family group of the Ledger picker.
 struct LedgerGroup: Equatable {
     let title: String
     let rows: [LedgerRow]
@@ -107,12 +109,11 @@ struct LedgerGroup: Equatable {
 
     var detected: Int { rows.filter(\.active).count }
 
-    /// The groups `rows` form for `route`: Ready's one list, or Bramble then Argent accounts. When
+    /// The groups `rows` form, in family order. When
     /// one group holds both paths' Argent accounts, an unused one at Bramble's path is left out,
     /// unless its balance read failed, so the failure is said, not hidden.
-    static func groups(_ rows: [LedgerRow], route: LedgerRoute) -> [Self] {
-        if route == .ready { return [Self(title: "Ready accounts", rows: rows, namingPath: false)] }
-        return [AccountFamily.openZeppelin, .argent].compactMap { family in
+    static func groups(_ rows: [LedgerRow]) -> [Self] {
+        [AccountFamily.openZeppelin, .argent, .braavos].compactMap { family in
             let members = rows.filter { $0.family == family }
             guard !members.isEmpty else { return nil }
             let atBramble = { (row: LedgerRow) in
@@ -131,7 +132,20 @@ struct LedgerGroup: Equatable {
                 }
                 .map(\.element)
             let ready = family == .argent && members.contains { !atBramble($0) }
-            let name = family == .openZeppelin ? "Bramble" : ready ? "Ready" : "Argent"
+            let name: String
+            switch family {
+            case .openZeppelin:
+                name = "Bramble"
+
+            case .argent:
+                name = ready ? "Ready" : "Argent"
+
+            case .braavos:
+                name = "Braavos"
+
+            default:
+                return nil
+            }
             return Self(title: "\(name) accounts", rows: sorted, namingPath: mixed)
         }
     }

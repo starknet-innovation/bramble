@@ -211,7 +211,7 @@ class LedgerConnectModel(
         get() = rows.filter { it.selectable && it.id in selected }.map { it.candidate.request }
 
     /** The picker's groups for this route. */
-    val groups: List<LedgerGroup> get() = LedgerGroup.groups(rows, route)
+    val groups: List<LedgerGroup> get() = LedgerGroup.groups(rows)
 
     /** Picks or unpicks [row]; a row that cannot be picked is ignored. */
     fun toggle(row: LedgerRow) {

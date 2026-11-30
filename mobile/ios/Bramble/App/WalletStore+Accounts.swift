@@ -4,6 +4,9 @@ import BrambleCore
 /// labels, groups, the network switch, and which index a new account takes. This layer only
 /// refreshes the public records it renders and reports outcomes in the extension's words.
 extension WalletStore {
+    /// The active account on the selected network.
+    var account: AccountRecord? { activeRecord }
+
     /// Re-reads records, groups, and the active account. With `ensure`, first runs the network
     /// switch rule so the selected network always has an active account.
     func reloadAccounts(ensure: Bool = false) async {

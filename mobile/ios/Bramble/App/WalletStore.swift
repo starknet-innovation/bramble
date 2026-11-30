@@ -31,6 +31,8 @@ final class WalletStore {
     /// an account (send, deploy, activity) names it by `activeRecord.id`, never by index.
     var activeRecord: AccountRecord?
     private(set) var busy = false
+    /// Cancels a Ledger import when its activity reads outlive this session.
+    @ObservationIgnored private(set) var lockGeneration = 0
     /// Words of a just-created wallet, or of one whose backup is still pending (revealed through
     /// the core's password-checked path); never persisted, cleared on finish or lock.
     private(set) var pendingBackup: [String] = []
@@ -70,7 +72,7 @@ final class WalletStore {
     }
 
     let core: WalletCore
-    let rpc = RpcClient()
+    let rpc: RpcClient
     @ObservationIgnored private var browserRequests: DappRequestSink?
 
     /// Wallet card, contacts, shared accounts, and Nostr coordination (public state only).
@@ -79,8 +81,9 @@ final class WalletStore {
     /// for Home, Activity and Send (mobile/docs/portfolio-activity.md).
     let portfolio: PortfolioStore
 
-    init(core: WalletCore) {
+    init(core: WalletCore, rpc: RpcClient = RpcClient()) {
         self.core = core
+        self.rpc = rpc
         portfolio = PortfolioStore(activity: core.activityBook()) { [core] network, preferences in
             core.explorerFallbackAllowed(network: network, preferences: preferences)
         }
@@ -109,9 +112,6 @@ final class WalletStore {
 
     /// The header's network label, as the side panel's `.account-network-label`.
     var networkLabel: String { network == .mainnet ? "Starknet" : "Sepolia" }
-
-    /// The active account on the selected network.
-    var account: AccountRecord? { activeRecord }
 
     /// Runs PBKDF2-bound core work off the main actor.
     func work<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
@@ -204,6 +204,7 @@ final class WalletStore {
     }
 
     func lock() {
+        lockGeneration += 1
         idleTimer?.cancel()
         observationTicker?.cancel()
         observationTicker = nil
@@ -439,6 +440,12 @@ func describe(_ error: Error) -> String {
 
     case .BiometricInvalidated:
         BrambleCopy.biometricInvalidated.replacingOccurrences(of: "{biometry}", with: BiometricKeychain.name)
+
+    case .InvalidInput(let reason) where reason == "braavos ledger account not found":
+        FriendlyError.message(reason)
+
+    case .Rpc(let reason) where reason == "braavos ledger account status unavailable":
+        FriendlyError.message(reason)
 
     case .InvalidInput(let reason):
         redactEndpoints(text: reason.prefix(1).uppercased() + reason.dropFirst())

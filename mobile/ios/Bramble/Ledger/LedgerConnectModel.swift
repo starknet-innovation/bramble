@@ -105,7 +105,7 @@ final class LedgerConnectModel {
 
     /// The picker's groups for this route.
     var groups: [LedgerGroup] {
-        LedgerGroup.groups(rows, route: route)
+        LedgerGroup.groups(rows)
     }
 
     func toggle(_ row: LedgerRow) {

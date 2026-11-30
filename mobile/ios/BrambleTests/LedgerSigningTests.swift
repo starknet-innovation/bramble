@@ -217,7 +217,7 @@ final class LedgerSigningTests: XCTestCase {
             family: .openZeppelin,
             keys: [LedgerKey(scheme: .bramble, accountIndex: 0, publicKeyX: key)]
         ).first)
-        let record = try core.createLedgerWallet(password: testPassword, request: candidate.request)
+        let record = try core.createLedgerWallet(password: testPassword, request: candidate.request, activity: [])
         if key == Self.key0 {
             // A second Ledger account, made active: the plan below is for one that is not.
             let other = try XCTUnwrap(ledgerAccountCandidates(
@@ -225,7 +225,7 @@ final class LedgerSigningTests: XCTestCase {
                 family: .openZeppelin,
                 keys: [LedgerKey(scheme: .bramble, accountIndex: 1, publicKeyX: Self.key1)]
             ).first)
-            _ = try core.addLedgerAccount(request: other.request)
+            _ = try core.addLedgerAccount(request: other.request, activity: [])
             XCTAssertNotEqual(try core.activeAccount()?.id, record.id)
         }
         let node = MockNode()

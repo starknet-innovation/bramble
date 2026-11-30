@@ -283,6 +283,7 @@ class DappRequestSinkTest {
                     0u,
                     "0x1ed6e5",
                 ),
+                emptyList(),
             )
         assertTrue(ledger.ledger)
         val noRpc = RpcPost { _, _, _ -> throw AssertionError("no read expected") }

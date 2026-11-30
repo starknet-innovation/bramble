@@ -8,13 +8,13 @@ enum LedgerCopy {
     static let connectTitle = "Connect a Ledger"
     static let lede = "Unlock your Ledger and open the Starknet app."
     static let optionDetail = "Connect a Ledger and pick its accounts."
-    static let readyTitle = "Ready Ledger account"
-    static let readyDetail = "Bring over a Ledger account created in Ready (Argent X)."
+    static let readyTitle = "Ready or Braavos Ledger account"
+    static let readyDetail = "Import an existing account."
 
     /// The screen's heading (`pickerCopy` once the list shows).
     static func title(_ model: LedgerConnectModel?) -> String {
         guard let model, model.stage == .picking else { return connectTitle }
-        return model.route == .ready ? "Select Ready accounts" : "Select accounts"
+        return "Select accounts"
     }
 
     /// The lede under the heading.
@@ -141,8 +141,7 @@ struct LedgerConnectAction: View {
     }
 }
 
-/// `ledgerAccountPicker`: the route's groups (Bramble and Argent or Ready accounts, each a
-/// disclosure that opens once it has an active account), or Ready's one list, then "Show more".
+/// Family groups and "Show more". On the Ready and Braavos route both lists are visible.
 private struct LedgerAccountList: View {
     let model: LedgerConnectModel
     @State private var opened: Set<String> = []

@@ -95,7 +95,7 @@ class DappLedgerSignTest {
         val core = WalletCore(dir.absolutePath, DeviceClock(context.contentResolver))
         val key = LedgerKey(LedgerScheme.BRAMBLE, 0u, KEY0)
         val candidate = ledgerAccountCandidates(NetworkId.MAINNET, AccountFamily.OPEN_ZEPPELIN, listOf(key)).first()
-        val record = core.createLedgerWallet("a strong password", candidate.request)
+        val record = core.createLedgerWallet("a strong password", candidate.request, emptyList())
         val sink = DappRequestSink(core, signer = device, http = { HttpOutcome(0u, null, null, false) })
         sink.answer(DappRequest(origin, id, "wallet_requestAccounts"), NetworkId.MAINNET)
         sink.approve(sink.cards.single(), record.id)
