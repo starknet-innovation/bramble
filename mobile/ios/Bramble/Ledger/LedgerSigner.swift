@@ -151,7 +151,12 @@ final class LedgerSigner: DeviceSigning {
         end()
     }
 
-    func finish() { end() }
+    /// The plan left the device, or the page that asked is gone: ends the link and every wait, and
+    /// drops a connect still in flight, so its late result cannot bring the sheet back.
+    func finish() {
+        cancelled = active || cancelled
+        end()
+    }
 
     /// The wallet locked: end everything and forget the session's Ledger.
     func close() {

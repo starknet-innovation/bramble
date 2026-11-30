@@ -191,6 +191,27 @@ class LedgerSignerTest {
         }
 
     @Test
+    fun pageGoneDuringConnectDropsItsLateResult() =
+        runBlocking {
+            val gate = CompletableDeferred<Unit>()
+            val late = ReplayDevice(recordedExchanges())
+            val signer =
+                LedgerSigner(Scanner(listOf(ledger)), osGate = null) {
+                    gate.await()
+                    late
+                }
+            val answer = async(Dispatchers.Default) { signer.exchange(VERSION_APDU, null) }
+            until { signer.stage == LedgerSignStage.Scanning }
+            signer.choose(ledger)
+            until { signer.stage == LedgerSignStage.Connecting(ledger) }
+            signer.finish()
+            gate.complete(Unit)
+            assertEquals("a page that is gone is a cancel", null, answer.await())
+            assertEquals("the sheet stays closed", LedgerSignStage.Idle, signer.stage)
+            assertTrue("the late link is closed", late.closed)
+        }
+
+    @Test
     fun refusedPermissionIsNoDevice() =
         runBlocking {
             val signer =

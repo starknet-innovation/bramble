@@ -220,7 +220,12 @@ class LedgerSigner(
         }
     }
 
+    /**
+     * The plan left the device, or the page that asked is gone: ends the link and every wait, and
+     * drops a connect still in flight, so its late result cannot bring the sheet back.
+     */
     override fun finish() {
+        if (stage != LedgerSignStage.Idle) cancelled = true
         scanner.stopScan()
         scanner.changed = null
         device?.close()

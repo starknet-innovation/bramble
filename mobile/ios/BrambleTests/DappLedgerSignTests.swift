@@ -93,6 +93,11 @@ final class DappLedgerSignTests: XCTestCase {
 
     // MARK: Fixtures
 
+    /// A fixture step that did not happen: it fails the test, so a regression is never skipped.
+    private enum RigError: Error {
+        case missing(String)
+    }
+
     private func rig(_ configure: (TypedDataLedger) -> Void = { _ in /* Answers every request. */ }) throws -> Rig {
         let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
         let core = try WalletCore(dataDir: dir.path, clock: DeviceClock())
@@ -113,12 +118,12 @@ final class DappLedgerSignTests: XCTestCase {
         ) { _ in device }
         let sink = DappRequestSink(core: core, rpc: NoRpc(), signer: signer, http: NoNetwork())
         guard case .held = sink.answer(request("wallet_requestAccounts"), shown: .mainnet) else {
-            throw XCTSkip("expected a connect card")
+            throw RigError.missing("connect card")
         }
         _ = sink.approve(try XCTUnwrap(sink.cards.first), accountId: record.id)
         let sign = sink.answer(request("wallet_signTypedData", typedData), shown: .mainnet)
         guard case let .held(requestId) = sign else {
-            throw XCTSkip("expected a sign card")
+            throw RigError.missing("sign card")
         }
         return Rig(
             sink: sink,
