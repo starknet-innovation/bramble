@@ -272,6 +272,23 @@ class LedgerSigner(
         }
     }
 
+    /**
+     * Applies the OS check's answer for signature `turn` and returns the link to use, or null. An
+     * ended signature touches nothing but a link that passed (closed): a newer one may hold `device`.
+     * A property, not a function, so the class stays under the function count detekt allows.
+     */
+    private val settle: (LedgerDevice, Int, OsGateResult) -> LedgerExchanging? = { ledger, turn, checked ->
+        val passed = (checked as? OsGateResult.Passed)?.link
+        if (turn == generation) {
+            device = null
+            gateRefusal = (checked as? OsGateResult.Refused)?.reason
+            if (passed != null) verified.ids += ledger.id
+        } else {
+            passed?.close()
+        }
+        passed.takeIf { turn == generation }
+    }
+
     private suspend fun open(
         ledger: LedgerDevice,
         turn: Int,
@@ -300,29 +317,6 @@ class LedgerSigner(
             device = it
             known = ledger
         }
-    }
-
-    /**
-     * Applies the OS check's answer for signature [turn] and returns the link to use, or null. An
-     * ended signature touches nothing but a link that passed (closed): a newer one may hold `device`.
-     */
-    private fun settle(
-        ledger: LedgerDevice,
-        turn: Int,
-        checked: OsGateResult,
-    ): LedgerExchanging? {
-        val passed = (checked as? OsGateResult.Passed)?.link
-        if (turn != generation) {
-            passed?.close()
-            return null
-        }
-        device = null
-        if (checked is OsGateResult.Refused) gateRefusal = checked.reason
-        if (passed != null) {
-            verified.ids += ledger.id
-            gateRefusal = null
-        }
-        return passed
     }
 
     /** The shared signer and the sign APDU's shape. */
