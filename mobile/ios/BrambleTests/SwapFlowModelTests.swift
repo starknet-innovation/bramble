@@ -187,10 +187,11 @@ final class SwapFlowModelTests: XCTestCase {
         await model.requestQuote()
         await model.reviewSwap()
         XCTAssertEqual(model.stage, .review)
-        let retrying = Task { await model.retryFee() }
-        await Task.yield()
-        await model.confirm()
-        await retrying.value
+        let estimates = node.posts.count { $0.method == "starknet_estimateFee" }
+        node.onEstimate = { await model.confirm() }
+        await model.retryFee()
+        node.onEstimate = nil
+        XCTAssertGreaterThan(node.posts.count { $0.method == "starknet_estimateFee" }, estimates)
         XCTAssertFalse(node.posts.contains(where: \.write), "the retry's re-estimate owns the review")
         XCTAssertEqual(model.stage, .review)
     }

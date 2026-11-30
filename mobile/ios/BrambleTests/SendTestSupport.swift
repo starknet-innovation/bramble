@@ -91,6 +91,8 @@ final class MockNode: RpcTransport, @unchecked Sendable {
     var deployEstimate: [String: String] = [:]
     /// Runs before a `starknet_call` is answered, e.g. to edit the field while a name resolves.
     var onCall: (@Sendable () async -> Void)?
+    /// Runs before a fee estimate is answered, while the model still owns the retry.
+    var onEstimate: (@Sendable () async -> Void)?
     /// Runs before a write is answered, e.g. to background the app while the write is in flight.
     var onWrite: (@Sendable () async -> Void)?
 
@@ -105,6 +107,7 @@ final class MockNode: RpcTransport, @unchecked Sendable {
         if write, failWrites { throw RpcTransportFailure.unreachable }
         if write, let onWrite { await onWrite() }
         if method == "starknet_call", let onCall { await onCall() }
+        if method == "starknet_estimateFee", let onEstimate { await onEstimate() }
         let notFound: [String: Any] = ["error": ["code": Self.contractNotFoundCode, "message": "Contract not found"]]
         let answer: [String: Any]
         switch method {
