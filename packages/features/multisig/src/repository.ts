@@ -129,7 +129,9 @@ export type MultisigStore = {
   /**
    * `upsertMultisig` that never adds a record: a missing id is `invalid`. Reads
    * off the active-state lane enrich through it, so a late write cannot
-   * re-create a record the user removed meanwhile (Sherlock 225).
+   * re-create a record the user removed meanwhile (Sherlock 225). The incoming
+   * name is ignored, so a rename or a clear survives an enrich that still
+   * holds the name it read before its chain round trip.
    */
   readonly enrichMultisig: (
     record: ArgentMultisigRecord,
@@ -290,9 +292,10 @@ const createStoreMethods = (
     return commitAuthorized(read, write, isAuthorized, (shape) => upsertIntentIn(shape, record));
   },
   async enrichMultisig(record, isAuthorized = () => true) {
+    const { name: _name, ...withoutName } = record;
     return commitAuthorized(read, write, isAuthorized, (shape) =>
       shape.multisigs.some((stored) => stored.id === record.id)
-        ? upsertMultisigIn(shape, record)
+        ? upsertMultisigIn(shape, withoutName)
         : { result: "invalid", shape },
     );
   },

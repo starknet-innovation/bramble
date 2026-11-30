@@ -113,7 +113,7 @@ export const GROUP_STYLES = `
   button.group-icon-option[aria-pressed="true"] { background: var(--bramble-accent-soft); color: var(--bramble-accent); }
   /* Account names: one row per account or multisig — avatar, the name field
      with the address beneath it, and its own save control. The placeholder is
-     the name used when the field is empty. */}
+     the name used when the field is empty. */
   .account-name-list {
     background: var(--bramble-panel);
     border-radius: ${RADIUS.lg};
