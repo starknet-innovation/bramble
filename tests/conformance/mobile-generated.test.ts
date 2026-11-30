@@ -42,6 +42,7 @@ import {
   computeStrk20Primitives,
   STRK20_PRIMITIVES_PATH,
 } from "../../scripts/mobile-strk20-primitives";
+import { renderStrk20Relay, STRK20_RELAY_PATH } from "../../scripts/mobile-strk20-relay";
 import { computeStrk20Shadow, STRK20_SHADOW_PATH } from "../../scripts/mobile-strk20-shadow";
 import {
   computeTransactionFixture,
@@ -246,6 +247,10 @@ describe("mobile privacy parity", () => {
     expect(await readFile(STRK20_INVOKE_PATH, "utf8")).toBe(await renderStrk20Invoke());
   }, 60_000);
 
+  test("the committed STRK20 relay vectors are what the extension sends today", async () => {
+    expect(await readFile(STRK20_RELAY_PATH, "utf8")).toBe(await renderStrk20Relay());
+  });
+
   test("the privacy copy tables are rendered from the committed fixture", async () => {
     const { copy } = JSON.parse(await readFile(PRIVACY_FIXTURE_PATHS.copy, "utf8")) as {
       readonly copy: Parameters<typeof renderPrivacyCopy>[0];
@@ -263,6 +268,7 @@ describe("mobile privacy parity", () => {
       discoveryUrl: "https://discovery.example",
       poolAddress: "0x1",
       proverUrl: "https://prover.example",
+      paymaster: { url: "https://paymaster.example", feeToken: "0x2" },
     };
     expect(mobilePrivacyRoutes({ SN_MAIN: { ...base, ohttpEnabled: true } })).toEqual([
       { id: "SN_MAIN", ohttp: true },
@@ -271,7 +277,13 @@ describe("mobile privacy parity", () => {
       mobilePrivacyRoutes({ SN_MAIN: { ...base, ohttpRelayUrl: "https://relay.example" } }),
     ).toEqual([{ id: "SN_MAIN", ohttp: true }]);
     expect(mobilePrivacyRoutes({ SN_MAIN: { ...base, ohttpEnabled: false } })).toEqual([
-      { discoveryUrl: base.discoveryUrl, id: "SN_MAIN", ohttp: false, poolAddress: "0x1" },
+      {
+        discoveryUrl: base.discoveryUrl,
+        id: "SN_MAIN",
+        ohttp: false,
+        paymaster: { feeAsset: base.paymaster.feeToken, url: base.paymaster.url },
+        poolAddress: "0x1",
+      },
     ]);
   });
 });
