@@ -10,6 +10,12 @@
  * reply it got). `refusal` lines run the shape rule's failures; `maturity` lines drive
  * `provingBlock` over scripted block heights.
  *
+ * The `invoke` cases run for an OpenZeppelin account, then again (ids prefixed `argent-` and
+ * `braavos-`, lines naming `accountContractType`) for an Argent 0.4.0 signer-array account and a
+ * Braavos account, through the same extension functions: Argent estimates with its shape-correct
+ * query signature and validation on, Braavos and OpenZeppelin skip validation. The family lines
+ * come after every other line, so the OpenZeppelin lines are unchanged.
+ *
  * The signer is Krusty over the published E2E phrase (`TRANSACTION_MNEMONIC`), so every hash and
  * signature is public. Proof data and facts are fake felts. Sepolia has no bundled STRK20 routing,
  * so its cases use the mainnet routing record (pool address) on the Sepolia chain id; the hash
@@ -21,13 +27,19 @@ import { memoryStrk20MaturityStore, type Strk20MaturityRecord } from "@bramble/p
 import { createStrk20MaturityRuntime } from "@bramble/privacy/official-sdk-maturity";
 import type { PrivacySdkRuntime } from "@bramble/privacy/official-sdk-runtime";
 import { createOfficialStrk20Service } from "@bramble/privacy/official-sdk-service";
-import { createRpcProvider, resetRpcEndpointCooldownsForTests } from "@bramble/starknet/provider";
+import { resetRpcEndpointCooldownsForTests } from "@bramble/starknet/provider";
 import { estimateInvokeFee } from "@bramble/starknet/rpc";
 import { submitInvokeTransaction } from "@bramble/starknet/rpc-submit";
 import { deriveAccount } from "@bramble/vault/accounts";
+import {
+  ARGENT_ACCOUNT_CLASS_HASH,
+  BRAAVOS_CURRENT_IMPLEMENTATION_CLASS_HASH,
+  BRAAVOS_DEPLOYMENT_CLASS_HASH,
+} from "@bramble/wallet-model/account-families";
 import { STARKNET_NETWORKS } from "@bramble/wallet-model/networks";
 import type { Strk20Proof } from "@bramble/wallet-protocol/strk20";
-import { type Call, hash, logger, type RpcProvider } from "starknet";
+import { type Call, hash, logger } from "starknet";
+import { type Family, LATEST_BLOCK, type Node, providerFor } from "./mobile-strk20-invoke-node";
 import { bytesHex, labelledStream, withRandomStream } from "./mobile-strk20-primitives";
 import { STRK, TRANSACTION_MNEMONIC } from "./mobile-transactions-capture";
 
@@ -39,92 +51,8 @@ export const STRK20_INVOKE_PATH = "mobile/core/tests/fixtures/extension-strk20-i
 type NetworkId = "SN_MAIN" | "SN_SEPOLIA";
 const RPC_URLS = ["https://capture.invalid/rpc"];
 const CLOCK_MS = 1_800_000_000_000;
-const NONCE = "0x7";
-const LATEST_BLOCK = 1_000_000;
-const ACCEPTED_BLOCK = 1_000_002;
 const config = DEFAULT_STRK20_NETWORKS.SN_MAIN ?? null;
 const pool = STRK20_MAINNET_POOL;
-
-// The canned node's FEE_ESTIMATE for one INVOKE (RPC 0.10, hex quantities).
-const INVOKE_ESTIMATE = {
-  l1_data_gas_consumed: "0x2c0",
-  l1_data_gas_price: "0x5a0",
-  l1_gas_consumed: "0x0",
-  l1_gas_price: "0x2d5c6b1e1ef",
-  l2_gas_consumed: "0x5f5e100",
-  l2_gas_price: "0xb2d05e00",
-  overall_fee: "0x4563918244f40000",
-  unit: "FRI",
-};
-
-type Exchange = { body: unknown; reply: unknown };
-type Node = {
-  exchanges: Exchange[];
-  signed: { hash: string; r: string; s: string }[];
-  blocks: number[];
-  chainId: string;
-  address: string;
-  classHash: string;
-};
-
-// The canned node: an OpenZeppelin account at `NONCE`, a pool past maturity, an accepted send.
-const answer = (node: Node, method: string): { result: unknown } | { error: unknown } => {
-  const last = node.signed.at(-1)?.hash;
-  switch (method) {
-    case "starknet_chainId":
-      return { result: node.chainId };
-    case "starknet_getClassHashAt":
-      return { result: node.classHash };
-    case "starknet_getNonce":
-      return { result: NONCE };
-    case "starknet_estimateFee":
-      return { result: [INVOKE_ESTIMATE] };
-    case "starknet_blockNumber": {
-      const block = node.blocks.shift();
-      return block === undefined
-        ? { error: { code: -1, message: "unscripted" } }
-        : { result: block };
-    }
-    case "starknet_addInvokeTransaction":
-      return { result: { transaction_hash: last } };
-    case "starknet_getTransactionStatus":
-      return { result: { execution_status: "SUCCEEDED", finality_status: "ACCEPTED_ON_L2" } };
-    case "starknet_getTransactionReceipt":
-      return {
-        result: {
-          actual_fee: { amount: "0x1", unit: "FRI" },
-          block_hash: "0x1",
-          block_number: ACCEPTED_BLOCK,
-          events: [],
-          execution_resources: { l1_data_gas: 0, l1_gas: 0, l2_gas: 0 },
-          execution_status: "SUCCEEDED",
-          finality_status: "ACCEPTED_ON_L2",
-          messages_sent: [],
-          transaction_hash: last,
-          type: "INVOKE",
-        },
-      };
-    default:
-      return { error: { code: -32601, message: "Method not found" } };
-  }
-};
-
-const providerFor =
-  (node: Node) =>
-  (nodeUrl: string): RpcProvider =>
-    createRpcProvider(nodeUrl, {
-      baseFetch: (async (_input: unknown, init?: RequestInit) => {
-        const body = JSON.parse(String(init?.body)) as { id: number; method: string };
-        const reply = { id: body.id, jsonrpc: "2.0", ...answer(node, body.method) };
-        node.exchanges.push({ body, reply });
-        return new Response(JSON.stringify(reply), {
-          headers: { "content-type": "application/json" },
-          status: 200,
-        });
-      }) as never,
-      transactionRetryIntervalFallback: 1,
-    });
-
 // The RPC spells a DA mode `L1`/`L2`; the hash takes its integer.
 const daMode = (mode: string) => ({ L1: 0, L2: 1 })[mode] as never;
 
@@ -149,14 +77,26 @@ const sealed = async <T>(label: string, work: () => Promise<T>) => {
 };
 
 const kms = createKrustyKms(await import("@starknetfoundation/krusty-kms-wasm"));
-const sender = async (networkId: NetworkId) => {
+// Argent records the pinned 0.4.0 class; Braavos the deployment class, running the current
+// implementation once deployed (as `mobile-transactions-{argent,braavos}.ts` capture them).
+const RECORD_CLASS: Record<Family, string | undefined> = {
+  argent: ARGENT_ACCOUNT_CLASS_HASH,
+  braavos: BRAAVOS_DEPLOYMENT_CLASS_HASH,
+  openzeppelin: undefined,
+};
+const sender = async (networkId: NetworkId, family: Family = "openzeppelin") => {
+  const classHash = RECORD_CLASS[family];
   const derived = await deriveAccount(kms, {
-    accountContractType: "openzeppelin",
+    accountContractType: family,
     accountIndex: 0,
+    ...(classHash ? { classHash } : {}),
     mnemonic: TRANSACTION_MNEMONIC,
     networkId,
   });
-  return { account: derived.account, privateKey: derived.privateKey };
+  const liveClass =
+    family === "braavos" ? BRAAVOS_CURRENT_IMPLEMENTATION_CLASS_HASH : derived.account.classHash;
+  const publicKey = (await kms.signStarkHash(derived.privateKey, "0x1")).publicKey;
+  return { account: derived.account, liveClass, privateKey: derived.privateKey, publicKey };
 };
 
 const felt = (label: string, index: number): string =>
@@ -184,6 +124,7 @@ const approve = (networkId: NetworkId): Call => ({
 
 type InvokeCase = {
   readonly id: string;
+  readonly family: Family;
   readonly networkId: NetworkId;
   readonly calls: (networkId: NetworkId) => Call[];
   readonly proof: Strk20Proof | null;
@@ -203,10 +144,16 @@ const INVOKE_CASES: readonly InvokeCase[] = (
   ] as const
 ).map(([id, networkId, calls, facts]) => ({
   calls,
+  family: "openzeppelin" as const,
   id,
   networkId,
   proof: facts === 0 ? null : proofWith(facts),
 }));
+// The same cases for an Argent (signer-array) and a Braavos account, appended after every
+// OpenZeppelin line so those stay byte-identical. Their lines name the family.
+const FAMILY_CASES: readonly InvokeCase[] = (["argent", "braavos"] as const).flatMap((family) =>
+  INVOKE_CASES.map((spec) => ({ ...spec, family, id: `${family}-${spec.id}` })),
+);
 
 const service = (node: Node) => {
   const makeProvider = providerFor(node);
@@ -222,14 +169,16 @@ const service = (node: Node) => {
 
 /** One send: the fee review, then the submission, through the extension's own functions. */
 const runInvoke = async (spec: InvokeCase) => {
-  const { account, privateKey } = await sender(spec.networkId);
+  const { account, liveClass, privateKey, publicKey } = await sender(spec.networkId, spec.family);
   const chainId = STARKNET_NETWORKS[spec.networkId].chainId;
   const node: Node = {
     address: account.address,
     blocks: [LATEST_BLOCK],
     chainId,
-    classHash: account.classHash,
+    classHash: liveClass,
     exchanges: [],
+    family: spec.family,
+    publicKey,
     signed: [],
   };
   const signHash = async (messageHash: string) => {
@@ -320,10 +269,15 @@ const runInvoke = async (spec: InvokeCase) => {
     );
   }
   const route = proof ? "submitPrepared" : "submitInvokeTransaction";
+  const family =
+    spec.family === "openzeppelin"
+      ? {}
+      : { accountContractType: spec.family, recordClassHash: account.classHash };
   return [
     {
       kind: "hash",
       id: spec.id,
+      ...family,
       source: `extension:${route}`,
       networkId: spec.networkId,
       calls,
@@ -331,11 +285,12 @@ const runInvoke = async (spec: InvokeCase) => {
       inputs: hashInputs,
       hash: signedHash,
       signature: node.signed.at(-1),
-      accountPublicKey: (await kms.signStarkHash(privateKey, "0x1")).publicKey,
+      accountPublicKey: publicKey,
     },
     {
       kind: "rpc",
       id: spec.id,
+      ...family,
       source: `extension:estimateInvokeFee+${route}`,
       networkId: spec.networkId,
       rpcUrls: RPC_URLS,
@@ -377,6 +332,8 @@ const runRefusal = async (spec: RefusalCase) => {
     chainId: STARKNET_NETWORKS.SN_MAIN.chainId,
     classHash: account.classHash,
     exchanges: [],
+    family: "openzeppelin",
+    publicKey: "0x0",
     signed: [],
   };
   const calls = spec.calls("SN_MAIN");
@@ -446,6 +403,8 @@ const runMaturity = async (spec: MaturityCase) => {
     chainId: STARKNET_NETWORKS.SN_MAIN.chainId,
     classHash: account.classHash,
     exchanges: [],
+    family: "openzeppelin",
+    publicKey: "0x0",
     signed: [{ hash: PRIOR_HASH, r: "0x0", s: "0x0" }],
   };
   const store = memoryStrk20MaturityStore();
@@ -489,5 +448,6 @@ export const renderStrk20Invoke = async (): Promise<string> => {
   for (const spec of INVOKE_CASES) lines.push(...(await runInvoke(spec)));
   for (const spec of REFUSALS) lines.push(await runRefusal(spec));
   for (const spec of MATURITY) lines.push(await runMaturity(spec));
+  for (const spec of FAMILY_CASES) lines.push(...(await runInvoke(spec)));
   return `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`;
 };
