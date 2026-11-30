@@ -206,9 +206,13 @@ final class DappRequestSink {
                     : session.cancelSignDevice(approvalId: card.id)
 
             case let .settled(settled):
-                ledger?.finish()
-                ledger = nil
-                signing = nil
+                // A page that left mid-signature already closed this signature; a newer card's
+                // signature and sheet are not this loop's to end.
+                if signing?.id == card.id {
+                    ledger?.finish()
+                    ledger = nil
+                    signing = nil
+                }
                 return finish(settled)
             }
         }
@@ -242,9 +246,11 @@ final class DappRequestSink {
     /// and a card no request waits on any more goes with them, so a stale card can never be approved.
     func pageGone() {
         session.withdraw(requestIds: Array(heldCards.keys))
-        // A signature in progress is dropped by the core; its Ledger sheet closes with the page.
+        // A signature in progress is dropped by the core; its Ledger sheet closes with the page, and
+        // the signer cancels its pending connect and device waits, so the old loop settles as refused.
         signing = nil
         ledger?.finish()
+        ledger = nil
         heldCards = [:]
         pageIds = [:]
         reload()

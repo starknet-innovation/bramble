@@ -176,6 +176,7 @@ final class LedgerSigner: DeviceSigning {
         decide(false)
         stage = .idle
         account = nil
+        gateRefusal = nil
     }
 
     private func decide(_ again: Bool) {
@@ -185,9 +186,13 @@ final class LedgerSigner: DeviceSigning {
 
     /// The session's Ledger first; else the list until the person picks one or cancels.
     private func connect() async -> (any LedgerExchanging)? {
-        if let known, let connected = await open(known) { return connected }
-        // Cancelled (or locked) during that reconnect: stop; only a failed reconnect lists Ledgers.
-        guard !cancelled else { return nil }
+        gateRefusal = nil
+        if let known {
+            if let connected = await open(known) { return connected }
+            // Cancelled (or locked) during that reconnect, or the OS check refused this Ledger: stop,
+            // and the refusal is shown; only a failed reconnect lists Ledgers.
+            guard !cancelled, gateRefusal == nil else { return nil }
+        }
         scanner.changed = { [weak self] in self?.bluetoothChanged() }
         stage = .bluetooth(.unknown)
         bluetoothChanged()
@@ -209,6 +214,7 @@ final class LedgerSigner: DeviceSigning {
             switch checked {
             case let .success(link) where !cancelled:
                 verified.ids.insert(ledger.id)
+                gateRefusal = nil
                 device = link
 
             case let .success(link):

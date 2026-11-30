@@ -192,6 +192,36 @@ final class LedgerSigningTests: XCTestCase {
         XCTAssertTrue(late.closed, "the late link is closed")
     }
 
+    func testAGateRefusalOfTheSessionsLedgerIsShownNotTheList() async throws {
+        let scanner = FakeLedgerScanner(bluetooth: .ready, devices: [ledger])
+        let script = try recordedLedgerExchanges(bundle: Bundle(for: Self.self))
+        let verified = LedgerOsVerified()
+        var gates = 0
+        let signer = LedgerSigner(scanner: scanner, osGate: { device, _, _ in
+            gates += 1
+            return gates == 1 ? .success(device) : .failure(LedgerConnectModel.Refusal(reason: "rejected-on-device"))
+        }, verified: verified) { _ in ReplayLedgerDevice(script: script) }
+        let version = Data([0x5a, 0, 0, 0, 0])
+        let first = Task { await signer.exchange(version, for: nil) }
+        try await until { signer.stage == .scanning }
+        signer.choose(ledger)
+        _ = await first.value
+        // The link dropped since: the session's Ledger is checked again, and the check refuses it.
+        signer.finish()
+        verified.ids = []
+        let answer = await signer.exchange(version, for: nil)
+        guard case .deviceFailure? = answer else {
+            return XCTFail("expected a device failure, got \(String(describing: answer))")
+        }
+        XCTAssertEqual(scanner.scans, 1, "the refusal is shown, not a second list of Ledgers")
+        let parked = Task { await signer.refused("wrong-device", for: nil) }
+        try await until { if case .refused = signer.stage { true } else { false } }
+        XCTAssertEqual(signer.stage, .refused(message: FriendlyError.message("rejected-on-device")))
+        signer.cancel()
+        let retried = await parked.value
+        XCTAssertFalse(retried)
+    }
+
     func testOnlyTheSignHashApduShowsAHash() throws {
         XCTAssertNil(LedgerSigner.shownHash(Data([0x5a, 0, 0, 0, 0])))
         XCTAssertEqual(LedgerSigner.shownHash(try Self.signRequest(Self.transferHash)), Self.padded(Self.transferHash))

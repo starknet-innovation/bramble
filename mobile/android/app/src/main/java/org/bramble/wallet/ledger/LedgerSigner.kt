@@ -145,9 +145,10 @@ class LedgerSigner(
                 stage = shownHash(apdu)?.let(LedgerSignStage::Confirming) ?: LedgerSignStage.Checking
                 it.send(apdu)
             }
-        // A failed exchange closed its link: the next attempt connects again.
+        // A failed exchange closed its link: the next attempt connects again. A cancel closed it
+        // here, so the Ledger stays checked for this session.
         if (outcome is LedgerExchange.Failure) {
-            known?.let { verified.ids -= it.id }
+            if (!cancelled) known?.let { verified.ids -= it.id }
             device?.close()
             device = null
         }
@@ -236,12 +237,16 @@ class LedgerSigner(
         deciding = null
         stage = LedgerSignStage.Idle
         account = null
+        gateRefusal = null
     }
 
     /** The session's Ledger first; else the list until the person picks one or cancels. */
-    private suspend fun connect(): LedgerExchanging? =
-        // Cancelled (or locked) during that reconnect: stop; only a failed reconnect lists Ledgers.
-        known?.let { open(it) } ?: if (cancelled) {
+    private suspend fun connect(): LedgerExchanging? {
+        gateRefusal = null
+        val reconnected = known?.let { open(it) }
+        // Cancelled (or locked) during that reconnect, or the OS check refused this Ledger: stop, and
+        // the refusal is shown; only a failed reconnect lists Ledgers.
+        return reconnected ?: if (cancelled || (known != null && gateRefusal != null)) {
             null
         } else {
             run {
@@ -256,6 +261,7 @@ class LedgerSigner(
                 }
             }
         }
+    }
 
     private suspend fun open(ledger: LedgerDevice): LedgerExchanging? {
         stage = LedgerSignStage.Connecting(ledger)
@@ -280,7 +286,10 @@ class LedgerSigner(
                 when {
                     checked is OsGateResult.Passed && cancelled -> checked.link.close()
                     checked is OsGateResult.Refused && !cancelled -> gateRefusal = checked.reason
-                    checked is OsGateResult.Passed -> verified.ids += ledger.id
+                    checked is OsGateResult.Passed -> {
+                        verified.ids += ledger.id
+                        gateRefusal = null
+                    }
                 }
                 (checked as? OsGateResult.Passed)?.link?.takeUnless { cancelled }
             }

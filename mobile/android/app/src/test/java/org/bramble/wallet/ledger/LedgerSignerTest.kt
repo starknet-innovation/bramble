@@ -212,6 +212,24 @@ class LedgerSignerTest {
         }
 
     @Test
+    fun cancelKeepsTheLedgerVerified() =
+        runBlocking {
+            val verified = LedgerOsVerified()
+            verified.ids += ledger.id
+            val signer =
+                LedgerSigner(Scanner(listOf(ledger)), osGate = null, verified = verified) {
+                    ReplayDevice(recordedExchanges()).also { it.hold = true }
+                }
+            val answer = async(Dispatchers.Default) { signer.exchange(SIGN_HASH_APDU, null) }
+            until { signer.stage == LedgerSignStage.Scanning }
+            signer.choose(ledger)
+            until { signer.stage is LedgerSignStage.Confirming }
+            signer.cancel()
+            assertEquals("a cancel is not a failed link", null, answer.await())
+            assertTrue("the Ledger stays checked for the session", ledger.id in verified.ids)
+        }
+
+    @Test
     fun refusedPermissionIsNoDevice() =
         runBlocking {
             val signer =

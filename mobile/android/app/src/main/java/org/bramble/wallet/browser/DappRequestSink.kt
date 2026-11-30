@@ -215,9 +215,13 @@ class DappRequestSink(
                     }
 
                     is DappSignStep.Settled -> {
-                        ledger?.finish()
-                        ledger = null
-                        signing = null
+                        // A page that left mid-signature already closed this signature; a newer
+                        // card's signature and sheet are not this loop's to end.
+                        if (signing?.id == card.id) {
+                            ledger?.finish()
+                            ledger = null
+                            signing = null
+                        }
                         return finish(step.settled)
                     }
                 }
@@ -249,9 +253,11 @@ class DappRequestSink(
      */
     fun pageGone() {
         session.withdraw(heldCards.keys.toList())
-        // A signature in progress is dropped by the core; its Ledger sheet closes with the page.
+        // A signature in progress is dropped by the core; its Ledger sheet closes with the page, and
+        // the signer cancels its pending connect and device waits, so the old loop settles as refused.
         signing = null
         ledger?.finish()
+        ledger = null
         heldCards.clear()
         pageIds.clear()
         reload()
