@@ -3,6 +3,12 @@ import BrambleCore
 /// Token management (`token-ops.ts`): show/hide, add by contract (metadata read on chain), find
 /// held registry tokens, and a token's 7-day chart. Error copy is the extension's, from the core.
 extension PortfolioStore {
+    /// Persists the core's dapp token edit and updates the visible portfolio.
+    func saveDappToken() {
+        persist()
+        recompute()
+    }
+
     /// `setTokenHidden`; `false` when the id is refused ("Token update failed").
     func setHidden(_ tokenId: String, hidden: Bool) -> Bool {
         guard (try? preferences.setHidden(tokenId: tokenId, hidden: hidden)) != nil else { return false }

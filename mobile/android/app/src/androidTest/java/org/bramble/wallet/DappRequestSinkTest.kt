@@ -5,6 +5,8 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.bramble.core.AccountFamily
 import org.bramble.core.AccountRecord
+import org.bramble.core.DappCard
+import org.bramble.core.DappInvokeStart
 import org.bramble.core.DappReply
 import org.bramble.core.DappSession
 import org.bramble.core.DappSignStep
@@ -15,13 +17,16 @@ import org.bramble.core.NetworkId
 import org.bramble.core.SiteWarning
 import org.bramble.core.TokenPreferences
 import org.bramble.core.WalletCore
+import org.bramble.core.supportedNetworks
 import org.bramble.wallet.browser.DappCopy
 import org.bramble.wallet.browser.DappRequest
 import org.bramble.wallet.browser.DappRequestSink
+import org.bramble.wallet.portfolio.PortfolioTransport
 import org.bramble.wallet.security.DeviceClock
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -40,6 +45,8 @@ class DappRequestSinkTest {
     private val id = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
     private fun sink(
+        tokens: TokenPreferences = TokenPreferences(null),
+        http: PortfolioTransport = PortfolioTransport { HttpOutcome(0u, null, null, false) },
         now: () -> Double = { System.currentTimeMillis().toDouble() },
     ): Pair<DappRequestSink, AccountRecord> {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
@@ -47,7 +54,7 @@ class DappRequestSinkTest {
         val core = WalletCore(dir.absolutePath, DeviceClock(context.contentResolver))
         core.createWallet("a strong password", 12u)
         val account = core.activeAccount() ?: core.addRegularAccount(NetworkId.MAINNET)
-        return DappRequestSink(core, http = { HttpOutcome(0u, null, null, false) }, now = now) to account
+        return DappRequestSink(core, tokens = tokens, http = http, now = now) to account
     }
 
     private fun request(method: String) = DappRequest(origin, id, method)
@@ -133,7 +140,7 @@ class DappRequestSinkTest {
         assertTrue(sign.document.contains(""""content": "hello""""))
         assertFalse(sign.poisoned)
 
-        val settled = runBlocking { sink.sign(card) }.single()
+        val settled = runBlocking { sink.decisions.sign(card) }.single()
         assertEquals(requestId, settled.requestId)
         assertEquals(2, JSONObject(settled.json).getJSONArray("result").length())
         assertTrue(sink.cards.isEmpty())
@@ -209,7 +216,7 @@ class DappRequestSinkTest {
         held(sink.answer(DappRequest(origin, id, "wallet_signTypedData", params), NetworkId.MAINNET))
         val card = sink.cards.single()
         assertTrue(card.sign!!.poisoned)
-        val reply = JSONObject(runBlocking { sink.sign(card) }.single().json)
+        val reply = JSONObject(runBlocking { sink.decisions.sign(card) }.single().json)
         assertFalse(reply.has("result"))
         assertTrue(reply.has("error"))
     }
@@ -222,7 +229,7 @@ class DappRequestSinkTest {
         val card = sink.cards.single()
         sink.pageGone()
         assertTrue(sink.cards.isEmpty())
-        assertTrue(runBlocking { sink.sign(card) }.isEmpty())
+        assertTrue(runBlocking { sink.decisions.sign(card) }.isEmpty())
     }
 
     @Test
@@ -294,7 +301,7 @@ class DappRequestSinkTest {
             held(sink.answer(DappRequest(origin, id, "wallet_signTypedData", typedData()), NetworkId.MAINNET))
         val card = sink.cards.single()
         assertEquals(ledger.id, card.sign!!.accountId)
-        val settled = runBlocking { sink.sign(card) }.single()
+        val settled = runBlocking { sink.decisions.sign(card) }.single()
         assertEquals(requestId, settled.requestId)
         assertEquals(163, JSONObject(settled.json).getJSONObject("error").getInt("code"))
         assertTrue(sink.cards.isEmpty())
@@ -307,23 +314,129 @@ class DappRequestSinkTest {
         session.cancelSignDevice(approvalId)
     }
 
-    /** A switch-network card has no screen yet: it is declined at once (113), never shown. */
     @Test
-    fun switchCardDeclinedAtOnce() {
+    fun switchRequiresNewAccountGrant() {
         val (sink, _) = connected()
         val params = """{"chainId":"0x534e5f5345504f4c4941"}"""
-        val reply = now(sink.answer(DappRequest(origin, id, "wallet_switchStarknetChain", params), NetworkId.MAINNET))
-        assertEquals(113, reply.getJSONObject("error").getInt("code"))
-        assertTrue(sink.cards.isEmpty())
+        val requestId =
+            held(sink.answer(DappRequest(origin, id, "wallet_switchStarknetChain", params), NetworkId.MAINNET))
+        val card = sink.cards.single()
+        assertEquals(DappCard.SwitchChain(NetworkId.SEPOLIA), card.kind)
+        val reply = sink.decisions.switchChain(card) {}.single()
+        assertEquals(requestId, reply.requestId)
+        assertTrue(JSONObject(reply.json).getBoolean("result"))
+        assertEquals(DappCard.Connect, sink.cards.single().kind)
+        assertTrue(sink.decisions.switchChain(card) {}.isEmpty())
+        sink.pageGone()
+        assertTrue("The reconnect card belongs to the page that switched chains", sink.cards.isEmpty())
     }
 
-    /** Deployment data needs a chain read the app does not make yet: refused (163) at once. */
     @Test
-    fun deploymentDataRefused() {
+    fun deploymentReadFailureSettles() =
+        runBlocking {
+            val (sink, _) = connected()
+            val requestId = held(sink.answer(request("wallet_deploymentData"), NetworkId.MAINNET))
+            val reply = sink.readReply(requestId).single()
+            assertEquals(requestId, reply.requestId)
+            assertEquals(163, JSONObject(reply.json).getJSONObject("error").getInt("code"))
+            assertTrue(sink.cards.isEmpty())
+        }
+
+    @Test
+    fun watchUsesChainMetadata() =
+        runBlocking {
+            val tokens = TokenPreferences(null)
+            val (sink, _) = sink(tokens = tokens, http = metadataNode())
+            val requestId = held(sink.answer(watchRequest(), NetworkId.MAINNET))
+            assertTrue(sink.readReply(requestId).isEmpty())
+            val card = sink.cards.single()
+            val kind = card.kind as DappCard.WatchAsset
+            assertFalse(kind.alreadyTracked)
+            assertEquals("ZZT", kind.token.symbol)
+            assertFalse(tokens.tracked(NetworkId.MAINNET).any { it.token.id == kind.token.id })
+            var persisted: String? = null
+            val reply = sink.decisions.watchAsset(card) { persisted = tokens.persisted() }.single()
+            assertEquals(requestId, reply.requestId)
+            assertTrue(requireNotNull(persisted).contains("dappTokenIds"))
+
+            val nextId = held(sink.answer(watchRequest(), NetworkId.MAINNET))
+            assertTrue(sink.readReply(nextId).isEmpty())
+            val notice = sink.cards.single()
+            assertEquals(DappCard.WatchAsset(kind.token, true), notice.kind)
+            assertTrue(JSONObject(sink.deny(notice).single().json).getBoolean("result"))
+            assertEquals(persisted, tokens.persisted())
+        }
+
+    @Test
+    fun invalidWatchReadsCreateNoCards() =
+        runBlocking {
+            val (sink, _) = sink(http = metadataNode("0x534e5f5345504f4c4941"))
+            val mismatched = held(sink.answer(watchRequest(), NetworkId.MAINNET))
+            assertEquals(mismatched, sink.readReply(mismatched).single().requestId)
+            assertTrue(sink.cards.isEmpty())
+            val abandoned = held(sink.answer(watchRequest(), NetworkId.MAINNET))
+            sink.pageGone()
+            assertTrue(sink.readReply(abandoned).isEmpty())
+            assertTrue(sink.cards.isEmpty())
+        }
+
+    @Test
+    fun invokeIsClaimedOnce() {
         val (sink, _) = connected()
-        val reply = now(sink.answer(request("wallet_deploymentData"), NetworkId.MAINNET))
-        assertEquals(163, reply.getJSONObject("error").getInt("code"))
+        val token = supportedNetworks().first { it.network == NetworkId.MAINNET }.tokens.first { it.symbol == "STRK" }
+        val calls =
+            """{"calls":[{"contractAddress":"${token.address}","entrypoint":"transfer",""" +
+                """"calldata":["0x123","0x1","0x0"]}]}"""
+        val request = DappRequest(origin, id, "wallet_addInvokeTransaction", calls)
+        val requestId = held(sink.answer(request, NetworkId.MAINNET))
+        val card = sink.cards.single()
+        val plan = (sink.decisions.invoke(card, null) as DappInvokeStart.Plan).plan
+        assertTrue(sink.decisions.settleInvoke(card).isEmpty())
+        assertTrue((sink.decisions.invoke(card, null) as DappInvokeStart.Settled).settled.isEmpty())
+        plan.cancel()
+        val reply = sink.decisions.settleInvoke(card).single()
+        assertEquals(requestId, reply.requestId)
+        assertEquals(113, JSONObject(reply.json).getJSONObject("error").getInt("code"))
+        assertTrue(sink.decisions.settleInvoke(card).isEmpty())
     }
+
+    @Test
+    fun pageLeavingSparesSubmitting() {
+        val (sink, _) = connected()
+        val token = supportedNetworks().first { it.network == NetworkId.MAINNET }.tokens.first { it.symbol == "STRK" }
+        val calls =
+            """{"calls":[{"contractAddress":"${token.address}","entrypoint":"transfer",""" +
+                """"calldata":["0x123","0x1","0x0"]}]}"""
+        held(sink.answer(DappRequest(origin, id, "wallet_addInvokeTransaction", calls), NetworkId.MAINNET))
+        val card = sink.cards.single()
+        val plan = (sink.decisions.invoke(card, null) as DappInvokeStart.Plan).plan
+        sink.decisions.submitting = true
+        sink.pageGone()
+        assertEquals(card.id, sink.invoking?.id)
+        sink.decisions.closeInvoke()
+        assertNull(sink.invoking)
+        plan.cancel()
+    }
+
+    private fun watchRequest(): DappRequest {
+        val params = """{"type":"ERC20","options":{"address":"0x5678","symbol":"FAKE"}}"""
+        return DappRequest(origin, id, "wallet_watchAsset", params)
+    }
+
+    private fun metadataNode(chainId: String = "0x534e5f4d41494e"): PortfolioTransport =
+        PortfolioTransport { request ->
+            val requestId = JSONObject(requireNotNull(request.body)).getInt("id")
+            val metadata = listOf("0x5a656420546f6b656e", "0x5a5a54", "0x12")
+            val result = metadata.getOrNull(requestId - 1)?.let { """["$it"]""" } ?: """"$chainId""""
+            val reply = """{"jsonrpc":"2.0","id":$requestId,"result":$result}"""
+            HttpOutcome(
+                java.net.HttpURLConnection.HTTP_OK
+                    .toUShort(),
+                null,
+                reply.toByteArray(),
+                false,
+            )
+        }
 
     @Test
     fun warningsUseTheExtensionsWords() {

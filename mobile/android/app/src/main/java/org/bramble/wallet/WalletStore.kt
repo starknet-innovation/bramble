@@ -144,8 +144,13 @@ class WalletStore(
     /** True while a core call runs ([CoreCalls]); the screens disable their actions on it. */
     val busy: Boolean get() = calls.busy
 
-    /** The in-app browser's dapp requests over this wallet (P16); its cards outlive the screen. */
-    internal val dappRequests: DappRequestSink by lazy { DappRequestSink(core, portfolio.preferences) }
+    private var browserRequests: DappRequestSink? = null
+
+    /** One browser session for the current wallet and its portfolio preferences. */
+    internal val dappRequests: DappRequestSink
+        get() =
+            browserRequests?.takeIf { it.tokens === portfolio.preferences }
+                ?: DappRequestSink(core, portfolio.preferences).also { browserRequests = it }
 
     /**
      * Words of a just-created wallet, or of one whose backup is still pending (revealed through
@@ -313,7 +318,7 @@ class WalletStore(
     }
 
     /** Re-reads records and groups; with [ensure], first keeps, picks or projects this network's active account. */
-    private suspend fun reloadAccounts(
+    internal suspend fun reloadAccounts(
         ticket: Long,
         ensure: Boolean,
     ) {

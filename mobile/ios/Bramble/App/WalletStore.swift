@@ -71,6 +71,8 @@ final class WalletStore {
 
     let core: WalletCore
     let rpc = RpcClient()
+    @ObservationIgnored private var browserRequests: DappRequestSink?
+
     /// Wallet card, contacts, shared accounts, and Nostr coordination (public state only).
     @ObservationIgnored private(set) lazy var coordination = CoordinationStore(wallet: self)
     /// Prices, tracked tokens, balances, and the account's one activity list (the core's log),
@@ -470,4 +472,14 @@ func throttledText(ms milliseconds: UInt64) -> String {
         ? "\(seconds / hour):\(String(format: "%02d", seconds % hour / minute)):\(clockSeconds)"
         : "\(seconds / minute):\(clockSeconds)"
     return BrambleCopy.throttled.replacingOccurrences(of: "{time}", with: time)
+}
+
+extension WalletStore {
+    /// One browser session for the current wallet and its portfolio preferences.
+    var dappRequests: DappRequestSink {
+        if let browserRequests, browserRequests.tokens === portfolio.preferences { return browserRequests }
+        let fresh = DappRequestSink(core: core, tokens: portfolio.preferences)
+        browserRequests = fresh
+        return fresh
+    }
 }

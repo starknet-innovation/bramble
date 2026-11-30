@@ -27,6 +27,18 @@ extension WalletStore {
         }
     }
 
+    /// Reflects the account already selected by a dapp switch approval.
+    func refreshAfterDappSwitch() async {
+        guard let active = try? core.activeAccount() else { return }
+        privacy.reset()
+        portfolio.lock()
+        network = active.network
+        deployment = .unknown
+        await reloadAccounts()
+        scheduleIdleLock()
+        await refreshBalances(reset: true)
+    }
+
     /// This network's accounts the drawer, Send and Manage list (`hiddenAccountIds` left out).
     var visibleRecords: [AccountRecord] { records.filter { !$0.hidden } }
 
