@@ -6,6 +6,8 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CompletableDeferred
 import org.bramble.core.AccountRecord
+import org.bramble.core.LedgerOsGate
+import org.bramble.core.LedgerOsGateInterface
 import org.bramble.core.StepReply
 import org.bramble.core.TransportFailure
 import org.bramble.wallet.errors.friendlyError
@@ -58,6 +60,15 @@ sealed interface LedgerSignStage {
         val device: LedgerDevice,
     ) : LedgerSignStage
 
+    /**
+     * The device OS gate, once per Ledger per session: Starknet closes and reopens.
+     *
+     * @property phase the core's phase name, empty before the first step.
+     */
+    data class DeviceCheck(
+        val phase: String,
+    ) : LedgerSignStage
+
     /** The core checks the app and the key, before the person is asked. */
     data object Checking : LedgerSignStage
 
@@ -94,6 +105,10 @@ sealed interface LedgerSignStage {
  */
 class LedgerSigner(
     private val scanner: LedgerScanning,
+    /** A new device OS gate; null skips it (JVM tests, where the core does not load). */
+    private val osGate: (() -> LedgerOsGateInterface)? = ::LedgerOsGate,
+    /** The Ledgers that passed the OS gate this session, shared with the connect flow. */
+    private val verified: LedgerOsVerified = LedgerOsVerified.session,
     private val connector: suspend (LedgerDevice) -> LedgerExchanging,
 ) : DeviceSigning {
     /** Where the signature is; [LedgerSignStage.Idle] hides the sheet. */
@@ -110,30 +125,60 @@ class LedgerSigner(
 
     private var device: LedgerExchanging? = null
     private var known: LedgerDevice? = null
+
+    /** The gate's refusal code, shown in place of the plan's own when the connection it ended fails. */
+    private var gateRefusal: String? = null
     private var picking: CompletableDeferred<LedgerDevice?>? = null
     private var deciding: CompletableDeferred<Boolean>? = null
     private var cancelled = false
+
+    /**
+     * Counts the ends ([finish], [cancel], [close]): each signature holds the count it started
+     * under and drops itself when it moves, so a new signature never revives an old one.
+     */
+    private var generation = 0
+
+    /**
+     * Applies the OS check's answer for signature `turn` and returns the link to use, or null. An
+     * ended signature touches nothing but a link that passed (closed): a newer one may hold `device`.
+     * A property, not a function, so the class stays under the function count detekt allows.
+     */
+    private val settle: (LedgerDevice, Int, OsGateResult) -> LedgerExchanging? = { ledger, turn, checked ->
+        val passed = (checked as? OsGateResult.Passed)?.link
+        if (turn == generation) {
+            device = null
+            gateRefusal = (checked as? OsGateResult.Refused)?.reason
+            if (passed != null) verified.ids += ledger.id
+        } else {
+            passed?.close()
+        }
+        passed.takeIf { turn == generation }
+    }
 
     override suspend fun exchange(
         apdu: ByteArray,
         account: AccountRecord?,
     ): StepReply? {
         if (stage == LedgerSignStage.Idle) cancelled = false
+        val turn = generation
         this.account = account
-        if (!cancelled && device == null) device = connect()
-        val connected = device.takeUnless { cancelled }
+        if (device == null) connect(turn).let { if (turn == generation) device = it }
+        val connected = device.takeIf { turn == generation }
         val outcome =
             connected?.let {
                 stage = shownHash(apdu)?.let(LedgerSignStage::Confirming) ?: LedgerSignStage.Checking
                 it.send(apdu)
             }
-        // A failed exchange closed its link: the next attempt connects again.
-        if (outcome is LedgerExchange.Failure) {
+        // A failed exchange closed its link: the next attempt connects again. An end closed it
+        // already, so the Ledger stays checked for this session and a newer signature's link is
+        // left alone.
+        if (outcome is LedgerExchange.Failure && turn == generation) {
+            known?.let { verified.ids -= it.id }
             device?.close()
             device = null
         }
         return when {
-            cancelled -> null
+            turn != generation -> null
             outcome is LedgerExchange.Reply -> StepReply.Device(outcome.reply)
             outcome is LedgerExchange.Failure -> StepReply.DeviceFailure(outcome.failure)
             else -> StepReply.DeviceFailure(TransportFailure.DISCONNECTED)
@@ -148,11 +193,13 @@ class LedgerSigner(
         this.account = account
         if (reason == WRONG_DEVICE) {
             // Another Ledger is needed: the next attempt lists them again.
+            known?.let { verified.ids -= it.id }
             device?.close()
             device = null
             known = null
         }
-        stage = LedgerSignStage.Refused(friendlyError(reason))
+        stage = LedgerSignStage.Refused(friendlyError(gateRefusal ?: reason))
+        gateRefusal = null
         return CompletableDeferred<Boolean>().also { deciding = it }.await()
     }
 
@@ -182,6 +229,7 @@ class LedgerSigner(
     fun close() {
         if (stage != LedgerSignStage.Idle) cancelled = true
         known = null
+        verified.ids.clear()
         finish()
     }
 
@@ -198,7 +246,13 @@ class LedgerSigner(
         }
     }
 
+    /**
+     * The plan left the device, or the page that asked is gone: ends the link and every wait, and
+     * drops a connect still in flight, so its late result cannot bring the sheet back.
+     */
     override fun finish() {
+        if (stage != LedgerSignStage.Idle) cancelled = true
+        generation++
         scanner.stopScan()
         scanner.changed = null
         device?.close()
@@ -209,12 +263,16 @@ class LedgerSigner(
         deciding = null
         stage = LedgerSignStage.Idle
         account = null
+        gateRefusal = null
     }
 
     /** The session's Ledger first; else the list until the person picks one or cancels. */
-    private suspend fun connect(): LedgerExchanging? =
-        // Cancelled (or locked) during that reconnect: stop; only a failed reconnect lists Ledgers.
-        known?.let { open(it) } ?: if (cancelled) {
+    private suspend fun connect(turn: Int): LedgerExchanging? {
+        gateRefusal = null
+        val reconnected = known?.let { open(it, turn) }
+        // Cancelled (or locked) during that reconnect, or the OS check refused this Ledger: stop, and
+        // the refusal is shown; only a failed reconnect lists Ledgers.
+        return reconnected ?: if (turn != generation || (known != null && gateRefusal != null)) {
             null
         } else {
             run {
@@ -222,27 +280,43 @@ class LedgerSigner(
                 scanner.changed = ::bluetoothChanged
                 stage = LedgerSignStage.Bluetooth(LedgerBluetooth.UNKNOWN)
                 bluetoothChanged()
-                choice.await()?.let { picked ->
+                choice.await()?.takeIf { turn == generation }?.let { picked ->
                     scanner.stopScan()
                     scanner.changed = null
-                    open(picked)
+                    open(picked, turn)
                 }
             }
         }
+    }
 
-    private suspend fun open(ledger: LedgerDevice): LedgerExchanging? {
+    private suspend fun open(
+        ledger: LedgerDevice,
+        turn: Int,
+    ): LedgerExchanging? {
         stage = LedgerSignStage.Connecting(ledger)
-        val connected =
-            try {
-                connector(ledger)
-            } catch (cancelled: CancellationException) {
-                throw cancelled
-            } catch (ignored: Exception) {
-                // A failed link, or a refused Bluetooth permission (SecurityException): no device.
-                null
+        // One connection, held as `device` so an end closes it; null once this signature has ended.
+        val reopen: suspend () -> LedgerExchanging? = {
+            val connected = if (turn != generation) null else connectOrNull(connector, ledger)
+            if (turn != generation) connected?.close()
+            connected?.takeIf { turn == generation }?.also { device = it }
+        }
+        val connected = reopen() ?: return null
+        val gate = osGate?.takeIf { ledger.id !in verified.ids }
+        val link =
+            if (gate == null) {
+                connected
+            } else {
+                stage = LedgerSignStage.DeviceCheck("")
+                val checked =
+                    runOsGate(gate(), connected, reopen) { phase ->
+                        if (turn == generation) stage = LedgerSignStage.DeviceCheck(phase)
+                    }
+                settle(ledger, turn, checked)
             }
-        if (cancelled) connected?.close()
-        return connected?.takeUnless { cancelled }?.also { known = ledger }
+        return link?.also {
+            device = it
+            known = ledger
+        }
     }
 
     /** The shared signer and the sign APDU's shape. */
@@ -269,3 +343,17 @@ class LedgerSigner(
                 }
     }
 }
+
+/** One connection through [connector], or null for a failed link or a refused Bluetooth permission. */
+private suspend fun connectOrNull(
+    connector: suspend (LedgerDevice) -> LedgerExchanging,
+    ledger: LedgerDevice,
+): LedgerExchanging? =
+    try {
+        connector(ledger)
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (ignored: Exception) {
+        // A SecurityException for a refused permission, or a link that failed: no device.
+        null
+    }

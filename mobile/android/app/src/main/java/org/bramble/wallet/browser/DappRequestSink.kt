@@ -18,6 +18,8 @@ import org.bramble.core.rpcLimits
 import org.bramble.wallet.RpcClient
 import org.bramble.wallet.RpcPost
 import org.bramble.wallet.endpointNetwork
+import org.bramble.wallet.ledger.DeviceSigning
+import org.bramble.wallet.ledger.LedgerSigner
 import org.bramble.wallet.portfolio.BoundedHttp
 import org.bramble.wallet.portfolio.PortfolioReads
 import org.bramble.wallet.portfolio.PortfolioTransport
@@ -36,6 +38,8 @@ class DappRequestSink(
     private val core: WalletCore,
     internal val tokens: TokenPreferences = TokenPreferences(null),
     rpc: RpcPost = RpcClient.https,
+    /** The Ledger a Ledger account signs on; null is the app's Bluetooth one ([LedgerSigner.shared]). */
+    signer: DeviceSigning? = null,
     private val http: PortfolioTransport = BoundedHttp,
     private val now: () -> Double = { System.currentTimeMillis().toDouble() },
 ) {
@@ -110,7 +114,7 @@ class DappRequestSink(
     /** The cards waiting, oldest first. */
     var cards by mutableStateOf(emptyList<Card>())
         private set
-    internal val decisions = DappDecisions(session, core, rpc, now, ::finish, ::reload)
+    internal val decisions = DappDecisions(session, core, rpc, now, ::finish, ::reload, signer = signer)
     internal val invoking: Card? get() = decisions.invoking
 
     /**
@@ -225,6 +229,7 @@ class DappRequestSink(
         reads.clear()
         // A submitting plan keeps its sheet, so the person still sees the receipt or the unknown status.
         if (!decisions.submitting) decisions.closeInvoke()
+        decisions.closeSigning()
         pageIds.clear()
         reload()
     }
@@ -237,8 +242,10 @@ class DappRequestSink(
     }
 
     private fun reload() {
+        val signing = decisions.signing
         cards =
-            session.pendingApprovals(now()).map {
+            listOfNotNull(signing) +
+            session.pendingApprovals(now()).filter { it.approvalId != signing?.id }.map {
                 Card(it.approvalId, it.origin, it.blocked, it.warnings.map(::warningCopy), it.card)
             }
     }

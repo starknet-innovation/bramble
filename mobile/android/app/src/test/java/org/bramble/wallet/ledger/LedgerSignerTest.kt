@@ -25,6 +25,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Signing on a Ledger through [SendDriver] and [LedgerSigner], twin of iOS `LedgerSigningTests`.
@@ -167,7 +168,7 @@ class LedgerSignerTest {
             val gate = CompletableDeferred<Unit>()
             var connects = 0
             val signer =
-                LedgerSigner(scanner) {
+                LedgerSigner(scanner, osGate = null) {
                     connects += 1
                     // The second connect (the session's Ledger again) waits, then fails.
                     if (connects > 1) {
@@ -191,9 +192,79 @@ class LedgerSignerTest {
         }
 
     @Test
+    fun pageGoneDropsLateLink() =
+        runBlocking {
+            val gate = CompletableDeferred<Unit>()
+            val late = ReplayDevice(recordedExchanges())
+            val signer =
+                LedgerSigner(Scanner(listOf(ledger)), osGate = null) {
+                    gate.await()
+                    late
+                }
+            val answer = async(Dispatchers.Default) { signer.exchange(VERSION_APDU, null) }
+            until { signer.stage == LedgerSignStage.Scanning }
+            signer.choose(ledger)
+            until { signer.stage == LedgerSignStage.Connecting(ledger) }
+            signer.finish()
+            gate.complete(Unit)
+            assertEquals("a page that is gone is a cancel", null, answer.await())
+            assertEquals("the sheet stays closed", LedgerSignStage.Idle, signer.stage)
+            assertTrue("the late link is closed", late.closed)
+        }
+
+    @Test
+    fun newSignatureKeepsOldEnded() =
+        runBlocking {
+            val gate = CompletableDeferred<Unit>()
+            val late = ReplayDevice(recordedExchanges())
+            val connects = AtomicInteger()
+            val signer =
+                LedgerSigner(Scanner(listOf(ledger)), osGate = null) {
+                    if (connects.incrementAndGet() == 1) {
+                        gate.await()
+                        late
+                    } else {
+                        ReplayDevice(recordedExchanges())
+                    }
+                }
+            val old = async(Dispatchers.Default) { signer.exchange(VERSION_APDU, null) }
+            until { signer.stage == LedgerSignStage.Scanning }
+            signer.choose(ledger)
+            until { signer.stage == LedgerSignStage.Connecting(ledger) }
+            signer.finish()
+            val new = async(Dispatchers.Default) { signer.exchange(VERSION_APDU, null) }
+            until { signer.stage == LedgerSignStage.Scanning }
+            gate.complete(Unit)
+            assertEquals("the old signature stays ended once a new one starts", null, old.await())
+            assertTrue("the old link is closed", late.closed)
+            assertEquals("the new signature's list is untouched", LedgerSignStage.Scanning, signer.stage)
+            signer.choose(ledger)
+            assertTrue("the new signature reaches the device", new.await() is StepReply.Device)
+        }
+
+    @Test
+    fun cancelKeepsTheLedgerVerified() =
+        runBlocking {
+            val verified = LedgerOsVerified()
+            verified.ids += ledger.id
+            val signer =
+                LedgerSigner(Scanner(listOf(ledger)), osGate = null, verified = verified) {
+                    ReplayDevice(recordedExchanges()).also { it.hold = true }
+                }
+            val answer = async(Dispatchers.Default) { signer.exchange(SIGN_HASH_APDU, null) }
+            until { signer.stage == LedgerSignStage.Scanning }
+            signer.choose(ledger)
+            until { signer.stage is LedgerSignStage.Confirming }
+            signer.cancel()
+            assertEquals("a cancel is not a failed link", null, answer.await())
+            assertTrue("the Ledger stays checked for the session", ledger.id in verified.ids)
+        }
+
+    @Test
     fun refusedPermissionIsNoDevice() =
         runBlocking {
-            val signer = LedgerSigner(Scanner(listOf(ledger))) { throw SecurityException("BLUETOOTH_CONNECT") }
+            val signer =
+                LedgerSigner(Scanner(listOf(ledger)), osGate = null) { throw SecurityException("BLUETOOTH_CONNECT") }
             val answer = async(Dispatchers.Default) { signer.exchange(VERSION_APDU, null) }
             until { signer.stage == LedgerSignStage.Scanning }
             signer.choose(ledger)
@@ -217,7 +288,7 @@ class LedgerSignerTest {
         val made = mutableListOf<ReplayDevice>()
         val scanner = Scanner(listOf(ledger))
         val signer =
-            LedgerSigner(scanner) {
+            LedgerSigner(scanner, osGate = null) {
                 ReplayDevice(recordedExchanges()).also(configure).also { made += it }
             }
         val plan = ScriptedPlan(key)
