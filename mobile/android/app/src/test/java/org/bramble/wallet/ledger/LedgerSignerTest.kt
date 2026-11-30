@@ -25,6 +25,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.io.File
+import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Signing on a Ledger through [SendDriver] and [LedgerSigner], twin of iOS `LedgerSigningTests`.
@@ -209,6 +210,36 @@ class LedgerSignerTest {
             assertEquals("a page that is gone is a cancel", null, answer.await())
             assertEquals("the sheet stays closed", LedgerSignStage.Idle, signer.stage)
             assertTrue("the late link is closed", late.closed)
+        }
+
+    @Test
+    fun newSignatureKeepsOldEnded() =
+        runBlocking {
+            val gate = CompletableDeferred<Unit>()
+            val late = ReplayDevice(recordedExchanges())
+            val connects = AtomicInteger()
+            val signer =
+                LedgerSigner(Scanner(listOf(ledger)), osGate = null) {
+                    if (connects.incrementAndGet() == 1) {
+                        gate.await()
+                        late
+                    } else {
+                        ReplayDevice(recordedExchanges())
+                    }
+                }
+            val old = async(Dispatchers.Default) { signer.exchange(VERSION_APDU, null) }
+            until { signer.stage == LedgerSignStage.Scanning }
+            signer.choose(ledger)
+            until { signer.stage == LedgerSignStage.Connecting(ledger) }
+            signer.finish()
+            val new = async(Dispatchers.Default) { signer.exchange(VERSION_APDU, null) }
+            until { signer.stage == LedgerSignStage.Scanning }
+            gate.complete(Unit)
+            assertEquals("the old signature stays ended once a new one starts", null, old.await())
+            assertTrue("the old link is closed", late.closed)
+            assertEquals("the new signature's list is untouched", LedgerSignStage.Scanning, signer.stage)
+            signer.choose(ledger)
+            assertTrue("the new signature reaches the device", new.await() is StepReply.Device)
         }
 
     @Test

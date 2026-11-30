@@ -132,28 +132,36 @@ class LedgerSigner(
     private var deciding: CompletableDeferred<Boolean>? = null
     private var cancelled = false
 
+    /**
+     * Counts the ends ([finish], [cancel], [close]): each signature holds the count it started
+     * under and drops itself when it moves, so a new signature never revives an old one.
+     */
+    private var generation = 0
+
     override suspend fun exchange(
         apdu: ByteArray,
         account: AccountRecord?,
     ): StepReply? {
         if (stage == LedgerSignStage.Idle) cancelled = false
+        val turn = generation
         this.account = account
-        if (!cancelled && device == null) device = connect()
-        val connected = device.takeUnless { cancelled }
+        if (device == null) connect(turn).let { if (turn == generation) device = it }
+        val connected = device.takeIf { turn == generation }
         val outcome =
             connected?.let {
                 stage = shownHash(apdu)?.let(LedgerSignStage::Confirming) ?: LedgerSignStage.Checking
                 it.send(apdu)
             }
-        // A failed exchange closed its link: the next attempt connects again. A cancel closed it
-        // here, so the Ledger stays checked for this session.
-        if (outcome is LedgerExchange.Failure) {
-            if (!cancelled) known?.let { verified.ids -= it.id }
+        // A failed exchange closed its link: the next attempt connects again. An end closed it
+        // already, so the Ledger stays checked for this session and a newer signature's link is
+        // left alone.
+        if (outcome is LedgerExchange.Failure && turn == generation) {
+            known?.let { verified.ids -= it.id }
             device?.close()
             device = null
         }
         return when {
-            cancelled -> null
+            turn != generation -> null
             outcome is LedgerExchange.Reply -> StepReply.Device(outcome.reply)
             outcome is LedgerExchange.Failure -> StepReply.DeviceFailure(outcome.failure)
             else -> StepReply.DeviceFailure(TransportFailure.DISCONNECTED)
@@ -227,6 +235,7 @@ class LedgerSigner(
      */
     override fun finish() {
         if (stage != LedgerSignStage.Idle) cancelled = true
+        generation++
         scanner.stopScan()
         scanner.changed = null
         device?.close()
@@ -241,12 +250,12 @@ class LedgerSigner(
     }
 
     /** The session's Ledger first; else the list until the person picks one or cancels. */
-    private suspend fun connect(): LedgerExchanging? {
+    private suspend fun connect(turn: Int): LedgerExchanging? {
         gateRefusal = null
-        val reconnected = known?.let { open(it) }
+        val reconnected = known?.let { open(it, turn) }
         // Cancelled (or locked) during that reconnect, or the OS check refused this Ledger: stop, and
         // the refusal is shown; only a failed reconnect lists Ledgers.
-        return reconnected ?: if (cancelled || (known != null && gateRefusal != null)) {
+        return reconnected ?: if (turn != generation || (known != null && gateRefusal != null)) {
             null
         } else {
             run {
@@ -254,22 +263,25 @@ class LedgerSigner(
                 scanner.changed = ::bluetoothChanged
                 stage = LedgerSignStage.Bluetooth(LedgerBluetooth.UNKNOWN)
                 bluetoothChanged()
-                choice.await()?.let { picked ->
+                choice.await()?.takeIf { turn == generation }?.let { picked ->
                     scanner.stopScan()
                     scanner.changed = null
-                    open(picked)
+                    open(picked, turn)
                 }
             }
         }
     }
 
-    private suspend fun open(ledger: LedgerDevice): LedgerExchanging? {
+    private suspend fun open(
+        ledger: LedgerDevice,
+        turn: Int,
+    ): LedgerExchanging? {
         stage = LedgerSignStage.Connecting(ledger)
-        // One connection, held as `device` so a cancel closes it; null once cancelled.
+        // One connection, held as `device` so an end closes it; null once this signature has ended.
         val reopen: suspend () -> LedgerExchanging? = {
-            val connected = if (cancelled) null else connectOrNull(connector, ledger)
-            if (cancelled) connected?.close()
-            connected?.takeUnless { cancelled }?.also { device = it }
+            val connected = if (turn != generation) null else connectOrNull(connector, ledger)
+            if (turn != generation) connected?.close()
+            connected?.takeIf { turn == generation }?.also { device = it }
         }
         val connected = reopen() ?: return null
         val gate = osGate?.takeIf { ledger.id !in verified.ids }
@@ -280,24 +292,20 @@ class LedgerSigner(
                 stage = LedgerSignStage.DeviceCheck("")
                 val checked =
                     runOsGate(gate(), connected, reopen) { phase ->
-                        if (!cancelled) stage = LedgerSignStage.DeviceCheck(phase)
+                        if (turn == generation) stage = LedgerSignStage.DeviceCheck(phase)
                     }
-                device = null
-                when {
-                    checked is OsGateResult.Passed && cancelled -> {
-                        checked.link.close()
-                    }
-
-                    checked is OsGateResult.Refused && !cancelled -> {
-                        gateRefusal = checked.reason
-                    }
-
-                    checked is OsGateResult.Passed -> {
+                // An ended signature touches nothing: a newer one may hold `device` by now.
+                if (turn != generation) {
+                    (checked as? OsGateResult.Passed)?.link?.close()
+                } else {
+                    device = null
+                    if (checked is OsGateResult.Refused) gateRefusal = checked.reason
+                    if (checked is OsGateResult.Passed) {
                         verified.ids += ledger.id
                         gateRefusal = null
                     }
                 }
-                (checked as? OsGateResult.Passed)?.link?.takeUnless { cancelled }
+                (checked as? OsGateResult.Passed)?.link?.takeIf { turn == generation }
             }
         return link?.also {
             device = it

@@ -77,6 +77,9 @@ final class LedgerSigner: DeviceSigning {
     private var picking: CheckedContinuation<LedgerDevice?, Never>?
     private var deciding: CheckedContinuation<Bool, Never>?
     private var cancelled = false
+    /// Counts the ends (`finish`, `cancel`, `close`): each signature holds the count it started
+    /// under and drops itself when it moves, so a new signature never revives an old one.
+    private var generation = 0
 
     init(
         scanner: any LedgerScanning,
@@ -92,16 +95,17 @@ final class LedgerSigner: DeviceSigning {
 
     func exchange(_ apdu: Data, for account: AccountRecord?) async -> StepReply? {
         if stage == .idle { cancelled = false }
+        let run = generation
         self.account = account
-        guard !cancelled else { return nil }
         if device == nil {
-            device = await connect()
-            guard !cancelled else { return nil }
+            let connected = await connect(run)
+            guard run == generation else { return nil }
+            device = connected
         }
         guard let device else { return .deviceFailure(failure: .disconnected) }
         stage = Self.shownHash(apdu).map { .confirming(hash: $0) } ?? .checking
         let outcome = await device.send(apdu)
-        guard !cancelled else { return nil }
+        guard run == generation else { return nil }
         switch outcome {
         case let .reply(reply):
             return .device(reply: reply)
@@ -167,6 +171,7 @@ final class LedgerSigner: DeviceSigning {
     }
 
     private func end() {
+        generation += 1
         scanner.stopScan()
         scanner.changed = nil
         device?.close()
@@ -185,44 +190,49 @@ final class LedgerSigner: DeviceSigning {
     }
 
     /// The session's Ledger first; else the list until the person picks one or cancels.
-    private func connect() async -> (any LedgerExchanging)? {
+    private func connect(_ run: Int) async -> (any LedgerExchanging)? {
         gateRefusal = nil
         if let known {
-            if let connected = await open(known) { return connected }
-            // Cancelled (or locked) during that reconnect, or the OS check refused this Ledger: stop,
-            // and the refusal is shown; only a failed reconnect lists Ledgers.
-            guard !cancelled, gateRefusal == nil else { return nil }
+            if let connected = await open(known, run) { return connected }
+            // Ended (cancelled, locked) during that reconnect, or the OS check refused this Ledger:
+            // stop, and the refusal is shown; only a failed reconnect lists Ledgers.
+            guard run == generation, gateRefusal == nil else { return nil }
         }
         scanner.changed = { [weak self] in self?.bluetoothChanged() }
         stage = .bluetooth(.unknown)
         bluetoothChanged()
-        guard let picked = await withCheckedContinuation({ picking = $0 }) else { return nil }
+        guard let picked = await withCheckedContinuation({ picking = $0 }), run == generation else { return nil }
         scanner.stopScan()
         scanner.changed = nil
-        return await open(picked)
+        return await open(picked, run)
     }
 
-    private func open(_ ledger: LedgerDevice) async -> (any LedgerExchanging)? {
+    private func open(_ ledger: LedgerDevice, _ run: Int) async -> (any LedgerExchanging)? {
         stage = .connecting(ledger)
-        guard let connected = await reopen(ledger) else { return nil }
+        guard let connected = await reopen(ledger, run) else { return nil }
         if !verified.ids.contains(ledger.id) {
             stage = .deviceCheck(phase: "")
-            let checked = await osGate(connected, { [weak self] in await self?.reopen(ledger) }, { [weak self] phase in
-                if self?.cancelled == false { self?.stage = .deviceCheck(phase: phase) }
-            })
+            let again: @MainActor () async -> (any LedgerExchanging)? = { [weak self] in
+                await self?.reopen(ledger, run)
+            }
+            let shown: @MainActor (String) -> Void = { [weak self] phase in
+                if self?.generation == run { self?.stage = .deviceCheck(phase: phase) }
+            }
+            let checked = await osGate(connected, again, shown)
+            // An ended signature touches nothing: a newer one may hold `device` by now.
+            guard run == generation else {
+                if case let .success(link) = checked { link.close() }
+                return nil
+            }
             device = nil
             switch checked {
-            case let .success(link) where !cancelled:
+            case let .success(link):
                 verified.ids.insert(ledger.id)
                 gateRefusal = nil
                 device = link
 
-            case let .success(link):
-                link.close()
-                return nil
-
             case let .failure(refusal):
-                gateRefusal = cancelled ? nil : refusal.reason
+                gateRefusal = refusal.reason
                 return nil
             }
         }
@@ -230,10 +240,10 @@ final class LedgerSigner: DeviceSigning {
         return device
     }
 
-    /// One connection to `ledger`, held as `device` so a cancel closes it; nil once cancelled.
-    private func reopen(_ ledger: LedgerDevice) async -> (any LedgerExchanging)? {
-        guard !cancelled, let connected = try? await connector(ledger.id) else { return nil }
-        guard !cancelled else {
+    /// One connection to `ledger`, held as `device` so an end closes it; nil once `run` has ended.
+    private func reopen(_ ledger: LedgerDevice, _ run: Int) async -> (any LedgerExchanging)? {
+        guard run == generation, let connected = try? await connector(ledger.id) else { return nil }
+        guard run == generation else {
             connected.close()
             return nil
         }
