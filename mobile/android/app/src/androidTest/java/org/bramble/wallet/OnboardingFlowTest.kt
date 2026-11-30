@@ -5,19 +5,21 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import org.bramble.core.RpcResponse
 import org.bramble.wallet.ui.shortAddress
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestName
 import org.junit.runner.RunWith
+import java.net.URL
 
 /**
  * Drives the real app through both first-run paths, step for step with the iOS
  * `OnboardingFlowTests`. The orchestrator clears app data before every test (the iOS "uninstall
  * first"), so each starts on the welcome step with no vault, on mainnet. Emulator only: never run
- * against a device that holds a real wallet. After "Open Bramble" the home screen reads public
- * balances from mainnet RPC, as the iOS suite does; no assertion depends on them, nothing is sent.
+ * against a device that holds a real wallet. Discovery and portfolio reads use an offline mainnet
+ * fixture so wallet setup and lock/unlock do not depend on public RPC availability.
  */
 @RunWith(AndroidJUnit4::class)
 class OnboardingFlowTest {
@@ -26,6 +28,18 @@ class OnboardingFlowTest {
     @get:Rule val name = TestName()
 
     private fun robot(): Robot {
+        val node = FixtureNode(deployed = false)
+        onMainThread {
+            rpc = RpcClient(node)
+            portfolio.transport = node.portfolioTransport()
+            recoveryTransport =
+                RpcTransport { requests, network ->
+                    val url = URL(network.rpcUrls.first())
+                    requests.map { request ->
+                        RpcResponse(request.id, node.post(url, request.body, write = false))
+                    }
+                }
+        }
         val robot = Robot(rule, name.methodName)
         robot.waitForButton("Create a new wallet")
         return robot

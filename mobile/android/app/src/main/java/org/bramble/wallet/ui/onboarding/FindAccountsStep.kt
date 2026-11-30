@@ -23,7 +23,6 @@ import org.bramble.core.CoreException
 import org.bramble.core.InternalException
 import org.bramble.core.RecoveryCandidate
 import org.bramble.core.recoveryLimits
-import org.bramble.wallet.LiveRpcTransport
 import org.bramble.wallet.RecoveryScanDriver
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleField
@@ -68,7 +67,7 @@ fun FindAccountsStep(
 ) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
-    val driver = remember { RecoveryScanDriver(store.walletCore, LiveRpcTransport()) }
+    val driver = remember { RecoveryScanDriver(store.walletCore, store.recoveryTransport) }
     var result by remember { mutableStateOf<String?>(null) }
     var restoring by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { driver.start(store.networkInfo) }
