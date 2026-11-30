@@ -68,6 +68,13 @@ class WalletStore(
     /** For the discovery scan's sans-IO steps (`RecoveryScanDriver`); restoring goes through [accountCall]. */
     internal val walletCore: WalletCore get() = core
 
+    /** The bounded recovery reads in production. Instrumented tests can use an offline node. */
+    internal var recoveryTransport: RpcTransport = LiveRpcTransport()
+        set(value) {
+            check(BuildConfig.DEBUG) { "the recovery transport is fixed in a release build" }
+            field = value
+        }
+
     /** Whether a vault exists on disk, tracked here so `lock()` never waits on the core mutex. */
     internal var vaultWritten = core.status() != WalletStatus.NO_WALLET
 

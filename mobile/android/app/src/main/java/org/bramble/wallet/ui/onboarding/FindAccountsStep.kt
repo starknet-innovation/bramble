@@ -17,13 +17,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import org.bramble.core.AccountFamily
 import org.bramble.core.CoreException
 import org.bramble.core.InternalException
 import org.bramble.core.RecoveryCandidate
 import org.bramble.core.recoveryLimits
-import org.bramble.wallet.LiveRpcTransport
 import org.bramble.wallet.RecoveryScanDriver
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleField
@@ -68,7 +68,7 @@ fun FindAccountsStep(
 ) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
-    val driver = remember { RecoveryScanDriver(store.walletCore, LiveRpcTransport()) }
+    val driver = remember { RecoveryScanDriver(store.walletCore, store.recoveryTransport) }
     var result by remember { mutableStateOf<String?>(null) }
     var restoring by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { driver.start(store.networkInfo) }
@@ -98,7 +98,9 @@ fun FindAccountsStep(
             ) {
                 restoring = true
                 result = "Restoring the selected accounts into your encrypted vault…"
-                scope.launch {
+                // The vault write runs off-main. Resume its store updates and navigation on Main,
+                // including when instrumentation replaces the composition dispatcher.
+                scope.launch(Dispatchers.Main) {
                     restoreSelected(store, driver, done) {
                         result = "Account recovery failed"
                         store.showToast("Account recovery failed")

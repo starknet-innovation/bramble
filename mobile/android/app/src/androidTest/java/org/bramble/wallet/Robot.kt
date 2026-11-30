@@ -272,7 +272,7 @@ class Robot(
     /** The home screen, whose account name is the core's address-derived nickname. */
     fun waitForHome(timeoutMs: Long = 20_000) = waitForText("Tokens", timeoutMs)
 
-    /** Restore reads mainnet RPC like the search does, so it gets the search's budget. */
+    /** Waits for the vault write to complete, then opens the wallet. */
     fun finishAndCheckHome() {
         waitForText("You’re all set", 120_000)
         snapshot("complete")
