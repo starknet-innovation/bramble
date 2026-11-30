@@ -17,6 +17,19 @@ suspend fun WalletStore.switchNetwork(next: NetworkId) {
     enterWallet(session.ticket())
 }
 
+/** Reflects the account already selected by a dapp switch approval. */
+internal suspend fun WalletStore.refreshAfterDappSwitch() {
+    val ticket = session.ticket()
+    val active = calls.work(ticket) { walletCore.activeAccount() } ?: return
+    privacy.reset()
+    portfolio.lock()
+    network = active.network
+    prefs.edit().putString(NetworkPreference.KEY, NetworkPreference.stored(network)).apply()
+    reloadAccounts(ticket, ensure = false)
+    scheduleIdleLock()
+    refreshBalances(ticket)
+}
+
 /** Applies and remembers the appearance [choice]. */
 fun WalletStore.setTheme(choice: ThemeChoice) {
     theme = choice

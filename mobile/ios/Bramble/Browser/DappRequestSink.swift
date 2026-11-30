@@ -6,25 +6,20 @@ import Observation
 /// `DappSession`, so nothing outside this class names its shapes: the browser sees reply JSON and
 /// `Card`s.
 ///
-/// The core answers connect, typed-data signing and the passive reads around them. A connect or a
-/// signature is held as a card until the person approves it, denies it, or it expires; the core
-/// reviews, signs and re-checks everything at approval, so nothing here judges or signs. Every
-/// other card (switch network, watch asset, a call batch) has no screen yet and is declined at
-/// once, and a request that needs a chain read first (`DappReply.Read`) is refused. The
-/// phishing feed is refreshed when the sink starts and on the browser's timer, as the core asks of
-/// a host.
+/// Core owns the queue, grants, reviews and signing. This sink tracks the requesting document,
+/// runs the reads core asks for, and converts settled replies to page JSON.
 @MainActor
 @Observable
 final class DappRequestSink {
-    /// A request waiting for the person, with its site's warnings as copy: a connection, or a
-    /// signature when `sign` is set.
+    /// A core approval with its site warnings rendered as copy.
     struct Card: Identifiable, Equatable {
         let id: String
         let origin: String
         /// A blocked site's card can only be denied.
         let blocked: Bool
         let warnings: [String]
-        let sign: SignRequest?
+        let kind: DappCard
+        var sign: SignRequest? { DappRequestSink.signRequest(kind) }
     }
 
     /// What a typed-data card asks to sign, as the core reviewed it. `document` is the exact JSON
@@ -58,6 +53,7 @@ final class DappRequestSink {
         let json: String
     }
 
+    private static let httpOK: UInt16 = 200
     private static let unknownError = (code: 163, message: "The wallet request failed")
     private static let millisecondsPerSecond = 1_000.0
     private static let userRefused = (code: 113, message: "The user refused the operation")
@@ -65,21 +61,23 @@ final class DappRequestSink {
     /// site's card, that site's next card-raising request is refused without a card for this long,
     /// so a page cannot put a card straight back.
     static let surfaceCooldownMs = 1_000.0
-    /// The methods that raise a card in this slice: connect and typed-data signing.
+    /// Methods that can raise a card.
     private static let cardMethods: Set<String> = [
-        "wallet_requestAccounts", "mc_requestAccounts", "wallet_signTypedData"
+        "wallet_requestAccounts", "mc_requestAccounts", "wallet_signTypedData",
+        "wallet_switchStarknetChain", "wallet_watchAsset", "wallet_addInvokeTransaction"
     ]
 
     /// The cards waiting, oldest first.
     private(set) var cards: [Card] = []
+    private(set) var invoking: Card?
+    @ObservationIgnored let tokens: TokenPreferences
     @ObservationIgnored private let session: DappSession
     @ObservationIgnored private let core: WalletCore
     @ObservationIgnored private let rpc: RpcTransport
     @ObservationIgnored private let http: PortfolioTransport
     @ObservationIgnored private let now: () -> Double
     @ObservationIgnored private var pageIds: [UInt64: String] = [:]
-    /// The card each held request waits on, by request number.
-    @ObservationIgnored private var heldCards: [UInt64: String] = [:]
+    @ObservationIgnored private var reads: [UInt64: (NetworkId, [RpcRequest])] = [:]
     @ObservationIgnored private var lastRequestId: UInt64 = 0
     /// When the person last cancelled each site's card.
     @ObservationIgnored private var deniedAt: [String: Double] = [:]
@@ -91,6 +89,7 @@ final class DappRequestSink {
         http: PortfolioTransport = BoundedHttp.shared,
         now: @escaping () -> Double = { Date().timeIntervalSince1970 * DappRequestSink.millisecondsPerSecond }
     ) {
+        self.tokens = tokens
         session = DappSession(wallet: core, tokens: tokens)
         self.core = core
         self.rpc = rpc
@@ -120,29 +119,77 @@ final class DappRequestSink {
             return .now(Self.json(id: request.id, error: Self.unknownError))
         }
         switch reply {
-        case let .pending(approvalId):
-            if !isShown(approvalId) {
-                let settled = session.deny(approvalId: approvalId, nowMs: now())
-                guard let answer = settled.first(where: { $0.requestId == requestId })?.reply else {
-                    return .now(Self.json(id: request.id, error: Self.userRefused))
-                }
-                return .now(Self.json(id: request.id, reply: answer))
-            }
+        case .pending:
             pageIds[requestId] = request.id
-            heldCards[requestId] = approvalId
             reload()
             return .held(requestId)
 
-        case .read:
-            // wallet_deploymentData and wallet_watchAsset read the chain first; neither is answered
-            // on mobile yet, so the read is dropped and the page refused, as before v0.11.0.
-            session.withdraw(requestIds: [requestId])
-            return .now(Self.json(id: request.id, error: Self.unknownError))
+        case let .read(network, requests):
+            pageIds[requestId] = request.id
+            reads[requestId] = (network, requests)
+            return .held(requestId)
 
         case .result, .error:
             return .now(Self.json(id: request.id, reply: reply))
         }
     }
+
+    /// Waits for a core-directed read after the bridge has registered its reply handler.
+    func readReply(_ requestId: UInt64) async -> [Settled] {
+        let id = requestId
+        guard let (network, requests) = reads.removeValue(forKey: id) else { return [] }
+        let endpoints = PortfolioEndpoints(transport: http)
+        let responses = await endpoints.firstAnswer(on: endpointNetwork(network, wallet: core)) { url in
+            await endpoints.send(requests, to: url).map { reply in
+                RpcResponse(id: reply.id, body: reply.status == Self.httpOK ? reply.body ?? "" : "")
+            }
+        }
+        guard !Task.isCancelled, let pageId = pageIds[id] else { return [] }
+        switch session.answerRead(requestId: id, responses: responses ?? []) {
+        case .pending:
+            reload()
+            return []
+
+        case let reply:
+            pageIds[id] = nil
+            reload()
+            return [Settled(requestId: id, json: Self.json(id: pageId, reply: reply))]
+        }
+    }
+
+    /// Applies the core's network decision and refreshes the queue, including reconnect cards.
+    func switchChain(_ card: Card, onSuccess: (() -> Void)? = nil) -> [Settled] {
+        let replies = session.approveSwitchChain(approvalId: card.id, nowMs: now())
+        if replies.contains(where: { $0.reply == .result(json: "true") }) { onSuccess?() }
+        return finish(replies)
+    }
+
+    /// Tracks the reviewed token through the shared preferences and saves before replying.
+    func watchAsset(_ card: Card, persist: () -> Void) -> [Settled] {
+        let replies = session.approveWatchAsset(approvalId: card.id, nowMs: now())
+        if case .watchAsset(_, false) = card.kind, replies.contains(where: { $0.reply == .result(json: "true") }) {
+            persist()
+        }
+        return finish(replies)
+    }
+
+    /// Starts the reviewed batch; the plan still needs a fee review and a separate confirmation.
+    func invoke(_ card: Card, feeBalance: String?) -> DappInvokeStart {
+        let start = session.approveInvoke(approvalId: card.id, feeBalance: feeBalance, nowMs: now())
+        if case .plan = start {
+            invoking = card
+            reload()
+        }
+        return start
+    }
+
+    /// Settles the page after the transfer plan accepts or closes.
+    func settleInvoke(_ card: Card) -> [Settled] {
+        finish(session.settleInvoke(approvalId: card.id))
+    }
+
+    /// Dismisses the invoke review or its receipt so the next queued card can open.
+    func closeInvoke() { invoking = nil }
 
     /// The person approved connection `card`, sharing `accountId`, which must be the active account.
     func approve(_ card: Card, accountId: String) -> [Settled] {
@@ -207,51 +254,39 @@ final class DappRequestSink {
     /// The page that asked is gone (a new commit, or the screen closed): its requests are withdrawn,
     /// and a card no request waits on any more goes with them, so a stale card can never be approved.
     func pageGone() {
-        session.withdraw(requestIds: Array(heldCards.keys))
-        heldCards = [:]
-        pageIds = [:]
+        session.withdraw(requestIds: Array(pageIds.keys))
+        // Core can queue a reconnect with no waiting request. This browser has only one page.
+        let nowMs = now()
+        for approval in session.pendingApprovals(nowMs: nowMs) {
+            _ = session.deny(approvalId: approval.approvalId, nowMs: nowMs)
+        }
+        invoking = nil
+        reads.removeAll()
+        pageIds.removeAll()
         reload()
     }
 
-    /// Whether `approvalId` is a card this app has a screen for: a connection or a signature.
-    private func isShown(_ approvalId: String) -> Bool {
-        guard let card = session.pendingApprovals(nowMs: now()).first(where: { $0.approvalId == approvalId })?.card
-        else { return false }
-        return Self.isShown(card)
-    }
-
-    private static func isShown(_ card: DappCard) -> Bool {
-        switch card {
-        case .connect, .signTypedData:
-            true
-
-        case .switchChain, .watchAsset, .invoke:
-            false
-        }
-    }
-
-    private func finish(_ settled: [DappSettled]) -> [Settled] {
+    func finish(_ settled: [DappSettled]) -> [Settled] {
         reload()
         return settled.compactMap { item in
-            heldCards[item.requestId] = nil
             guard let id = pageIds.removeValue(forKey: item.requestId) else { return nil }
             return Settled(requestId: item.requestId, json: Self.json(id: id, reply: item.reply))
         }
     }
 
     private func reload() {
-        cards = session.pendingApprovals(nowMs: now()).filter { Self.isShown($0.card) }.map { approval in
+        cards = session.pendingApprovals(nowMs: now()).map { approval in
             Card(
                 id: approval.approvalId,
                 origin: approval.origin,
                 blocked: approval.blocked,
                 warnings: approval.warnings.map(Self.copy),
-                sign: Self.signRequest(approval.card)
+                kind: approval.card
             )
         }
     }
 
-    private static func signRequest(_ card: DappCard) -> SignRequest? {
+    nonisolated private static func signRequest(_ card: DappCard) -> SignRequest? {
         // ponytail: the card's decoded `domain`/`message` rows are not shown; the sheet shows the
         // exact document. Rendering them is a sign-sheet redesign, not part of the v0.11.0 bump.
         guard case let .signTypedData(accountId, address, _, summary, json, _, _, outsideExecution, calls, flags) = card
@@ -272,7 +307,7 @@ final class DappRequestSink {
     /// change between what is shown and what is signed. String contents are copied verbatim; only
     /// whitespace outside strings moves. It walks Unicode scalars, not `Character`s: a combining
     /// mark after a quote would otherwise fuse with it and desync the string tracking.
-    static func indented(_ json: String) -> String {
+    nonisolated static func indented(_ json: String) -> String {
         var out = String.UnicodeScalarView(), depth = 0, inString = false, escaped = false
         func newline() { out.append(contentsOf: ("\n" + String(repeating: "  ", count: depth)).unicodeScalars) }
         for char in json.unicodeScalars {

@@ -20,7 +20,7 @@ private const val ADD_FAILED = "Add token failed"
 private const val SCAN_FAILED = "Token scan failed, try again"
 
 /** Writes the token preferences with the other documents and recomputes Home. */
-private fun PortfolioStore.tokensChanged() {
+internal fun PortfolioStore.tokensChanged() {
     persistDocuments(directory, preferences, priceBook, balanceSnapshots)
     preferencesRevision += 1
     recompute()

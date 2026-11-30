@@ -51,20 +51,8 @@ struct BrowserView: View {
         .padding(BrambleMetrics.Screen.shellPadding)
         .sheet(item: pendingCard) { card in
             SkinProvider {
-                if let sign = card.sign {
-                    SignSheet(card: card, sign: sign) { approved in
-                        if approved { Task { await bridge?.sign(card) } } else { bridge?.deny(card) }
-                    } leave: {
-                        bridge?.deny(card)
-                        back()
-                    }
-                } else {
-                    ConnectSheet(card: card) { accountId in
-                        if let accountId { bridge?.approve(card, accountId: accountId) } else { bridge?.deny(card) }
-                    } leave: {
-                        bridge?.deny(card)
-                        back()
-                    }
+                if let bridge {
+                    approvalSheet(card, bridge: bridge)
                 }
             }
             .environment(store)
@@ -72,8 +60,7 @@ struct BrowserView: View {
         }
         .onChange(of: store.network, initial: true) { bridge?.shown = store.network }
         .task {
-            let sink = DappRequestSink(core: store.core, tokens: store.portfolio.preferences)
-            let started = BrowserBridge(sink: sink, shown: store.network) { url in
+            let started = BrowserBridge(sink: store.dappRequests, shown: store.network) { url in
                 input = url.absoluteString
                 blockedSite = nil
             } blocked: { origin in
@@ -86,7 +73,67 @@ struct BrowserView: View {
 
     /// The oldest card; only a decision closes its sheet.
     private var pendingCard: Binding<DappRequestSink.Card?> {
-        Binding(get: { bridge?.sink.cards.first }, set: { _ in /* Only a decision closes it. */ })
+        Binding(
+            get: { bridge?.sink.invoking ?? bridge?.sink.cards.first },
+            set: { _ in /* Only a decision closes it. */ }
+        )
+    }
+
+    @ViewBuilder
+    private func approvalSheet(_ card: DappRequestSink.Card, bridge: BrowserBridge) -> some View {
+        let leave = {
+            bridge.deny(card)
+            back()
+        }
+        switch card.kind {
+        case .connect:
+            ConnectSheet(card: card) { accountId in
+                if let accountId {
+                    bridge.approve(card, accountId: accountId)
+                    store.scheduleIdleLock()
+                } else {
+                    bridge.deny(card)
+                }
+            } leave: { leave() }
+
+        case .signTypedData:
+            if let sign = card.sign {
+                SignSheet(card: card, sign: sign) { approved in
+                    if approved { Task { await bridge.sign(card) } } else { bridge.deny(card) }
+                } leave: { leave() }
+            }
+
+        case .switchChain, .watchAsset:
+            DappAssetOrNetworkSheet(
+                card: card,
+                decline: decline(card, bridge: bridge),
+                leave: leave
+            ) { decideAssetOrNetwork(card, bridge: bridge) }
+
+        case .invoke:
+            DappInvokeSheet(card: card, bridge: bridge, leave: back)
+        }
+    }
+
+    private func decline(_ card: DappRequestSink.Card, bridge: BrowserBridge) -> () -> Void {
+        { bridge.deny(card) }
+    }
+
+    private func decideAssetOrNetwork(_ card: DappRequestSink.Card, bridge: BrowserBridge) {
+        switch card.kind {
+        case .switchChain:
+            let replies = bridge.sink.switchChain(card) {
+                Task { await store.refreshAfterDappSwitch() }
+            }
+            bridge.deliver(replies)
+
+        case .watchAsset:
+            bridge.deliver(bridge.sink.watchAsset(card, persist: store.portfolio.saveDappToken))
+            Task { await store.portfolio.refresh(force: true) }
+
+        default:
+            break
+        }
     }
 
     private func open() {
@@ -243,6 +290,7 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     private let committed: (URL) -> Void
     private let blocked: (String) -> Void
     private var page: URL?
+    private var navigating = false
     private var held: [UInt64: Reply] = [:]
 
     init(
@@ -298,7 +346,8 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         let frame = message.frameInfo
         let source = frame.securityOrigin
         let frameOrigin = DappOrigin.origin(scheme: source.protocol, host: source.host, port: source.port)
-        guard let origin = DappOrigin.admit(isMainFrame: frame.isMainFrame, frameOrigin: frameOrigin, committed: page),
+        guard !navigating,
+              let origin = DappOrigin.admit(isMainFrame: frame.isMainFrame, frameOrigin: frameOrigin, committed: page),
               let body = message.body as? String,
               let request = DappRequest.read(origin: origin, body: body)
         else {
@@ -311,11 +360,18 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
 
         case let .held(requestId):
             held[requestId] = replyHandler
+            Task { deliver(await sink.readReply(requestId)) }
         }
+    }
+
+    func webView(_: WKWebView, didStartProvisionalNavigation _: WKNavigation?) {
+        navigating = true
+        release()
     }
 
     func webView(_ webView: WKWebView, didCommit _: WKNavigation?) {
         release()
+        navigating = false
         page = webView.url
         if let url = webView.url { committed(url) }
     }
@@ -335,11 +391,13 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     }
 
     func webView(_: WKWebView, didFailProvisionalNavigation _: WKNavigation?, withError _: Error) {
+        navigating = false
         restoreAddress()
     }
 
     /// The page's process died: its cards and held replies go with it.
     func webViewWebContentProcessDidTerminate(_: WKWebView) {
+        page = nil
         release()
     }
 
@@ -348,7 +406,7 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         if let current = page { committed(current) }
     }
 
-    private func deliver(_ settled: [DappRequestSink.Settled]) {
+    func deliver(_ settled: [DappRequestSink.Settled]) {
         for item in settled {
             held.removeValue(forKey: item.requestId)?(item.json, nil)
         }
