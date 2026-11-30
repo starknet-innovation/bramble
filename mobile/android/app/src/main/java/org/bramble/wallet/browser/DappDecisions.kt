@@ -30,6 +30,9 @@ internal class DappDecisions(
     var invoking by mutableStateOf<Card?>(null)
         private set
 
+    /** True while a confirmed plan is submitting, so a page that leaves cannot close its receipt. */
+    var submitting = false
+
     /** Applies the core's network decision and refreshes the queue, including reconnect cards. */
     fun switchChain(
         card: Card,
@@ -69,6 +72,7 @@ internal class DappDecisions(
     /** Dismisses the invoke review or its receipt so the next queued card can open. */
     fun closeInvoke() {
         invoking = null
+        submitting = false
     }
 
     /** Forwards a refusal returned directly by core, before any plan exists. */

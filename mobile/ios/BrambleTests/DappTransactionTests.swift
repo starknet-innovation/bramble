@@ -145,6 +145,21 @@ final class DappTransactionTests: XCTestCase {
         XCTAssertTrue(sink.settleInvoke(card).isEmpty)
     }
 
+    func testAPageLeavingKeepsTheInvokeSheetOnlyWhileSubmitting() throws {
+        let sink = try connected(http: TokenMetadataNode()).sink
+        let (_, card) = try invokeCard(sink)
+        guard case let .plan(plan) = sink.invoke(card, feeBalance: nil) else {
+            XCTFail("Expected a transfer plan")
+            return
+        }
+        sink.submitting = true
+        sink.pageGone()
+        XCTAssertEqual(sink.invoking?.id, card.id)
+        sink.closeInvoke()
+        XCTAssertNil(sink.invoking)
+        plan.cancel()
+    }
+
     private func reviewInvoke(node: MockNode) async throws -> ReviewedInvoke {
         let connection = try connected(http: TokenMetadataNode(), rpc: node)
         let sink = connection.sink, core = connection.core, account = connection.account

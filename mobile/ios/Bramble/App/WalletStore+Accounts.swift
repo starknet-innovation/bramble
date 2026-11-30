@@ -33,6 +33,7 @@ extension WalletStore {
         privacy.reset()
         portfolio.lock()
         network = active.network
+        deployment = .unknown
         await reloadAccounts()
         scheduleIdleLock()
         await refreshBalances(reset: true)

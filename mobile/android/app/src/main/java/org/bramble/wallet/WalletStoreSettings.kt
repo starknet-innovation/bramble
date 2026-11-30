@@ -2,6 +2,9 @@ package org.bramble.wallet
 
 import kotlinx.coroutines.async
 import kotlinx.coroutines.launch
+import org.bramble.core.CoreException
+import org.bramble.core.DeploymentState
+import org.bramble.core.InternalException
 import org.bramble.core.NetworkId
 import org.bramble.wallet.design.ThemeChoice
 
@@ -20,10 +23,21 @@ suspend fun WalletStore.switchNetwork(next: NetworkId) {
 /** Reflects the account already selected by a dapp switch approval. */
 internal suspend fun WalletStore.refreshAfterDappSwitch() {
     val ticket = session.ticket()
+    try {
+        refreshAfterDappSwitch(ticket)
+    } catch (error: CoreException) {
+        showError(error)
+    } catch (error: InternalException) {
+        showError(error)
+    }
+}
+
+private suspend fun WalletStore.refreshAfterDappSwitch(ticket: Long) {
     val active = calls.work(ticket) { walletCore.activeAccount() } ?: return
     privacy.reset()
     portfolio.lock()
     network = active.network
+    deployment = DeploymentState.UNKNOWN
     prefs.edit().putString(NetworkPreference.KEY, NetworkPreference.stored(network)).apply()
     reloadAccounts(ticket, ensure = false)
     scheduleIdleLock()

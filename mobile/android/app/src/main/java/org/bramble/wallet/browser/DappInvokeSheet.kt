@@ -13,6 +13,7 @@ import org.bramble.core.CoreException
 import org.bramble.core.DappCard
 import org.bramble.core.DappInvokeStart
 import org.bramble.core.RiskFlagCode
+import org.bramble.core.SendException
 import org.bramble.core.SendFailure
 import org.bramble.core.SendFailureCode
 import org.bramble.core.SendStep
@@ -169,6 +170,7 @@ private class DappInvokeFlow(
             close()
         } else {
             stage = InvokeStage.Submitting
+            bridge.sink.decisions.submitting = true
             drive(StepReply.Confirm)
         }
     }
@@ -187,6 +189,7 @@ private class DappInvokeFlow(
         plan.cancel()
         store.plans.remove(plan)
         driver = null
+        bridge.sink.decisions.submitting = false
         settle()
     }
 
@@ -202,15 +205,23 @@ private class DappInvokeFlow(
                 settle()
             }
             if (bridge.sink.invoking?.id != card.id) return
+            bridge.sink.decisions.submitting = false
             stage = stageFor(step, driver)
         } catch (cancelled: CancellationException) {
             abandon()
             throw cancelled
+        } catch (ignored: SendException) {
+            interrupt(driver)
         } catch (ignored: CoreException) {
-            val interrupted = driver.plan.interruptedFailure() ?: SendFailure(SendFailureCode.LOCKED, null, null)
-            abandon()
-            if (bridge.sink.invoking?.id == card.id) stage = invokeFailure(interrupted)
+            interrupt(driver)
         }
+    }
+
+    /** A closed plan (a lock) or a core refusal ends the request with its own failure, never a crash. */
+    private fun interrupt(driver: SendDriver) {
+        val interrupted = driver.plan.interruptedFailure() ?: SendFailure(SendFailureCode.LOCKED, null, null)
+        abandon()
+        if (bridge.sink.invoking?.id == card.id) stage = invokeFailure(interrupted)
     }
 
     private fun stageFor(

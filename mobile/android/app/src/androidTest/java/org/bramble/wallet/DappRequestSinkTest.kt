@@ -26,6 +26,7 @@ import org.bramble.wallet.security.DeviceClock
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -397,6 +398,24 @@ class DappRequestSinkTest {
         assertEquals(requestId, reply.requestId)
         assertEquals(113, JSONObject(reply.json).getJSONObject("error").getInt("code"))
         assertTrue(sink.decisions.settleInvoke(card).isEmpty())
+    }
+
+    @Test
+    fun aPageLeavingKeepsTheInvokeSheetOnlyWhileSubmitting() {
+        val (sink, _) = connected()
+        val token = supportedNetworks().first { it.network == NetworkId.MAINNET }.tokens.first { it.symbol == "STRK" }
+        val calls =
+            """{"calls":[{"contractAddress":"${token.address}","entrypoint":"transfer",""" +
+                """"calldata":["0x123","0x1","0x0"]}]}"""
+        held(sink.answer(DappRequest(origin, id, "wallet_addInvokeTransaction", calls), NetworkId.MAINNET))
+        val card = sink.cards.single()
+        val plan = (sink.decisions.invoke(card, null) as DappInvokeStart.Plan).plan
+        sink.decisions.submitting = true
+        sink.pageGone()
+        assertEquals(card.id, sink.invoking?.id)
+        sink.decisions.closeInvoke()
+        assertNull(sink.invoking)
+        plan.cancel()
     }
 
     private fun watchRequest(): DappRequest {

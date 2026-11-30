@@ -30,6 +30,7 @@ struct DappInvokeSheet: View {
         }
         .ledgerSigning()
         .task(id: card.id) { armed = await armDappApproval() }
+        .onChange(of: stage) { _, next in bridge.sink.submitting = next == .submitting }
         .onDisappear { abandon() }
     }
 
@@ -106,6 +107,7 @@ struct DappInvokeSheet: View {
             close()
         } else {
             stage = .submitting
+            bridge.sink.submitting = true
             Task { await drive(.confirm) }
         }
     }
@@ -192,6 +194,7 @@ struct DappInvokeSheet: View {
         driver.plan.cancel()
         store.plans.removeAll { $0 === driver.plan }
         self.driver = nil
+        bridge.sink.submitting = false
         bridge.deliver(bridge.sink.settleInvoke(card))
     }
 }

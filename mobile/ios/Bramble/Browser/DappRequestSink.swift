@@ -70,6 +70,8 @@ final class DappRequestSink {
     /// The cards waiting, oldest first.
     private(set) var cards: [Card] = []
     private(set) var invoking: Card?
+    /// True while a confirmed plan is submitting, so a page that leaves cannot close its receipt.
+    var submitting = false
     @ObservationIgnored let tokens: TokenPreferences
     @ObservationIgnored private let session: DappSession
     @ObservationIgnored private let core: WalletCore
@@ -189,7 +191,10 @@ final class DappRequestSink {
     }
 
     /// Dismisses the invoke review or its receipt so the next queued card can open.
-    func closeInvoke() { invoking = nil }
+    func closeInvoke() {
+        invoking = nil
+        submitting = false
+    }
 
     /// The person approved connection `card`, sharing `accountId`, which must be the active account.
     func approve(_ card: Card, accountId: String) -> [Settled] {
@@ -260,7 +265,8 @@ final class DappRequestSink {
         for approval in session.pendingApprovals(nowMs: nowMs) {
             _ = session.deny(approvalId: approval.approvalId, nowMs: nowMs)
         }
-        invoking = nil
+        // A submitting plan keeps its sheet, so the person still sees the receipt or the unknown status.
+        if !submitting { invoking = nil }
         reads.removeAll()
         pageIds.removeAll()
         reload()

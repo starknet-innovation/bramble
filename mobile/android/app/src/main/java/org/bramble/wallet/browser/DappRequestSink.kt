@@ -223,7 +223,8 @@ class DappRequestSink(
         val nowMs = now()
         session.pendingApprovals(nowMs).forEach { session.deny(it.approvalId, nowMs) }
         reads.clear()
-        decisions.closeInvoke()
+        // A submitting plan keeps its sheet, so the person still sees the receipt or the unknown status.
+        if (!decisions.submitting) decisions.closeInvoke()
         pageIds.clear()
         reload()
     }
