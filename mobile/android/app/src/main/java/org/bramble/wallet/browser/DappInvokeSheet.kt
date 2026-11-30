@@ -197,6 +197,13 @@ private class DappInvokeFlow(
 
     private suspend fun drive(reply: StepReply) {
         val driver = driver ?: return
+
+        // A closed plan (a lock) or a core refusal ends the request with its own failure, never a crash.
+        fun interrupt() {
+            val interrupted = driver.plan.interruptedFailure() ?: SendFailure(SendFailureCode.LOCKED, null, null)
+            abandon()
+            if (bridge.sink.invoking?.id == card.id) stage = invokeFailure(interrupted)
+        }
         try {
             var step = driver.run(reply)
             settle()
@@ -211,17 +218,10 @@ private class DappInvokeFlow(
             abandon()
             throw cancelled
         } catch (ignored: SendException) {
-            interrupt(driver)
+            interrupt()
         } catch (ignored: CoreException) {
-            interrupt(driver)
+            interrupt()
         }
-    }
-
-    /** A closed plan (a lock) or a core refusal ends the request with its own failure, never a crash. */
-    private fun interrupt(driver: SendDriver) {
-        val interrupted = driver.plan.interruptedFailure() ?: SendFailure(SendFailureCode.LOCKED, null, null)
-        abandon()
-        if (bridge.sink.invoking?.id == card.id) stage = invokeFailure(interrupted)
     }
 
     private fun stageFor(

@@ -401,7 +401,7 @@ class DappRequestSinkTest {
     }
 
     @Test
-    fun aPageLeavingKeepsTheInvokeSheetOnlyWhileSubmitting() {
+    fun pageLeavingSparesSubmitting() {
         val (sink, _) = connected()
         val token = supportedNetworks().first { it.network == NetworkId.MAINNET }.tokens.first { it.symbol == "STRK" }
         val calls =

@@ -191,10 +191,7 @@ final class DappRequestSink {
     }
 
     /// Dismisses the invoke review or its receipt so the next queued card can open.
-    func closeInvoke() {
-        invoking = nil
-        submitting = false
-    }
+    func closeInvoke() { invoking = nil }
 
     /// The person approved connection `card`, sharing `accountId`, which must be the active account.
     func approve(_ card: Card, accountId: String) -> [Settled] {

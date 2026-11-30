@@ -155,7 +155,8 @@ final class DappTransactionTests: XCTestCase {
         sink.submitting = true
         sink.pageGone()
         XCTAssertEqual(sink.invoking?.id, card.id)
-        sink.closeInvoke()
+        sink.submitting = false
+        sink.pageGone()
         XCTAssertNil(sink.invoking)
         plan.cancel()
     }
