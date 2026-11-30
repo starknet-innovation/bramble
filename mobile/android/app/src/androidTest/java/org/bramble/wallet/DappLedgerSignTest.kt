@@ -42,7 +42,10 @@ class DappLedgerSignTest {
     fun signerIsReviewedAccount() =
         runBlocking {
             val rig = rig(Device(script()))
-            val settled = rig.sink.sign(rig.card).single()
+            val settled =
+                rig.sink.decisions
+                    .sign(rig.card)
+                    .single()
             assertEquals(rig.requestId, settled.requestId)
             assertEquals(163, JSONObject(settled.json).getJSONObject("error").getInt("code"))
             assertEquals(listOf(rig.record.id), rig.device.signers)
@@ -55,7 +58,10 @@ class DappLedgerSignTest {
     fun refusalThenRetryAsksSameHash() =
         runBlocking {
             val rig = rig(Device(script()).apply { refuseFirst = true })
-            val settled = rig.sink.sign(rig.card).single()
+            val settled =
+                rig.sink.decisions
+                    .sign(rig.card)
+                    .single()
             assertEquals(rig.requestId, settled.requestId)
             assertEquals(1, rig.device.retries)
             assertEquals(2, rig.device.hashes.size)
@@ -66,7 +72,10 @@ class DappLedgerSignTest {
     fun cancelOnSheetRefusesPage() =
         runBlocking {
             val rig = rig(Device(script()).apply { cancelAtHash = true })
-            val settled = rig.sink.sign(rig.card).single()
+            val settled =
+                rig.sink.decisions
+                    .sign(rig.card)
+                    .single()
             assertEquals(163, JSONObject(settled.json).getJSONObject("error").getInt("code"))
             assertTrue(rig.device.finished)
             assertTrue(rig.sink.cards.isEmpty())

@@ -8,6 +8,8 @@ import XCTest
 /// connect slice is refused without a card.
 @MainActor
 final class DappRequestSinkTests: XCTestCase {
+    private enum TestFailure: Error { case expectedHeld }
+
     private let origin = "https://app.example.com"
     private let id = "0f8fad5b-d9cb-469f-a165-70867728950e"
 
@@ -34,7 +36,10 @@ final class DappRequestSinkTests: XCTestCase {
     }
 
     private func held(_ answer: DappRequestSink.Answer) throws -> UInt64 {
-        guard case let .held(requestId) = answer else { throw XCTSkip("expected a held request, got \(answer)") }
+        guard case let .held(requestId) = answer else {
+            XCTFail("Expected a held request, got \(answer)")
+            throw TestFailure.expectedHeld
+        }
         return requestId
     }
 
@@ -381,26 +386,32 @@ extension DappRequestSinkTests {
         _ = session.cancelSignDevice(approvalId: approvalId)
     }
 
-    /// A switch-network card has no screen yet: it is declined at once (113), never shown.
-    func testASwitchNetworkCardIsDeclinedAtOnce() throws {
-        let (sink, _) = try connected()
+    func testSwitchChainSelectsTheNetworkAndAsksBeforeSharingTheNewAccount() throws {
+        let (core, account) = try wallet()
+        let sink = DappRequestSink(core: core, http: NoNetwork())
+        _ = try held(sink.answer(request("wallet_requestAccounts"), shown: .mainnet))
+        _ = sink.approve(try XCTUnwrap(sink.cards.first), accountId: account.id)
         let params = #"{"chainId":"0x534e5f5345504f4c4941"}"#
         let switchChain = DappRequest(origin: origin, id: id, method: "wallet_switchStarknetChain", params: params)
-        guard case let .now(json) = sink.answer(switchChain, shown: .mainnet) else {
-            XCTFail("a switch card must not be held")
-            return
-        }
-        XCTAssertEqual((try object(json)["error"] as? [String: Any])?["code"] as? Int, 113)
-        XCTAssertTrue(sink.cards.isEmpty)
+        let requestId = try held(sink.answer(switchChain, shown: .mainnet))
+        let card = try XCTUnwrap(sink.cards.first)
+        XCTAssertEqual(card.kind, .switchChain(network: .sepolia))
+        let replies = sink.switchChain(card)
+        XCTAssertEqual(replies.map(\.requestId), [requestId])
+        XCTAssertEqual(try object(try XCTUnwrap(replies.first).json)["result"] as? Bool, true)
+        XCTAssertEqual(try core.activeAccount()?.network, .sepolia)
+        XCTAssertEqual(sink.cards.first?.kind, .connect)
+        XCTAssertTrue(sink.switchChain(card).isEmpty)
+        sink.pageGone()
+        XCTAssertTrue(sink.cards.isEmpty, "The reconnect card belongs to the page that switched chains")
     }
 
-    /// Deployment data needs a chain read the app does not make yet: refused (163) at once.
-    func testDeploymentDataIsRefusedWithoutARead() throws {
+    func testDeploymentDataTransportFailureAnswersTheHeldRequest() async throws {
         let (sink, _) = try connected()
-        guard case let .now(json) = sink.answer(request("wallet_deploymentData"), shown: .mainnet) else {
-            XCTFail("deployment data must not be held")
-            return
-        }
-        XCTAssertEqual((try object(json)["error"] as? [String: Any])?["code"] as? Int, 163)
+        let requestId = try held(sink.answer(request("wallet_deploymentData"), shown: .mainnet))
+        let replies = await sink.readReply(requestId)
+        let json = try object(try XCTUnwrap(replies.first).json)
+        XCTAssertEqual((json["error"] as? [String: Any])?["code"] as? Int, 163)
+        XCTAssertTrue(sink.cards.isEmpty)
     }
 }

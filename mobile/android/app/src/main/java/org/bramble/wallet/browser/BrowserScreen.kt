@@ -29,8 +29,10 @@ import androidx.webkit.JavaScriptReplyProxy
 import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.bramble.core.DappCard
 import org.bramble.core.NetworkId
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleField
@@ -74,9 +76,10 @@ fun BrowserScreen(
     var invalid by remember { mutableStateOf(false) }
     // The blocklisted origin the last navigation was stopped at, until another page commits.
     var blockedSite by remember { mutableStateOf<String?>(null) }
+    val scope = rememberCoroutineScope()
     val bridge =
         remember {
-            BrowserBridge(store.dappRequests, store.network, { blockedSite = it }) {
+            BrowserBridge(store.dappRequests, store.network, scope, { blockedSite = it }) {
                 input = it
                 blockedSite = null
             }
@@ -112,20 +115,46 @@ private fun CardSheet(
     back: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val card = bridge.sink.cards.firstOrNull() ?: return
     val sink = bridge.sink
+    val card = sink.invoking ?: sink.cards.firstOrNull() ?: return
     val leave = {
         bridge.deliver(sink.deny(card))
         back()
     }
-    val sign = card.sign
-    if (sign != null) {
-        SignSheet(store, card, sign, leave) { approved ->
-            if (approved) scope.launch { bridge.deliver(sink.sign(card)) } else bridge.deliver(sink.deny(card))
+    when (card.kind) {
+        DappCard.Connect -> {
+            ConnectSheet(store, card, leave) { accountId ->
+                if (accountId == null) {
+                    bridge.deliver(sink.deny(card))
+                } else {
+                    bridge.deliver(sink.approve(card, accountId))
+                    store.scheduleIdleLock()
+                }
+            }
         }
-    } else {
-        ConnectSheet(store, card, leave) { accountId ->
-            bridge.deliver(if (accountId != null) sink.approve(card, accountId) else sink.deny(card))
+
+        is DappCard.SignTypedData -> {
+            card.sign?.let { sign ->
+                SignSheet(store, card, sign, leave) { approved ->
+                    if (approved) {
+                        scope.launch {
+                            bridge.deliver(
+                                sink.decisions.sign(card),
+                            )
+                        }
+                    } else {
+                        bridge.deliver(sink.deny(card))
+                    }
+                }
+            }
+        }
+
+        is DappCard.SwitchChain, is DappCard.WatchAsset -> {
+            AssetOrNetworkSheet(store, bridge, card, leave)
+        }
+
+        is DappCard.Invoke -> {
+            DappInvokeSheet(store, bridge, card, card.kind, back)
         }
     }
 }
@@ -209,16 +238,18 @@ private fun readRequest(
  * held reply and denies its cards. `addJavascriptInterface` is never used: every frame gets it and
  * it carries no origin.
  */
-private class BrowserBridge(
+internal class BrowserBridge(
     val sink: DappRequestSink,
     /** The network the browser shows, for a locked chain-id read. */
     var shown: NetworkId,
+    private val scope: CoroutineScope,
     private val blocked: (String) -> Unit,
     private val committed: (String) -> Unit,
 ) : WebViewCompat.WebMessageListener {
     /** The URL last loaded from the address bar. */
     var requested: String? = null
     private var page: String? = null
+    private var navigating = false
     private val held = mutableMapOf<ULong, JavaScriptReplyProxy>()
 
     /** Refreshes the phishing feed now and every 30 minutes, and settles expired cards every few seconds. */
@@ -276,12 +307,14 @@ private class BrowserBridge(
 
     /** A new document, or none: no held reply may reach it, and its cards are denied. */
     fun newPage() {
+        navigating = true
         held.clear()
         sink.pageGone()
     }
 
     /** The main frame committed [url]. */
     fun commit(url: String?) {
+        navigating = false
         page = url
         if (url != null) committed(url)
     }
@@ -291,6 +324,12 @@ private class BrowserBridge(
         page?.let(committed)
     }
 
+    /** A failed provisional navigation leaves the preceding document committed. */
+    fun restoreAfterFailure() {
+        navigating = false
+        restoreAddress()
+    }
+
     override fun onPostMessage(
         view: WebView,
         message: WebMessageCompat,
@@ -298,13 +337,23 @@ private class BrowserBridge(
         isMainFrame: Boolean,
         replyProxy: JavaScriptReplyProxy,
     ) {
+        if (navigating) return
         val origin = DappOrigin.admit(isMainFrame, sourceOrigin.toString(), page)
         val body = origin?.let { messageText(message) }
         val request = if (origin != null && body != null) readRequest(origin, body) else null
         when (val answer = request?.let { sink.answer(it, shown) }) {
-            is DappRequestSink.Answer.Now -> replyProxy.postMessage(answer.json)
-            is DappRequestSink.Answer.Held -> held[answer.requestId] = replyProxy
-            null -> Unit
+            is DappRequestSink.Answer.Now -> {
+                replyProxy.postMessage(answer.json)
+            }
+
+            is DappRequestSink.Answer.Held -> {
+                held[answer.requestId] = replyProxy
+                scope.launch { deliver(sink.readReply(answer.requestId)) }
+            }
+
+            null -> {
+                // Unattributable request.
+            }
         }
     }
 
@@ -369,7 +418,7 @@ private class BrowserClient(
         request: WebResourceRequest,
         error: WebResourceError,
     ) {
-        if (request.isForMainFrame) bridge.restoreAddress()
+        if (request.isForMainFrame) bridge.restoreAfterFailure()
     }
 
     override fun onRenderProcessGone(

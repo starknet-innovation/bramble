@@ -26,6 +26,9 @@ const DAPP_MOBILE_ONLY = {
   browserTitle: "Browser",
   browserUnavailable: "Browser unavailable",
   leaveSite: "Leave site",
+  reviewFee: "Review fee",
+  checkingFee: "Checking network fee…",
+  closeRequest: "Close",
 } as const;
 
 const camel = (key: string): string =>
@@ -57,6 +60,12 @@ const dappCopy = (): Readonly<Record<string, string>> => {
     signRaw: signing["signing.raw"],
     signTitle: approvals["approval.sign.title"],
     signWontSend: approvals["approval.payment.wontSend"],
+    invokeTitle: approvals["approval.invoke.title"],
+    switchAction: approvals["approval.switch.action"],
+    switchTitle: approvals["approval.switch.title"],
+    watchAction: details["detail.watch.action"],
+    watchAlreadyTracked: details["detail.watch.alreadyTracked"],
+    watchTitle: details["detail.watch.title"],
   };
 };
 

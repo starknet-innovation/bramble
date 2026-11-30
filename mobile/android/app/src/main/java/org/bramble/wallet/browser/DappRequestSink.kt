@@ -8,56 +8,60 @@ import org.bramble.core.DappCard
 import org.bramble.core.DappReply
 import org.bramble.core.DappSession
 import org.bramble.core.DappSettled
-import org.bramble.core.DappSignStep
 import org.bramble.core.NetworkId
 import org.bramble.core.RiskFlagCode
-import org.bramble.core.RpcPurpose
+import org.bramble.core.RpcResponse
 import org.bramble.core.SiteWarning
-import org.bramble.core.StepReply
 import org.bramble.core.TokenPreferences
 import org.bramble.core.WalletCore
+import org.bramble.core.rpcLimits
 import org.bramble.wallet.RpcClient
 import org.bramble.wallet.RpcPost
 import org.bramble.wallet.endpointNetwork
 import org.bramble.wallet.ledger.DeviceSigning
 import org.bramble.wallet.ledger.LedgerSigner
 import org.bramble.wallet.portfolio.BoundedHttp
+import org.bramble.wallet.portfolio.PortfolioReads
 import org.bramble.wallet.portfolio.PortfolioTransport
-import org.bramble.wallet.send.RpcEndpoint
 import org.json.JSONObject
+import java.net.HttpURLConnection.HTTP_OK
 
 /**
  * Where every admitted dapp request lands (P16), and the only code that calls wallet-core's
  * `DappSession`, as iOS `DappRequestSink`, so nothing outside this class names its shapes: the
  * browser sees reply JSON and [Card]s.
  *
- * The core answers connect, typed-data signing and the passive reads around them. A connect or a
- * signature is held as a card until the person approves it, denies it, or it expires; the core
- * reviews, signs and re-checks everything at approval, so nothing here judges or signs. Every
- * other card (switch network, watch asset, a call batch) has no screen yet and is declined at once,
- * and a request that needs a chain read first ([DappReply.Read]) is refused. Main thread only.
+ * Core owns the queue, grants, reviews and signing. The sink tracks the requesting document,
+ * runs the reads core asks for, and converts settled replies to page JSON. Main thread only.
  */
 class DappRequestSink(
     private val core: WalletCore,
-    tokens: TokenPreferences = TokenPreferences(null),
-    private val rpc: RpcPost = RpcClient.https,
+    internal val tokens: TokenPreferences = TokenPreferences(null),
+    rpc: RpcPost = RpcClient.https,
     /** The Ledger a Ledger account signs on; null is the app's Bluetooth one ([LedgerSigner.shared]). */
-    private val signer: DeviceSigning? = null,
+    signer: DeviceSigning? = null,
     private val http: PortfolioTransport = BoundedHttp,
     private val now: () -> Double = { System.currentTimeMillis().toDouble() },
 ) {
     /**
-     * A request waiting for the person: its [id], the [origin] asking, whether it is [blocked]
-     * (then it can only be denied), its site [warnings] as copy, and [sign] for a signature (null
-     * for a connection).
+     * A core approval with its site warnings rendered as copy.
+     *
+     * @property id The core approval ID to echo on decision.
+     * @property origin The verified browser origin.
+     * @property blocked Whether the request may only be denied.
+     * @property warnings The site's warnings shown in the card.
+     * @property kind Core's reviewed payload.
      */
     data class Card(
         val id: String,
         val origin: String,
         val blocked: Boolean,
         val warnings: List<String>,
-        val sign: SignRequest? = null,
-    )
+        val kind: DappCard,
+    ) {
+        /** The typed-data review when this is a signature request. */
+        val sign: SignRequest? get() = signRequest(kind)
+    }
 
     /**
      * What a typed-data card asks to sign, as the core reviewed it: the [accountId] it signs with
@@ -100,25 +104,18 @@ class DappRequestSink(
     private val session = DappSession(core, tokens)
     private val pageIds = mutableMapOf<ULong, String>()
 
-    /** The card each held request waits on, by request number. */
-    private val heldCards = mutableMapOf<ULong, String>()
+    private val reads = mutableMapOf<ULong, DappReply.Read>()
+    private val endpoints = PortfolioReads(http, rpcLimits())
 
     /** When the person last cancelled each site's card. */
     private val deniedAt = mutableMapOf<String, Double>()
     private var lastRequestId: ULong = 0u
 
-    /**
-     * The card being signed: the core no longer lists it, but it stays first (and its sheet up,
-     * under the Ledger's) until the signature settles, and a second Sign does nothing.
-     */
-    private var signing: Card? = null
-
-    /** The device the card being signed is on, once it asked for one. */
-    private var ledger: DeviceSigning? = null
-
     /** The cards waiting, oldest first. */
     var cards by mutableStateOf(emptyList<Card>())
         private set
+    internal val decisions = DappDecisions(session, core, rpc, now, ::finish, ::reload, signer = signer)
+    internal val invoking: Card? get() = decisions.invoking
 
     /**
      * Answers [request]; [shown] is the network the browser shows, which answers a locked chain-id
@@ -146,19 +143,15 @@ class DappRequestSink(
             }
 
             is DappReply.Pending -> {
-                declineUnshown(session, now(), request.id, requestId, reply.approvalId) ?: run {
-                    pageIds[requestId] = request.id
-                    heldCards[requestId] = reply.approvalId
-                    reload()
-                    Answer.Held(requestId)
-                }
+                pageIds[requestId] = request.id
+                reload()
+                Answer.Held(requestId)
             }
 
             is DappReply.Read -> {
-                // wallet_deploymentData and wallet_watchAsset read the chain first; neither is
-                // answered on mobile yet, so the read is dropped and the page refused.
-                session.withdraw(listOf(requestId))
-                Answer.Now(errorJson(request.id, UNKNOWN_ERROR, UNKNOWN_ERROR_MESSAGE, null))
+                pageIds[requestId] = request.id
+                reads[requestId] = reply
+                Answer.Held(requestId)
             }
 
             is DappReply.Result, is DappReply.Error -> {
@@ -167,66 +160,43 @@ class DappRequestSink(
         }
     }
 
+    /** Runs a core-directed read after the bridge has registered its reply proxy. */
+    suspend fun readReply(id: ULong): List<Settled> {
+        val read = reads.remove(id) ?: return emptyList()
+        val responses =
+            endpoints
+                .firstAnswer(endpointNetwork(read.network, core)) { url ->
+                    endpoints.sendAll(read.requests, url).map { response ->
+                        RpcResponse(
+                            response.id,
+                            if (response.status ==
+                                HTTP_OK.toUShort()
+                            ) {
+                                response.body.orEmpty()
+                            } else {
+                                ""
+                            },
+                        )
+                    }
+                }.orEmpty()
+        return pageIds[id]
+            ?.let { pageId ->
+                val reply = session.answerRead(id, responses)
+                reload()
+                if (reply is DappReply.Pending) {
+                    emptyList()
+                } else {
+                    pageIds.remove(id)
+                    listOf(Settled(id, json(pageId, reply)))
+                }
+            }.orEmpty()
+    }
+
     /** The person approved connection [card], sharing [accountId], which must be the active account. */
     fun approve(
         card: Card,
         accountId: String,
     ): List<Settled> = finish(session.approveConnect(card.id, accountId, now()))
-
-    /**
-     * The person approved signing [card] with the account it was reviewed for. A Ready or Braavos
-     * account's live state is read first, each read posted to one endpoint that proved the card's
-     * chain (a failed post is passed on empty, which the core refuses); the core then signs or
-     * refuses. A Ledger account signs on its device through the same sheet a send uses, with the
-     * account the card was reviewed for as the signer; the person's cancel there refuses the page.
-     * Every APDU comes from the core and goes back to it unread.
-     */
-    suspend fun sign(card: Card): List<Settled> {
-        val sign = card.sign?.takeIf { signing == null } ?: return emptyList()
-        signing = card
-        val account = runCatching { core.allAccountRecords() }.getOrNull()?.firstOrNull { it.id == sign.accountId }
-        var endpoint: RpcEndpoint? = null
-        // The signer is chosen once, at the first device step, and kept for the whole signature.
-        val device = {
-            ledger ?: (signer ?: checkNotNull(LedgerSigner.shared) { "no Ledger signer" }).also { ledger = it }
-        }
-        var step = session.approveSignTypedData(card.id, sign.accountId, now())
-        while (true) {
-            step =
-                when (step) {
-                    is DappSignStep.Read -> {
-                        val bound = endpoint ?: RpcEndpoint(endpointNetwork(step.network, core), rpc)
-                        endpoint = bound
-                        // No purpose comes with the read, so the endpoint proves the chain with its own probe.
-                        val reply = bound.exchange(step.id, step.body, RpcPurpose.ACCOUNT_SIGNER, false)
-                        session.answerSignRead(card.id, step.id, (reply as? StepReply.Rpc)?.body.orEmpty())
-                    }
-
-                    is DappSignStep.Device -> {
-                        session.answerDevice(card.id, device().exchange(step.apdu, account))
-                    }
-
-                    is DappSignStep.DeviceRetry -> {
-                        if (device().refused(step.reason, account)) {
-                            session.retrySignDevice(card.id)
-                        } else {
-                            session.cancelSignDevice(card.id)
-                        }
-                    }
-
-                    is DappSignStep.Settled -> {
-                        // A page that left mid-signature already closed this signature; a newer
-                        // card's signature and sheet are not this loop's to end.
-                        if (signing?.id == card.id) {
-                            ledger?.finish()
-                            ledger = null
-                            signing = null
-                        }
-                        return finish(step.settled)
-                    }
-                }
-        }
-    }
 
     /** Whether the blocklist refuses [origin], so the browser can stop a listed page before it loads. */
     fun isBlockedSite(origin: String): Boolean = session.isBlockedSite(origin)
@@ -252,30 +222,31 @@ class DappRequestSink(
      * a card no request waits on any more goes with them, so a stale card can never be approved.
      */
     fun pageGone() {
-        session.withdraw(heldCards.keys.toList())
-        // A signature in progress is dropped by the core; its Ledger sheet closes with the page, and
-        // the signer cancels its pending connect and device waits, so the old loop settles as refused.
-        signing = null
-        ledger?.finish()
-        ledger = null
-        heldCards.clear()
+        session.withdraw(pageIds.keys.toList())
+        // Core can queue a reconnect with no waiting request. This browser has only one page.
+        val nowMs = now()
+        session.pendingApprovals(nowMs).forEach { session.deny(it.approvalId, nowMs) }
+        reads.clear()
+        // A submitting plan keeps its sheet, so the person still sees the receipt or the unknown status.
+        if (!decisions.submitting) decisions.closeInvoke()
+        decisions.closeSigning()
         pageIds.clear()
         reload()
     }
 
     private fun finish(settled: List<DappSettled>): List<Settled> {
         reload()
-        settled.forEach { heldCards.remove(it.requestId) }
         return settled.mapNotNull { item ->
             pageIds.remove(item.requestId)?.let { Settled(item.requestId, json(it, item.reply)) }
         }
     }
 
     private fun reload() {
-        val held = signing
-        cards = listOfNotNull(held) +
-            session.pendingApprovals(now()).filter { hasScreen(it.card) && it.approvalId != held?.id }.map {
-                Card(it.approvalId, it.origin, it.blocked, it.warnings.map(::warningCopy), signRequest(it.card))
+        val signing = decisions.signing
+        cards =
+            listOfNotNull(signing) +
+            session.pendingApprovals(now()).filter { it.approvalId != signing?.id }.map {
+                Card(it.approvalId, it.origin, it.blocked, it.warnings.map(::warningCopy), it.card)
             }
     }
 
@@ -293,26 +264,16 @@ class DappRequestSink(
          */
         const val SURFACE_COOLDOWN_MS = 1_000.0
 
-        /** The methods that raise a card in this slice: connect and typed-data signing. */
-        private val CARD_METHODS = setOf("wallet_requestAccounts", "mc_requestAccounts", "wallet_signTypedData")
-
-        /**
-         * Declines [approvalId] at once when it is a card this app has no screen for (anything but a
-         * connection or a signature), answering the page with the deny's reply; null for a card it shows.
-         */
-        private fun declineUnshown(
-            session: DappSession,
-            nowMs: Double,
-            pageId: String,
-            requestId: ULong,
-            approvalId: String,
-        ): Answer? {
-            val card = session.pendingApprovals(nowMs).firstOrNull { it.approvalId == approvalId }?.card
-            if (card != null && hasScreen(card)) return null
-            val reply = session.deny(approvalId, nowMs).firstOrNull { it.requestId == requestId }?.reply
-            val refused = errorJson(pageId, USER_REFUSED, USER_REFUSED_MESSAGE, null)
-            return Answer.Now(reply?.let { json(pageId, it) } ?: refused)
-        }
+        /** Methods that can raise a card. */
+        private val CARD_METHODS =
+            setOf(
+                "wallet_requestAccounts",
+                "mc_requestAccounts",
+                "wallet_signTypedData",
+                "wallet_switchStarknetChain",
+                "wallet_watchAsset",
+                "wallet_addInvokeTransaction",
+            )
 
         /** A site warning in the extension's words (`insight-messages.ts`). */
         fun warningCopy(warning: SiteWarning): String =
@@ -350,27 +311,6 @@ class DappRequestSink(
         }
     }
 }
-
-/**
- * The device's [reply] to [approvalId]'s last APDU; null (the person cancelled on the sheet, or the
- * wallet locked) cancels, which refuses the page.
- */
-private fun DappSession.answerDevice(
-    approvalId: String,
-    reply: StepReply?,
-): DappSignStep =
-    when (reply) {
-        is StepReply.Device -> answerSignDevice(approvalId, reply.reply)
-        is StepReply.DeviceFailure -> signDeviceTransportFailure(approvalId, reply.failure)
-        else -> cancelSignDevice(approvalId)
-    }
-
-/** Whether [card] is a kind this app shows: a connection or a signature. */
-private fun hasScreen(card: DappCard): Boolean =
-    when (card) {
-        DappCard.Connect, is DappCard.SignTypedData -> true
-        is DappCard.SwitchChain, is DappCard.WatchAsset, is DappCard.Invoke -> false
-    }
 
 // ponytail: the card's decoded `domain`/`message` rows are not shown; the sheet shows the exact
 // document. Rendering them is a sign-sheet redesign, not part of the v0.11.0 bump.
