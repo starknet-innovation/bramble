@@ -43,7 +43,13 @@ internal fun DappInvokeSheet(
     leave: () -> Unit,
 ) {
     val flow = remember(card.id) { DappInvokeFlow(store, bridge, card, invoke) }
-    DisposableEffect(flow) { onDispose { flow.abandon() } }
+    DisposableEffect(flow) {
+        onDispose {
+            flow.abandon()
+            // A removed screen must not leave a held card for the next browser visit.
+            if (bridge.sink.invoking?.id == card.id) bridge.sink.decisions.closeInvoke()
+        }
+    }
     val poisoned = invoke.flags.any { it.code == RiskFlagCode.ADDRESS_POISONING }
     val canAct =
         approvalArmed(card.id) &&

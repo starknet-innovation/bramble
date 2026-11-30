@@ -31,7 +31,7 @@ struct DappInvokeSheet: View {
         .ledgerSigning()
         .task(id: card.id) { armed = await armDappApproval() }
         .onChange(of: stage) { _, next in bridge.sink.submitting = next == .submitting }
-        .onDisappear { abandon() }
+        .onDisappear { teardown() }
     }
 
     @ViewBuilder
@@ -187,6 +187,12 @@ struct DappInvokeSheet: View {
     private func close() {
         abandon()
         bridge.sink.closeInvoke()
+    }
+
+    /// A removed sheet must not leave a held card for the next browser visit.
+    private func teardown() {
+        abandon()
+        if bridge.sink.invoking?.id == card.id { bridge.sink.closeInvoke() }
     }
 
     private func abandon() {
