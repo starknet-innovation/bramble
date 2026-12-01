@@ -18,7 +18,7 @@ struct WalletShell: View {
         case allowances(AllowanceView?)
         /// Staking (M21), offered only where the core's policy allows it.
         case staking
-        case browser
+        case browser, nfts
     }
 
     @Environment(WalletStore.self) private var store
@@ -161,6 +161,12 @@ struct WalletShell: View {
 
         case .browser:
             BrowserView { flows.removeLast() }
+
+        case .nfts:
+            if store.nftsVisible, let account = store.activeRecord {
+                NftGalleryScreen(account: account) { flows.removeAll(); store.tab = .activity }
+                    .id(account.id)
+            }
         }
     }
 }

@@ -11,6 +11,7 @@ struct PortfolioEndpoints: Sendable {
     private let limits = rpcLimits()
     /// The extension's read concurrency: calls in flight at once against one endpoint.
     private static let readConcurrency = 4
+    private static let httpOK: UInt16 = 200
 
     /// Runs `attempt` on each verified endpoint until one returns a value; `nil` from `attempt`
     /// means "transport failure here, try the next". `nil` overall: every endpoint failed.
@@ -63,10 +64,10 @@ struct PortfolioEndpoints: Sendable {
         return replies
     }
 
-    private func verify(_ url: URL, network: NetworkId) async -> Bool {
+    func verify(_ url: URL, network: NetworkId) async -> Bool {
         let probe = RpcRequest(id: 0, body: rpcChainIdRequest(id: 0), maxResponseBytes: limits.maxBodyBytes)
         let reply = await send(probe, to: url)
-        guard let body = reply.body else { return false }
+        guard reply.status == Self.httpOK, let body = reply.body else { return false }
         return (try? rpcVerifyChainId(body: body, id: 0, network: network)) == true
     }
 }

@@ -4,7 +4,8 @@ import org.bramble.core.LedgerAccountRequest
 
 // Ledger accounts into the vault (P8) on [WalletStore], twin of iOS WalletStore+Ledger.swift: a
 // Ledger-only wallet at onboarding, or more Ledger accounts beside the wallet's own. The core
-// places every address from the request the picker read; this layer orders the calls.
+// places every address from the request the picker read. The picker offers OpenZeppelin and
+// Argent, which pass no activity proof to the core.
 
 /**
  * Creates a wallet with no recovery phrase from the first of [requests], sealed under
@@ -23,9 +24,13 @@ suspend fun WalletStore.createLedgerWallet(
     val failed =
         try {
             calls.work(ticket) {
-                val record = walletCore.createLedgerWallet(password, first)
+                val record = walletCore.createLedgerWallet(password, first, emptyList())
                 created = true
-                val failed = requests.drop(1).count { runCatching { walletCore.addLedgerAccount(it) }.isFailure }
+                val failed =
+                    requests
+                        .drop(
+                            1,
+                        ).count { runCatching { walletCore.addLedgerAccount(it, emptyList()) }.isFailure }
                 if (requests.size > 1) runCatching { walletCore.selectAccount(record.id) }
                 failed
             }
@@ -47,7 +52,7 @@ fun ledgerNotAdded(count: Int): String =
 
 /** Adds the picked Ledger accounts to the unlocked wallet; each add makes its account active. */
 suspend fun WalletStore.addLedgerAccounts(requests: List<LedgerAccountRequest>) {
-    accountCall { core -> requests.forEach { core.addLedgerAccount(it) } }
+    accountCall { core -> requests.forEach { core.addLedgerAccount(it, emptyList()) } }
     showNotice(if (requests.size == 1) "Account added" else "${requests.size} accounts added")
 }
 

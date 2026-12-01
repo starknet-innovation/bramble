@@ -226,6 +226,15 @@ class SendFlowModel(
         return "${SendCopy.balancePrefix}$text ${token.symbol}"
     }
 
+    internal var nftSend = false
+    internal val reviewedCalls get() = driver?.plan?.reviewedCalls().orEmpty()
+    internal val callRisks get() =
+        driver
+            ?.plan
+            ?.riskFlags()
+            .orEmpty()
+            .map { it.message }
+
     /**
      * Checks the amount, has the core prepare a transfer plan, and runs it to its review. A
      * refused amount, recipient or account shows why and opens no plan.
@@ -247,10 +256,7 @@ class SendFlowModel(
                 val plan = prepare(to) ?: return
                 // Before Confirm: the core reads the cached, fresh price only when it writes the record.
                 pricing?.let { (prices, currency) -> plan.priceWith(prices, currency) }
-                hooks.track(plan)
-                val driver = SendDriver(plan, network, transport, account).also { this.driver = it }
-                stage = Stage.REVIEWING
-                settle { driver.run(StepReply.Start) }
+                startReview(plan)
                 offerGasless()
             }
         }
@@ -288,7 +294,7 @@ class SendFlowModel(
         gaslessOffers = emptyList()
         stage = Stage.REVIEWING
         settle { driver.run(StepReply.RetryEstimate) }
-        offerGasless()
+        if (!nftSend) offerGasless()
     }
 
     /** Confirms the reviewed transfer: the plan signs and posts it once, then watches it. */
@@ -405,6 +411,7 @@ class SendFlowModel(
     private fun fail(failure: SendFailure) {
         failureMessage = SendFailureText.message(failure)
         hash = failure.hash ?: hash
+        if (nftSend && SendFailureText.mayHaveReachedChain(failure.code)) outcomeUnknown = true
         driver = null
         stage = Stage.FAILED
     }

@@ -11,9 +11,10 @@ let account1 = "0x3fa78c2861131190760b151f3ee110f473940eca3fec8cc423ecc307b5241a
 /// The published wallet as after "Find your accounts": OZ 0 and 1 restored on Sepolia, OZ 0
 /// projected onto Mainnet, and OZ 0 on Sepolia active. `dir` is the core's data directory.
 func unlockedCore(
-    in dir: URL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+    in dir: URL = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString),
+    clock: HostClock = DeviceClock()
 ) throws -> WalletCore {
-    let core = try WalletCore(dataDir: dir.path, clock: DeviceClock())
+    let core = try WalletCore(dataDir: dir.path, clock: clock)
     try core.importWallet(password: testPassword, phrase: publicPhrase)
     let restored = try core.restoreRecoveredAccounts(network: .sepolia, selections: [0, 1].map { index in
         RecoverySelection(family: .openZeppelin, accountIndex: index, classHash: nil)

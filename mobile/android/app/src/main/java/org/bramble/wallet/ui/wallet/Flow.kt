@@ -62,6 +62,9 @@ enum class Flow {
     /** Staking (M21), offered only where the core's policy allows it. */
     STAKING,
 
+    /** The NFT gallery and its detail and send screens. */
+    NFTS,
+
     /** The in-app browser. */
     BROWSER,
 }

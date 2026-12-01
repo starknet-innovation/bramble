@@ -454,3 +454,24 @@ extension DappRequestSink {
         return #"{"error":\#(String(decoding: encoded, as: UTF8.self)),"id":"\#(id)"}"#
     }
 }
+
+extension DappRequestSink {
+    /// Runs the core's NFT watch for the account displayed on the card. The task belongs to
+    /// the browser, since the card disappears as soon as the ownership read starts.
+    func watchNft(_ card: Card, accountId: String, onSaved: () -> Void) async -> [Settled] {
+        let endpoints = PortfolioEndpoints(transport: http)
+        var cursor: NftWatchEndpoint?
+        var step = session.approveWatchNft(approvalId: card.id, reviewedAccountId: accountId, nowMs: now())
+        reload()
+        while case let .read(network, call, nextEndpoint) = step {
+            var endpoint = cursor ?? NftWatchEndpoint(urls: endpointNetwork(network, wallet: core).rpcUrls)
+            if nextEndpoint { endpoint.advance() }
+            let reply = await endpoint.send(call, network: network, via: endpoints)
+            cursor = endpoint
+            step = session.answerWatchNftRead(approvalId: card.id, reply: reply, hasNextEndpoint: endpoint.hasNext)
+        }
+        guard case let .settled(settled) = step else { return settleExpired() }
+        if settled.contains(where: { $0.reply == .result(json: "true") }) { onSaved() }
+        return finish(settled) + settleExpired()
+    }
+}

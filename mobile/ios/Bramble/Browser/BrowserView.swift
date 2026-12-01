@@ -112,6 +112,24 @@ struct BrowserView: View {
                 leave: leave
             ) { decideAssetOrNetwork(card, bridge: bridge) }
 
+        case let .watchNft(contract, network, tokenId, standard):
+            DappNftSheet(
+                card: card,
+                contract: contract,
+                network: network,
+                tokenId: tokenId,
+                standard: standard,
+                decline: decline(card, bridge: bridge),
+                leave: leave
+            ) { accountId in
+                Task {
+                    let replies = await bridge.sink.watchNft(card, accountId: accountId) {
+                        Task { await store.refreshNftGallery(accountId: accountId) }
+                    }
+                    bridge.deliver(replies)
+                }
+            }
+
         case .invoke:
             DappInvokeSheet(card: card, bridge: bridge, leave: back)
         }
@@ -281,9 +299,9 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     /// The `window.webkit.messageHandlers` name `mobile-bridge.ts` posts to.
     static let handlerName = "bramble"
     private static let refused = "refused"
-    private static let tickSeconds = 5
-    /// Ticks between phishing-feed refreshes (30 minutes); the core skips a fresh list cheaply.
-    private static let feedEvery = 360
+    private static let tickSeconds = 1
+    /// The feed check runs every 30 minutes. The core skips a fresh list.
+    private static let feedIntervalSeconds = 1_800
 
     let sink: DappRequestSink
     /// The network the browser shows, for a locked chain-id read.
@@ -307,15 +325,20 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         self.blocked = blocked
     }
 
-    /// Refreshes the phishing feed now and every 30 minutes, and settles expired cards every few
-    /// seconds, until the screen goes.
+    /// Settles cards while the browser is open. A slow feed fetch cannot delay expiry.
     func run() async {
-        var ticks = 0
+        async let feed: Void = refreshFeed()
         while !Task.isCancelled {
-            if ticks.isMultiple(of: Self.feedEvery) { await sink.refreshPhishingFeed() }
             deliver(sink.settleExpired())
-            ticks += 1
             try? await Task.sleep(for: .seconds(Self.tickSeconds))
+        }
+        await feed
+    }
+
+    private func refreshFeed() async {
+        while !Task.isCancelled {
+            await sink.refreshPhishingFeed()
+            try? await Task.sleep(for: .seconds(Self.feedIntervalSeconds))
         }
     }
 
