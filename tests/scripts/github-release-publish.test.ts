@@ -318,7 +318,29 @@ describe("GitHub release publication", () => {
     expect(result.log).not.toContain("release upload");
     expect(result.log).not.toContain("release create");
     expect(result.log).not.toContain("release delete");
+    expect(result.log).toContain("release verify v1.2.3");
     expect(result.stdout).toContain("Leaving it unchanged");
+  });
+
+  test("fails an already published release whose attestation does not verify, and keeps it", async () => {
+    const result = await runPublish({ state: "published", verify: "fail" });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("is already published but its attestation did not verify");
+    expect(result.log).toContain("release verify v1.2.3");
+    expect(result.log).not.toContain("release delete");
+    expect(result.log).not.toContain("release upload");
+    expect(result.state.trim()).toBe("published");
+    expect(result.output).toBe("");
+  });
+
+  test("never publishes a draft whose assets differ from the build", async () => {
+    const different = releaseFile("bramble-1.2.3.zip", "other-bytes");
+    const result = await runPublish({ seeded: [different, FIREFOX], state: "draft" });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("does not match the built bytes");
+    expect(result.log).not.toContain("--draft=false");
+    expect(result.log).not.toContain("release delete");
+    expect(result.state.trim()).toBe("draft");
   });
 
   test("fails when published bytes differ and does not delete or upload", async () => {

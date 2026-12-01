@@ -7,7 +7,8 @@
 # the build, and publishes. GitHub's immutable-release rules then freeze the
 # assets and the tag. If this run published the release and `gh release verify`
 # does not succeed, the release is deleted when GitHub still allows it and the
-# tag is left in place. An already published release is left untouched.
+# tag is left in place. An already published release is verified the same way
+# and left untouched; a failure there only fails the run.
 set -euo pipefail
 shopt -s nullglob
 
@@ -145,8 +146,12 @@ fi
 if [ "$state" = "published" ]; then
   download_assets published-assets
   compare_assets published-assets
+  if ! verify_published "${chromium[0]}" "${firefox[0]}"; then
+    echo "::error::Release ${TAG} is already published but its attestation did not verify. Leaving it in place; check it before anyone downloads it."
+    exit 1
+  fi
   note false
-  echo "Release ${TAG} is already published and its assets match. Leaving it unchanged."
+  echo "Release ${TAG} is already published, its assets match and its attestation verifies. Leaving it unchanged."
   exit 0
 fi
 

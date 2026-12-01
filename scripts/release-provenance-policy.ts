@@ -12,6 +12,25 @@ import { forbidText, jobBody, requireText, workflowPath } from "./workflow-polic
 
 const ATTEST_ACTION = "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6";
 
+// A re-run accepts a published release only after it compares the bytes and
+// verifies the attestation. Pinned whole: an `exit 0` moved anywhere earlier
+// would keep any ordering of the lines intact.
+const PUBLISHED_BRANCH = [
+  'if [ "$state" = "published" ]; then',
+  "  download_assets published-assets",
+  "  compare_assets published-assets",
+  '  if ! verify_published "${chromium[0]}" "${firefox[0]}"; then',
+  '    echo "::error::Release ${TAG} is already published but its attestation did not verify. Leaving it in place; check it before anyone downloads it."',
+  "    exit 1",
+  "  fi",
+  "  note false",
+  '  echo "Release ${TAG} is already published, its assets match and its attestation verifies. Leaving it unchanged."',
+  "  exit 0",
+  "fi",
+]
+  .map((line) => `          ${line}`)
+  .join("\n");
+
 const before = (
   failures: string[],
   source: string,
@@ -143,6 +162,28 @@ export const releaseProvenanceFailures = (sources: WorkflowSources): string[] =>
     "cmp -s",
     "--draft=false",
     "the publisher must compare release assets before publishing",
+  );
+  // The definitions above sit before every call, so text order alone would pass
+  // a publish moved above the calls. These pin the call sites themselves.
+  before(
+    failures,
+    publish,
+    "\n          upload_missing\n",
+    "--draft=false",
+    "the publisher must upload missing assets before it publishes",
+  );
+  before(
+    failures,
+    publish,
+    "compare_assets draft-assets",
+    "--draft=false",
+    "the publisher must compare the draft's assets before it publishes",
+  );
+  requireText(
+    failures,
+    publish,
+    PUBLISHED_BRANCH,
+    "an already published release must have its attestation verified",
   );
   before(
     failures,

@@ -38,6 +38,31 @@ describe("release provenance policy", () => {
       failure: "assets must be uploaded to a draft before the release is published",
     },
     {
+      name: "rejects publishing moved above the upload",
+      workflow: "release-build.yml",
+      search:
+        '          upload_missing\n          download_assets draft-assets\n          compare_assets draft-assets\n          gh release edit "$TAG" --draft=false\n',
+      replacement:
+        '          gh release edit "$TAG" --draft=false\n          upload_missing\n          download_assets draft-assets\n          compare_assets draft-assets\n',
+      failure: "the publisher must upload missing assets before it publishes",
+    },
+    {
+      name: "rejects publishing between the upload and the compare",
+      workflow: "release-build.yml",
+      search:
+        '          upload_missing\n          download_assets draft-assets\n          compare_assets draft-assets\n          gh release edit "$TAG" --draft=false\n',
+      replacement:
+        '          upload_missing\n          gh release edit "$TAG" --draft=false\n          download_assets draft-assets\n          compare_assets draft-assets\n',
+      failure: "the publisher must compare the draft's assets before it publishes",
+    },
+    {
+      name: "rejects accepting a published release before verifying it",
+      workflow: "release-build.yml",
+      search: "            compare_assets published-assets\n",
+      replacement: "            compare_assets published-assets\n            exit 0\n",
+      failure: "an already published release must have its attestation verified",
+    },
+    {
       name: "rejects an unpinned provenance action",
       workflow: "release-build.yml",
       search: "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2",
