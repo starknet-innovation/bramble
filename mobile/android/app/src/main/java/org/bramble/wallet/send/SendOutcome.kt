@@ -167,6 +167,7 @@ internal fun SendOutcomeStage(
     scope: CoroutineScope,
     back: () -> Unit,
     viewActivity: () -> Unit,
+    nft: Boolean = false,
 ) {
     when (model.stage) {
         SendFlowModel.Stage.PENDING -> {
@@ -174,7 +175,7 @@ internal fun SendOutcomeStage(
         }
 
         SendFlowModel.Stage.SUBMITTED -> {
-            SubmittedOutcome(store, model, back, viewActivity)
+            SubmittedOutcome(store, model, back, viewActivity, nft)
         }
 
         else -> {
@@ -186,7 +187,7 @@ internal fun SendOutcomeStage(
                     viewActivity,
                 )
             } else {
-                FailedOutcome(store, model, scope)
+                FailedOutcome(store, model, scope, nft, back)
             }
         }
     }
@@ -225,9 +226,10 @@ private fun SubmittedOutcome(
     model: SendFlowModel,
     back: () -> Unit,
     viewActivity: () -> Unit,
+    nft: Boolean,
 ) {
     val sent =
-        model.review?.let { review ->
+        model.review.takeUnless { nft }?.let { review ->
             val to = model.recipientLabel ?: review.recipientShort
             "${review.amountDisplay} ${review.tokenSymbol}${SendCopy.sentTo}$to"
         }
@@ -283,6 +285,8 @@ private fun FailedOutcome(
     store: WalletStore,
     model: SendFlowModel,
     scope: CoroutineScope,
+    nft: Boolean,
+    back: () -> Unit,
 ) {
     val skin = LocalSkin.current
     val message = model.failureMessage ?: SendCopy.failureDefault
@@ -304,7 +308,11 @@ private fun FailedOutcome(
             model.hash?.let { TransactionHash(store, it) }
         },
     ) {
-        PillButton(SendCopy.tryAgain) { scope.launch { model.reviewSend() } }
-        PillButton(SendCopy.editTransaction, kind = PillKind.SECONDARY) { model.edit() }
+        if (nft) {
+            PillButton(SendCopy.back, kind = PillKind.SECONDARY, onClick = back)
+        } else {
+            PillButton(SendCopy.tryAgain) { scope.launch { model.reviewSend() } }
+            PillButton(SendCopy.editTransaction, kind = PillKind.SECONDARY) { model.edit() }
+        }
     }
 }

@@ -28,6 +28,7 @@ export type MobilePrivacyRoute =
       readonly discoveryUrl: string;
       readonly id: string;
       readonly ohttp: false;
+      readonly paymaster?: { readonly feeAsset: string; readonly url: string };
       readonly poolAddress: string;
     }
   | { readonly id: string; readonly ohttp: true };
@@ -44,7 +45,15 @@ export const mobilePrivacyRoutes = (configs: Strk20NetworkConfigs): readonly Mob
       return [{ id, ohttp: true }];
     }
     return [
-      { discoveryUrl: config.discoveryUrl, id, ohttp: false, poolAddress: config.poolAddress },
+      {
+        discoveryUrl: config.discoveryUrl,
+        id,
+        ohttp: false,
+        ...(config.paymaster
+          ? { paymaster: { feeAsset: config.paymaster.feeToken, url: config.paymaster.url } }
+          : {}),
+        poolAddress: config.poolAddress,
+      },
     ];
   });
 

@@ -263,6 +263,7 @@ describe("mobile privacy parity", () => {
       discoveryUrl: "https://discovery.example",
       poolAddress: "0x1",
       proverUrl: "https://prover.example",
+      paymaster: { url: "https://paymaster.example", feeToken: "0x2" },
     };
     expect(mobilePrivacyRoutes({ SN_MAIN: { ...base, ohttpEnabled: true } })).toEqual([
       { id: "SN_MAIN", ohttp: true },
@@ -271,7 +272,13 @@ describe("mobile privacy parity", () => {
       mobilePrivacyRoutes({ SN_MAIN: { ...base, ohttpRelayUrl: "https://relay.example" } }),
     ).toEqual([{ id: "SN_MAIN", ohttp: true }]);
     expect(mobilePrivacyRoutes({ SN_MAIN: { ...base, ohttpEnabled: false } })).toEqual([
-      { discoveryUrl: base.discoveryUrl, id: "SN_MAIN", ohttp: false, poolAddress: "0x1" },
+      {
+        discoveryUrl: base.discoveryUrl,
+        id: "SN_MAIN",
+        ohttp: false,
+        paymaster: { feeAsset: base.paymaster.feeToken, url: base.paymaster.url },
+        poolAddress: "0x1",
+      },
     ]);
   });
 });

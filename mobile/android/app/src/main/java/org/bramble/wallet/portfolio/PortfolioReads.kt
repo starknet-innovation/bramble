@@ -11,6 +11,7 @@ import org.bramble.core.HistoryScan
 import org.bramble.core.HttpHeader
 import org.bramble.core.HttpMethod
 import org.bramble.core.HttpRequest
+import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
 import org.bramble.core.RpcLimits
 import org.bramble.core.RpcReply
@@ -137,17 +138,22 @@ internal class PortfolioReads(
         attempt: suspend (String) -> T?,
     ): T? {
         for (url in network.rpcUrls) {
-            val reply = send(RpcRequest(0u, rpcChainIdRequest(0u), limits.maxBodyBytes), url)
-            val proven =
-                reply.body?.let { runCatching { rpcVerifyChainId(it, 0u, network.network) }.getOrDefault(false) }
-                    ?: false
-            if (!proven) continue
+            if (!verify(url, network.network)) continue
             attempt(url)?.let { return it }
         }
         return null
     }
 
-    private suspend fun send(
+    suspend fun verify(
+        url: String,
+        network: NetworkId,
+    ): Boolean {
+        val reply = send(RpcRequest(0u, rpcChainIdRequest(0u), limits.maxBodyBytes), url)
+        return reply.status == 200.toUShort() &&
+            reply.body?.let { runCatching { rpcVerifyChainId(it, 0u, network) }.getOrDefault(false) } == true
+    }
+
+    suspend fun send(
         call: RpcRequest,
         url: String,
     ): RpcReply {

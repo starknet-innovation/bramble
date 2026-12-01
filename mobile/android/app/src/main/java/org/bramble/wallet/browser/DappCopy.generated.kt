@@ -40,5 +40,10 @@ object DappCopy {
     const val switchTitle = "Network switch request"
     const val watchAction = "Add token"
     const val watchAlreadyTracked = "Already in this wallet"
+    const val watchNftAction = "Watch NFT"
+    const val watchNftClaim1155 = "Site reports ERC-1155"
+    const val watchNftClaim721 = "Site reports ERC-721"
+    const val watchNftTitle = "Watch NFT request"
+    const val watchNftTokenId = "Token ID"
     const val watchTitle = "Add token request"
 }
