@@ -184,9 +184,9 @@ describe("an OutsideExecution approval to a lookalike spender (#1067)", () => {
     expect(signed).toBe(0);
   });
 
-  test("a revoke to the same lookalike is not flagged", async () => {
+  test("a revoke to the same lookalike is not flagged, and approving it signs", async () => {
     const handler = setup();
-    void handler(
+    const held = handler(
       {
         origin: ORIGIN,
         type: "wallet.signTypedData",
@@ -196,6 +196,12 @@ describe("an OutsideExecution approval to a lookalike spender (#1067)", () => {
     );
     await flushHeld();
     const [queued] = await waitForPendingApprovals<Queued>(handler, page);
+    expect(queued?.id).toEqual(expect.any(String));
     expect(queued?.flags?.map((flag) => flag.code) ?? []).not.toContain("address-poisoning");
+    await expect(
+      handler({ id: queued?.id, type: "wallet.approveOrigin" }, page),
+    ).resolves.toMatchObject({ ok: true });
+    await expect(held).resolves.toEqual({ ok: true, signature: ["0x1", "0x2"] });
+    expect(signed).toBe(1);
   });
 });
