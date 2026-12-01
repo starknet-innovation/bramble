@@ -17,14 +17,9 @@ const ATTEST_ACTION = "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6";
 // would keep any ordering of the lines intact.
 const PUBLISHED_BRANCH = [
   'if [ "$state" = "published" ]; then',
-  "  download_assets published-assets",
-  "  compare_assets published-assets",
-  '  if ! verify_published "${chromium[0]}" "${firefox[0]}"; then',
-  '    echo "::error::Release ${TAG} is already published but its attestation did not verify. Leaving it in place; check it before anyone downloads it."',
-  "    exit 1",
-  "  fi",
+  "  verify_published || fail_public_verification",
   "  note false",
-  '  echo "Release ${TAG} is already published, its assets match and its attestation verifies. Leaving it unchanged."',
+  `  echo "Release \${TAG} is already published, its assets match and its attestation verifies. Leaving it unchanged."`,
   "  exit 0",
   "fi",
 ]
@@ -182,15 +177,51 @@ export const releaseProvenanceFailures = (sources: WorkflowSources): string[] =>
   requireText(
     failures,
     publish,
+    `RELEASE_COMMIT: \${{ inputs.commit_sha }}`,
+    "the publisher must receive the verified release commit",
+  );
+  requireText(
+    failures,
+    publish,
+    "require_tag_commit\n          state=missing\n          refresh_state",
+    "the publisher must check the tag before modifying a release",
+  );
+  requireText(
+    failures,
+    publish,
+    "compare_assets draft-assets\n          require_tag_commit\n          gh release edit",
+    "the publisher must check the draft inventory and tag immediately before publication",
+  );
+  requireText(
+    failures,
+    publish,
+    "gh api --paginate",
+    "the publisher must compare the complete release asset list",
+  );
+  requireText(
+    failures,
+    publish,
+    "compare_assets published-assets || return 1\n            require_tag_commit || return 1",
+    "the publisher must recheck the asset inventory and tag after publication",
+  );
+  requireText(
+    failures,
+    publish,
     PUBLISHED_BRANCH,
     "an already published release must have its attestation verified",
   );
   before(
     failures,
     publish,
-    "--draft=false",
-    "gh release delete",
-    "a release that fails attestation must be deleted only after publication was attempted",
+    'gh release edit "$TAG" --draft=false',
+    "if ! verify_published; then",
+    "a new publication must run the shared release verification",
+  );
+  requireText(
+    failures,
+    publish,
+    '&& [ "$immutable" = "false" ]; then\n              if gh release delete',
+    "the publisher may delete only a release confirmed to be mutable",
   );
   requireText(
     failures,

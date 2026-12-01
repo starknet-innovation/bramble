@@ -41,26 +41,63 @@ describe("release provenance policy", () => {
       name: "rejects publishing moved above the upload",
       workflow: "release-build.yml",
       search:
-        '          upload_missing\n          download_assets draft-assets\n          compare_assets draft-assets\n          gh release edit "$TAG" --draft=false\n',
+        '          upload_missing\n          compare_assets draft-assets\n          require_tag_commit\n          gh release edit "$TAG" --draft=false\n',
       replacement:
-        '          gh release edit "$TAG" --draft=false\n          upload_missing\n          download_assets draft-assets\n          compare_assets draft-assets\n',
+        '          gh release edit "$TAG" --draft=false\n          upload_missing\n          compare_assets draft-assets\n          require_tag_commit\n',
       failure: "the publisher must upload missing assets before it publishes",
     },
     {
       name: "rejects publishing between the upload and the compare",
       workflow: "release-build.yml",
       search:
-        '          upload_missing\n          download_assets draft-assets\n          compare_assets draft-assets\n          gh release edit "$TAG" --draft=false\n',
+        '          upload_missing\n          compare_assets draft-assets\n          require_tag_commit\n          gh release edit "$TAG" --draft=false\n',
       replacement:
-        '          upload_missing\n          gh release edit "$TAG" --draft=false\n          download_assets draft-assets\n          compare_assets draft-assets\n',
+        '          upload_missing\n          gh release edit "$TAG" --draft=false\n          compare_assets draft-assets\n          require_tag_commit\n',
       failure: "the publisher must compare the draft's assets before it publishes",
+    },
+    {
+      name: "rejects a publisher that omits pages of attachments",
+      workflow: "release-build.yml",
+      search: "gh api --paginate",
+      replacement: "gh api",
+      failure: "the publisher must compare the complete release asset list",
+    },
+    {
+      name: "rejects changing a draft before checking the tag",
+      workflow: "release-build.yml",
+      search: "require_tag_commit\n          state=missing",
+      replacement: "state=missing",
+      failure: "the publisher must check the tag before modifying a release",
+    },
+    {
+      name: "rejects publishing without checking the tag against the build",
+      workflow: "release-build.yml",
+      search: "compare_assets draft-assets\n          require_tag_commit",
+      replacement: "compare_assets draft-assets",
+      failure:
+        "the publisher must check the draft inventory and tag immediately before publication",
+    },
+    {
+      name: "rejects omitting the tag check after publication",
+      workflow: "release-build.yml",
+      search:
+        "compare_assets published-assets || return 1\n            require_tag_commit || return 1",
+      replacement: "compare_assets published-assets || return 1",
+      failure: "the publisher must recheck the asset inventory and tag after publication",
     },
     {
       name: "rejects accepting a published release before verifying it",
       workflow: "release-build.yml",
-      search: "            compare_assets published-assets\n",
-      replacement: "            compare_assets published-assets\n            exit 0\n",
+      search: "            verify_published || fail_public_verification\n",
+      replacement: "            exit 0\n            verify_published || fail_public_verification\n",
       failure: "an already published release must have its attestation verified",
+    },
+    {
+      name: "rejects deleting a release without checking that it is mutable",
+      workflow: "release-build.yml",
+      search: '[ "$immutable" = "false" ]',
+      replacement: "true",
+      failure: "the publisher may delete only a release confirmed to be mutable",
     },
     {
       name: "rejects an unpinned provenance action",

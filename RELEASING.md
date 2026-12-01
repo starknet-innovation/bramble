@@ -203,8 +203,18 @@ Run steps 1-2 locally, then draft the Release (Releases → Draft a new release)
 and attach `artifacts/bramble-<version>.zip`,
 `artifacts/bramble-firefox-<version>.zip`, and their `.sha256` files **before**
 publishing. With immutable releases, a published release cannot gain or replace
-assets. The workflow does not replace an asset that is already there. If a
-draft holds different bytes, delete the draft and re-run; do not publish it.
+assets. The publisher requires exactly those four attachments. Remove unexpected
+files from the draft before retrying. If an expected asset differs from the
+build, delete the draft and re-run.
+
+### Final tag protection
+
+Use an active tag ruleset to restrict updates and deletions of final release
+tags (`vX.Y.Z`), with release candidates excluded. Keep tag creation allowed
+for the existing release automation. The ruleset protects the tag from the
+moment it is created. The publisher also compares the tag's resolved commit
+with the build commit before modifying the draft and around publication. If
+the check reports a mismatch, investigate the tag and release before retrying.
 
 ### Immutable releases
 
@@ -216,9 +226,14 @@ them.
 
 `gh release verify` and `gh release verify-asset` check the signature GitHub
 creates for an immutable release. Until the setting is on, those commands fail.
-The publish job then deletes the release it just created, when GitHub still
-allows deletion, and the workflow fails. The tag is left in place. Enable the
-setting and re-run the failed workflow.
+If verification fails, the publisher attempts to remove a newly published
+release only when GitHub confirms it is mutable. It keeps the tag. Enable
+immutability and rerun the failed jobs if the mutable release was removed.
+
+If the workflow reports that verification failed and the release is public,
+review the tag and assets before rerunning the failed jobs. An immutable
+release remains public after a failed check. Deleting it prevents reuse of the
+tag, so withdraw it only after deciding to cut a new version.
 
 `gh attestation verify` checks a different signature: the one
 `actions/attest` creates to say `.github/workflows/release-build.yml` built
