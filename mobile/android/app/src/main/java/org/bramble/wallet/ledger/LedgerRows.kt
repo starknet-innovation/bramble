@@ -9,7 +9,7 @@ import org.bramble.wallet.RpcClient
 
 /**
  * Which accounts a Ledger flow reads, as iOS `LedgerRoute` (`onboard-session.ts`): Add account's
- * "Ledger account" reads Bramble's scheme, "Ready Ledger account" reads Ready's, and first-run
+ * "Ledger account" reads Bramble's scheme, "Ready or Braavos Ledger account" reads Ready's, and first-run
  * setup reads both.
  *
  * @property schemes the schemes each page is read at, in order.
@@ -30,14 +30,13 @@ enum class LedgerRoute(
     /** Scheme families. */
     companion object {
         /**
-         * The families a key read at [scheme] is placed as. The extension also places a
-         * Ready-scheme key as Braavos; the core refuses Braavos Ledger accounts, so mobile does not.
+         * The families a key read at [scheme] is placed as. Ready and Braavos share a scheme.
          */
         fun families(scheme: LedgerScheme): List<AccountFamily> =
             if (scheme == LedgerScheme.BRAMBLE) {
                 listOf(AccountFamily.OPEN_ZEPPELIN, AccountFamily.ARGENT)
             } else {
-                listOf(AccountFamily.ARGENT)
+                listOf(AccountFamily.ARGENT, AccountFamily.BRAAVOS)
             }
     }
 }
@@ -88,8 +87,8 @@ data class LedgerRow(
         get() = family == AccountFamily.ARGENT && candidate.request.scheme == LedgerScheme.BRAMBLE
 
     /**
-     * `ledgerCandidateSelectable`: never a held account; an Argent one only when it is active,
-     * since adding an unused one would deploy a family Bramble does not create.
+     * `ledgerCandidateSelectable`: never a held account; Argent and Braavos require activity
+     * because Bramble only creates OpenZeppelin accounts.
      */
     val selectable: Boolean get() = !existing && (family == AccountFamily.OPEN_ZEPPELIN || active)
 
@@ -113,6 +112,8 @@ data class LedgerRow(
                 // The check ran but could not read the account: never "Checking…" forever.
                 funded == null || deployed == null -> "Couldn't check this account's activity. Try again."
 
+                family == AccountFamily.BRAAVOS -> "$NO_ACTIVITY — Bramble only imports existing Braavos accounts"
+
                 family != AccountFamily.ARGENT -> NO_ACTIVITY
 
                 atReady -> "$NO_ACTIVITY — Bramble only imports existing Ready accounts"
@@ -133,9 +134,9 @@ fun LedgerRow.title(namingPath: Boolean): String {
 }
 
 /**
- * One group of the picker (`candidateGroup`, or Ready's flat list).
+ * One family group of the Ledger picker.
  *
- * @property title "Bramble accounts", "Argent accounts" or "Ready accounts".
+ * @property title the family name shown over the accounts.
  * @property rows its rows, in index order.
  * @property namingPath whether rows name their path ("Account 3 · Bramble path").
  */
@@ -150,19 +151,14 @@ data class LedgerGroup(
     /** Grouping. */
     companion object {
         /**
-         * The groups [rows] form for [route]: Ready's one list, or Bramble then Argent accounts.
+         * The groups [rows] form, in family order.
          * When one group holds both paths' Argent accounts, an unused one at Bramble's path is
          * left out, unless its balance read failed, so the failure is said, not hidden.
          */
-        fun groups(
-            rows: List<LedgerRow>,
-            route: LedgerRoute,
-        ): List<LedgerGroup> {
-            if (route == LedgerRoute.READY) return listOf(LedgerGroup("Ready accounts", rows, false))
-            return listOf(AccountFamily.OPEN_ZEPPELIN, AccountFamily.ARGENT).mapNotNull { family ->
+        fun groups(rows: List<LedgerRow>): List<LedgerGroup> =
+            listOf(AccountFamily.OPEN_ZEPPELIN, AccountFamily.ARGENT, AccountFamily.BRAAVOS).mapNotNull { family ->
                 group(rows.filter { it.family == family }, family)
             }
-        }
 
         private fun group(
             members: List<LedgerRow>,
@@ -182,6 +178,7 @@ data class LedgerGroup(
             val name =
                 when {
                     family == AccountFamily.OPEN_ZEPPELIN -> "Bramble"
+                    family == AccountFamily.BRAAVOS -> "Braavos"
                     members.any { !atBramble(it) } -> "Ready"
                     else -> "Argent"
                 }

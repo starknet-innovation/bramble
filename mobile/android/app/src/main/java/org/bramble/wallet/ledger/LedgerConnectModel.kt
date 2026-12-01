@@ -174,7 +174,7 @@ class LedgerConnectModel(
     /** The Ledger connected to, forgotten by [verified] if the flow fails. */
     private var connectedId: String? = null
 
-    private val existing = existing.map(core::canonical).toSet()
+    private val existing = existing.map(core::canonical).toMutableSet()
     private var device: LedgerExchanging? = null
     private var nextIndex = 0u
 
@@ -211,7 +211,14 @@ class LedgerConnectModel(
         get() = rows.filter { it.selectable && it.id in selected }.map { it.candidate.request }
 
     /** The picker's groups for this route. */
-    val groups: List<LedgerGroup> get() = LedgerGroup.groups(rows, route)
+    val groups: List<LedgerGroup> get() = LedgerGroup.groups(rows)
+
+    /** Updates the picker after a batch saved some accounts before a refusal. */
+    fun markHeld(addresses: Set<String>) {
+        existing.addAll(addresses.map(core::canonical))
+        rows = rows.map { row -> row.copy(existing = core.canonical(row.id) in existing) }
+        selected = rows.filter { it.selectable && it.id in selected }.map { it.id }.toSet()
+    }
 
     /** Picks or unpicks [row]; a row that cannot be picked is ignored. */
     fun toggle(row: LedgerRow) {
@@ -343,15 +350,13 @@ class LedgerConnectModel(
         rows = rows + placed.map { LedgerRow(it, null, core.canonical(it.address) in existing) }
         nextIndex += keysRead.toUInt()
         stage = LedgerStage.Picking
-        check(placed.map { it.address }, flow)
-    }
-
-    /** Reads each address's on-chain state, then selects every active, selectable row. */
-    private suspend fun check(
-        addresses: List<String>,
-        flow: Int,
-    ) {
-        val found = coroutineScope { addresses.map { async { it to core.describe(it) } }.awaitAll() }.toMap()
+        val found =
+            coroutineScope {
+                placed
+                    .map { candidate ->
+                        async { candidate.address to core.describe(candidate.address) }
+                    }.awaitAll()
+            }.toMap()
         if (flow != epoch) return
         rows = rows.map { row -> found[row.id]?.let { row.copy(activity = it) } ?: row }
         selected = selected + rows.filter { it.id in found && it.active && it.selectable }.map { it.id }

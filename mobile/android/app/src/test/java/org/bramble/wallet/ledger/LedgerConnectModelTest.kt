@@ -69,17 +69,43 @@ class LedgerConnectModelTest {
         }
 
     @Test
-    fun readyReadsReadysScheme() =
+    fun readyPlacesArgentAndBraavos() =
         runBlocking {
-            val fixture = Fixture(LedgerRoute.READY) { LedgerActivity(true, false) }
+            val ready = address(LedgerScheme.READY, AccountFamily.ARGENT, 0u)
+            val fixture = Fixture(LedgerRoute.READY) { LedgerActivity(it == ready, false) }
             fixture.model.choose(ledger)
-            val row = fixture.model.rows.single()
+            val (row, braavos) = fixture.model.rows
+            assertEquals(AccountFamily.BRAAVOS, braavos.family)
+            assertEquals(LedgerScheme.READY, braavos.candidate.request.scheme)
+            assertEquals(row.candidate.request.publicKeyX, braavos.candidate.request.publicKeyX)
+            assertFalse(braavos.selectable)
+            fixture.model.toggle(braavos)
             assertEquals(LedgerScheme.READY, row.candidate.request.scheme)
             assertEquals(AccountFamily.ARGENT, row.family)
             assertArrayEquals(fixture.recorded(READY_KEY_APDU), fixture.readers.single().replies[1])
             assertEquals("Deployed on Starknet", row.status)
             assertEquals(listOf(row.candidate.request), fixture.model.chosen)
-            assertEquals(listOf("Ready accounts"), fixture.model.groups.map { it.title })
+            fixture.model.markHeld(setOf(ready))
+            assertFalse(
+                fixture.model.rows
+                    .first()
+                    .selectable,
+            )
+            assertTrue(fixture.model.chosen.isEmpty())
+            assertEquals(listOf("Ready accounts", "Braavos accounts"), fixture.model.groups.map { it.title })
+        }
+
+    @Test
+    fun braavosNeedsActivity() =
+        runBlocking {
+            val address = address(LedgerScheme.READY, AccountFamily.BRAAVOS, 0u)
+            for (state in listOf(LedgerActivity(true, false), LedgerActivity.UNKNOWN)) {
+                val fixture = Fixture(LedgerRoute.READY) { if (it == address) state else LedgerActivity(false, false) }
+                fixture.model.choose(ledger)
+                val braavos = fixture.model.rows.single { it.id == address }
+                assertEquals(state.active, braavos.selectable)
+                assertEquals(listOf(braavos.candidate.request).filter { state.active }, fixture.model.chosen)
+            }
         }
 
     @Test
@@ -89,11 +115,21 @@ class LedgerConnectModelTest {
             fixture.model.choose(ledger)
             assertEquals(listOf(LedgerScheme.BRAMBLE, LedgerScheme.READY), fixture.readers.map { it.page.first })
             val schemes = fixture.model.rows.map { it.candidate.request.scheme }
-            assertEquals(listOf(LedgerScheme.BRAMBLE, LedgerScheme.BRAMBLE, LedgerScheme.READY), schemes)
+            assertEquals(
+                listOf(LedgerScheme.BRAMBLE, LedgerScheme.BRAMBLE, LedgerScheme.READY, LedgerScheme.READY),
+                schemes,
+            )
             // An unused Argent account at Bramble's path is left out beside Ready's.
             val groups = fixture.model.groups
-            assertEquals(listOf("Bramble accounts", "Ready accounts"), groups.map { it.title })
-            assertEquals(listOf(LedgerScheme.READY), groups.last().rows.map { it.candidate.request.scheme })
+            assertEquals(listOf("Bramble accounts", "Ready accounts", "Braavos accounts"), groups.map { it.title })
+            assertEquals(
+                listOf(LedgerScheme.READY),
+                groups
+                    .first {
+                        it.title == "Ready accounts"
+                    }.rows
+                    .map { it.candidate.request.scheme },
+            )
         }
 
     @Test
