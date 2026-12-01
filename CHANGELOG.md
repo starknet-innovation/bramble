@@ -26,6 +26,9 @@ Release zips.
   A zip install doesn't update itself and is a separate wallet from the store
   install (#1031).
 - starknet-react 5 dapps now list Bramble among injected wallets (#1065).
+- Rename a multisig after setup in Settings → Manage accounts → Account
+  names. The name stays on this device; clearing it shows "Multisig
+  account" again (#1093).
 
 ### Changed
 - A dapp asking to switch to the network the wallet is already on gets an
