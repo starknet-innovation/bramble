@@ -46,7 +46,7 @@ Release zips.
 ### Security
 - An approval whose spender mimics one of your accounts or contacts is
   refused, the same way a lookalike recipient already was. This covers
-  token and NFT approvals from Send, dapps, outside execution and multisig.
+  token and NFT approvals from dapps, outside execution and multisig.
   Revoking such an approval still works (#1038, #1067).
 - In a multisig private (STRK20) transaction, the shared viewing key is
   redacted and restored only in its own slot, so a co-owner can't get it
@@ -54,13 +54,7 @@ Release zips.
 - A service URL ending in an empty `#` is refused. A custom RPC saved that
   way by an earlier version falls back to the built-in one (#1036).
 
-### Maintenance
-- New nightly checks: a Firefox smoke test of the built add-on, and steadier
-  live Sepolia send and deploy runs (#1028, #1089). Fast checks run in
-  parallel and each test suite runs once (#954). `cross-spawn`, a build-time
-  dependency, is updated for a Windows-only advisory (#1094, #1095).
-
-## [0.10.11] - Unreleased
+## [0.10.11] - 2026-11-24
 
 A Krusty upgrade that fixes Ready restores, Simplified Chinese, padded
 addresses everywhere, a Forgot password? guide, remote kill switches,
