@@ -9,12 +9,16 @@
  *
  * Pure template. Each row is its own form keyed by account id
  * (`data-account-name-form`), which is what ./settings-ui.ts binds and what
- * lets a repaint restore a half-typed name into the right row. Folder
+ * lets a repaint restore a half-typed name into the right row. Multisigs on
+ * this network get the same row (`data-multisig-name-form`); their name lives
+ * on the multisig record, so ./multisig-name-ui.ts saves it separately. Folder
  * membership is shown, not edited here; the Groups accordion below owns
- * that.
+ * that. Multisigs are not filed in folders and cannot be hidden from here.
  */
 
 import { escapeHtml } from "@bramble/core/html";
+import { MULTISIG_LIMITS } from "@bramble/multisig/chain";
+import type { ArgentMultisigRecord } from "@bramble/multisig/repository";
 import type { AccountGroups } from "@bramble/settings/groups";
 import type { WalletPreferences } from "@bramble/settings/preferences";
 import { button } from "@bramble/ui-kit/controls";
@@ -94,31 +98,73 @@ const accountNameRow = (
   </form>`;
 };
 
+const multisigNameRow = (record: ArgentMultisigRecord): string => {
+  // The placeholder is the name the drawer and header already use. The short
+  // address keeps two unnamed multisigs distinct to a screen reader.
+  const unnamed = t("shell.header.multisigAccount");
+  const accessible = `${unnamed} ${addressLabel(record.address)}`;
+  return `<form class="account-name-row" data-multisig-name-form="${escapeHtml(record.id)}">
+    <span class="option-avatar">${accountAvatar(record.address)}</span>
+    <div class="account-name-copy">
+      ${textField({
+        attributes: { "data-multisig-name": record.id },
+        autocomplete: "off",
+        label: t("settings.account.nameFor", { name: accessible }),
+        labelHidden: true,
+        maxlength: MULTISIG_LIMITS.nameLength,
+        name: "label",
+        placeholder: unnamed,
+        value: record.name ?? "",
+      })}
+      <span class="account-name-meta">
+        <code title="${escapeHtml(addressText(record.address))}">${escapeHtml(addressLabel(record.address))}</code>
+        ${inlineCopyButton(addressText(record.address), t("settings.account.copyAddress", { name: accessible }))}
+        <span>${th("shell.drawer.multisig")}</span>
+      </span>
+    </div>
+    <span class="account-name-actions">
+      ${button({
+        attributes: { "aria-label": t("settings.account.saveNameFor", { name: accessible }) },
+        icon: "check",
+        label: t("settings.account.save"),
+        size: "small",
+        type: "submit",
+        variant: "secondary",
+      })}
+    </span>
+  </form>`;
+};
+
 /**
  * Renders the account-names section: one editable name per visible account on
- * the active network, then "Add account". An empty name clears the stored label
- * and the account falls back to its generated nickname, which is what the field
- * shows as its placeholder. Accounts on other networks are not listed: this
- * section names what the current network shows.
+ * the active network, then each multisig on that network, then "Add account".
+ * An empty name clears the stored label. An account falls back to its generated
+ * nickname and a multisig to "Multisig account", which is what the field shows
+ * as its placeholder. Other networks are not listed: this section names what
+ * the current network shows.
  */
 export const accountNamesSection = (
   status: WalletStatus,
   preferences: WalletPreferences | null,
   groups: AccountGroups,
+  multisigs: readonly ArgentMultisigRecord[] = [],
 ): string => {
   const hidden = new Set(preferences?.hiddenAccountIds ?? []);
   const networkAccounts = status.accounts.filter(
     (stored) => stored.networkId === status.networkId && !hidden.has(stored.id),
   );
+  const networkMultisigs = multisigs.filter((record) => record.networkId === status.networkId);
+  const rows = [
+    ...networkAccounts.map((stored) => accountNameRow(stored, preferences, groups)),
+    ...networkMultisigs.map((record) => multisigNameRow(record)),
+  ];
   return `<section class="section">
     <p class="eyebrow">${th("settings.account.namesTitle")}</p>
     <p class="hint">${th("settings.account.namesHint")}</p>
     ${
-      networkAccounts.length === 0
+      rows.length === 0
         ? noAccountEmpty(status)
-        : `<div class="account-name-list">${networkAccounts
-            .map((stored) => accountNameRow(stored, preferences, groups))
-            .join("")}</div>`
+        : `<div class="account-name-list">${rows.join("")}</div>`
     }
     ${menuRow({
       attributes: {

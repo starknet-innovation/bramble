@@ -6,14 +6,21 @@ import { isRecord } from "@bramble/core/json";
 import type { KeyValueStore } from "@bramble/store/kv";
 import { serializeStoreMutations } from "@bramble/store/mutation";
 import { type AddressBookEntry, withAddressBookId } from "@bramble/wallet-model/preferences";
-import { intentPlacement, isTerminalIntent } from "./intent-capacity";
+import {
+  claimOperationIn,
+  removeMultisigIn,
+  renameMultisigIn,
+  type ShapeMutation,
+  type StoredShape,
+  updateCurrentConfigIn,
+  upsertIntentIn,
+  upsertMultisigIn,
+} from "./repository-mutations";
 import {
   type ArgentMultisigCurrentConfig,
   type ArgentMultisigOperationRecord,
   type ArgentMultisigRecord,
   type ArgentMultisigSigningIntent,
-  canReplaceArgentMultisigSigningIntent,
-  isArgentMultisigCurrentConfig,
   isArgentMultisigOperationRecord,
   isArgentMultisigRecord,
   isArgentMultisigSigningIntent,
@@ -56,9 +63,6 @@ export type { ArgentMultisigStaleOutcome, ArgentMultisigStaleReason } from "./st
  */
 export const MULTISIG_STORE_KEY = "bramble:argent-multisigs:v2";
 
-const MAX_MULTISIGS = 20;
-const MAX_OPERATIONS = 100;
-
 /**
  * Trusted-recipient projection of one watched shared account.
  */
@@ -96,6 +100,17 @@ export type MultisigStore = {
     id: string,
     isAuthorized?: () => boolean,
   ) => Promise<"removed" | "unauthorized">;
+  /**
+   * Changes only the display name. An empty name clears it. A missing id, or a
+   * name the record validator would reject, is `invalid` and writes nothing.
+   * Authorization is checked before the write and after it; a lapse rolls the
+   * previous record back.
+   */
+  readonly renameMultisig: (
+    id: string,
+    name: string | undefined,
+    isAuthorized?: () => boolean,
+  ) => Promise<MultisigStoreWriteResult>;
   readonly setOperationHash: (id: string, transactionHash: string) => Promise<void>;
   readonly updateCurrentConfig: (
     id: string,
@@ -114,18 +129,14 @@ export type MultisigStore = {
   /**
    * `upsertMultisig` that never adds a record: a missing id is `invalid`. Reads
    * off the active-state lane enrich through it, so a late write cannot
-   * re-create a record the user removed meanwhile (Sherlock 225).
+   * re-create a record the user removed meanwhile (Sherlock 225). The incoming
+   * name is ignored, so a rename or a clear survives an enrich that still
+   * holds the name it read before its chain round trip.
    */
   readonly enrichMultisig: (
     record: ArgentMultisigRecord,
     isAuthorized?: () => boolean,
   ) => Promise<MultisigStoreWriteResult>;
-};
-
-type StoredShape = {
-  readonly intents: readonly ArgentMultisigSigningIntent[];
-  readonly multisigs: readonly ArgentMultisigRecord[];
-  readonly operations: readonly ArgentMultisigOperationRecord[];
 };
 
 const EMPTY_SHAPE: StoredShape = { intents: [], multisigs: [], operations: [] };
@@ -160,187 +171,6 @@ const writeShape = async (store: KeyValueStore, shape: StoredShape): Promise<voi
     multisigs: [...shape.multisigs],
     operations: [...shape.operations],
   });
-};
-
-type ShapeMutation = {
-  readonly result: MultisigStoreWriteResult;
-  readonly shape: StoredShape;
-};
-
-const sameCurrentConfig = (
-  left: ArgentMultisigCurrentConfig | undefined,
-  right: ArgentMultisigCurrentConfig | undefined,
-): boolean => {
-  if (!left || !right) {
-    return left === right;
-  }
-  return (
-    left.threshold === right.threshold &&
-    left.signerPublicKeys.length === right.signerPublicKeys.length &&
-    left.signerPublicKeys.every((key, index) => key === right.signerPublicKeys[index])
-  );
-};
-
-const effectiveCurrentConfig = (
-  record: ArgentMultisigRecord,
-): ArgentMultisigCurrentConfig | undefined => record.currentConfig ?? record.deployment;
-
-const upsertMultisigIn = (shape: StoredShape, record: ArgentMultisigRecord): ShapeMutation => {
-  if (!isArgentMultisigRecord(record)) {
-    return { result: "invalid", shape };
-  }
-  const existing = shape.multisigs.findIndex((stored) => stored.id === record.id);
-  if (existing >= 0) {
-    const current = shape.multisigs[existing];
-    const incomingConfig = effectiveCurrentConfig(record);
-    const enrichesAddressOnlyWatch =
-      current !== undefined &&
-      current.deployment === undefined &&
-      effectiveCurrentConfig(current) === undefined &&
-      incomingConfig !== undefined &&
-      (record.currentConfig === undefined ||
-        record.deployment === undefined ||
-        sameCurrentConfig(record.currentConfig, record.deployment));
-    if (
-      !current ||
-      current.accountContractType !== record.accountContractType ||
-      current.address !== record.address ||
-      current.classHash !== record.classHash ||
-      current.networkId !== record.networkId ||
-      (!enrichesAddressOnlyWatch &&
-        (JSON.stringify(current.deployment) !== JSON.stringify(record.deployment) ||
-          !sameCurrentConfig(effectiveCurrentConfig(current), effectiveCurrentConfig(record))))
-    ) {
-      return { result: "conflict", shape };
-    }
-    return {
-      result: "stored",
-      shape: {
-        ...shape,
-        multisigs: shape.multisigs.map((stored, index) =>
-          index === existing && current?.name && record.name === undefined
-            ? { ...record, name: current.name }
-            : index === existing
-              ? record
-              : stored,
-        ),
-      },
-    };
-  }
-  if (shape.multisigs.length >= MAX_MULTISIGS) {
-    return { result: "full", shape };
-  }
-  return { result: "stored", shape: { ...shape, multisigs: [...shape.multisigs, record] } };
-};
-
-const updateCurrentConfigIn = (
-  shape: StoredShape,
-  id: string,
-  expected: ArgentMultisigCurrentConfig,
-  next: ArgentMultisigCurrentConfig,
-): ShapeMutation => {
-  if (!isArgentMultisigCurrentConfig(expected) || !isArgentMultisigCurrentConfig(next)) {
-    return { result: "invalid", shape };
-  }
-  const index = shape.multisigs.findIndex((record) => record.id === id);
-  const record = shape.multisigs[index];
-  if (!record) {
-    return { result: "invalid", shape };
-  }
-  if (!sameCurrentConfig(effectiveCurrentConfig(record), expected)) {
-    return { result: "conflict", shape };
-  }
-  return {
-    result: "stored",
-    shape: {
-      ...shape,
-      multisigs: shape.multisigs.map((stored, current) =>
-        current === index ? { ...stored, currentConfig: next } : stored,
-      ),
-    },
-  };
-};
-
-const upsertIntentIn = (shape: StoredShape, record: ArgentMultisigSigningIntent): ShapeMutation => {
-  if (
-    !isArgentMultisigSigningIntent(record) ||
-    !shape.multisigs.some((account) => account.id === record.accountId)
-  ) {
-    return { result: "invalid", shape };
-  }
-  const existing = shape.intents.findIndex((intent) => intent.id === record.id);
-  if (existing >= 0) {
-    const current = shape.intents[existing];
-    if (!current || !canReplaceArgentMultisigSigningIntent(current, record)) {
-      return { result: "conflict", shape };
-    }
-    return {
-      result: "stored",
-      shape: {
-        ...shape,
-        intents: shape.intents.map((intent, index) => (index === existing ? record : intent)),
-      },
-    };
-  }
-  const placement = intentPlacement(shape.intents, record.accountId);
-  if (!placement.fits) return { result: "full", shape };
-  const evicted = placement.evict === undefined ? undefined : shape.intents[placement.evict];
-  return {
-    result: "stored",
-    shape: {
-      ...shape,
-      intents: [...shape.intents.filter((intent) => intent !== evicted), record],
-      operations: evicted
-        ? shape.operations.filter(
-            (operation) => operation.target !== evicted.prepared.transactionHash,
-          )
-        : shape.operations,
-    },
-  };
-};
-
-const removeMultisigIn = (shape: StoredShape, id: string): StoredShape => ({
-  intents: shape.intents.filter((intent) => intent.accountId !== id),
-  multisigs: shape.multisigs.filter((record) => record.id !== id),
-  operations: shape.operations.filter((operation) => operation.accountId !== id),
-});
-
-const claimOperationIn = (
-  shape: StoredShape,
-  record: ArgentMultisigOperationRecord,
-): {
-  readonly result: "claimed" | "exists" | "full" | "invalid";
-  readonly shape: StoredShape;
-} => {
-  if (
-    !isArgentMultisigOperationRecord(record) ||
-    !shape.multisigs.some((account) => account.id === record.accountId)
-  ) {
-    return { result: "invalid", shape };
-  }
-  if (shape.operations.some((stored) => stored.id === record.id)) {
-    return { result: "exists", shape };
-  }
-  if (shape.operations.length >= MAX_OPERATIONS) {
-    const terminalTargets = new Set(
-      shape.intents.filter(isTerminalIntent).map((intent) => intent.prepared.transactionHash),
-    );
-    const evict = shape.operations.findIndex((operation) => terminalTargets.has(operation.target));
-    if (evict < 0) {
-      return { result: "full", shape };
-    }
-    return {
-      result: "claimed",
-      shape: {
-        ...shape,
-        operations: [...shape.operations.filter((_, index) => index !== evict), record],
-      },
-    };
-  }
-  return {
-    result: "claimed",
-    shape: { ...shape, operations: [...shape.operations, record] },
-  };
 };
 
 // Applies one record mutation under the caller's authorization, checked before
@@ -433,6 +263,11 @@ const createStoreMethods = (
     }
     return "removed";
   },
+  async renameMultisig(id, name, isAuthorized = () => true) {
+    return commitAuthorized(read, write, isAuthorized, (shape) =>
+      renameMultisigIn(shape, id, name),
+    );
+  },
   async setOperationHash(id, transactionHash) {
     const shape = await read();
     const target = shape.operations.find((record) => record.id === id);
@@ -457,9 +292,10 @@ const createStoreMethods = (
     return commitAuthorized(read, write, isAuthorized, (shape) => upsertIntentIn(shape, record));
   },
   async enrichMultisig(record, isAuthorized = () => true) {
+    const { name: _name, ...withoutName } = record;
     return commitAuthorized(read, write, isAuthorized, (shape) =>
       shape.multisigs.some((stored) => stored.id === record.id)
-        ? upsertMultisigIn(shape, record)
+        ? upsertMultisigIn(shape, withoutName)
         : { result: "invalid", shape },
     );
   },

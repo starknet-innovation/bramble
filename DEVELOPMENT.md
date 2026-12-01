@@ -165,13 +165,17 @@ Trigger: **`pull_request` targeting `main` or `release/**`** (plus `push` to
   standards gate (which runs **both** file- and config-standards — there is no
   separate `check:config` script) and the extension-manifest check
   (`check:extension`), import-layer + cycle checks (`check:imports`,
-  `check:cycles`), unit + conformance tests (`bun test tests`), and the coverage
-  floor (`check:coverage`). Runs on `ubuntu-latest` — **no** crypto/contract
+  `check:cycles`), workspace typechecks and app checks (`check:workspaces`), and
+  every unit + conformance test, run once with the coverage floor
+  (`check:coverage`). These run as three parallel jobs (`fast-static`,
+  `fast-types`, `fast-tests`); `fast-checks` is the required status that passes
+  only when all three do. Runs on `ubuntu-latest` — **no** crypto/contract
   toolchain, **no** build, **no** E2E — so PR feedback is fast. It deliberately
   does **not** run the aggregate `bun run check` (which chains the vendored
   `check:argent`/`check:privacy`) or any heavy step.
 - **`release-validation`** — the **full heavy pipeline**:
-  `vendor:argent`, `vendor:privacy`, `bun run check`, coverage floor, `build`,
+  `vendor:argent`, `vendor:privacy`, `bun run check` (whose tests run once, with
+  the coverage floor), `build`,
   `test:e2e`, `package:extension`, the `apps/terminal` typecheck+build, and the
   `bun audit` dependency gate (`check:audit`), on the self-hosted CodeBuild
   runner. It is **gated by a job-level `if:`** so it runs **only on same-repository
@@ -222,6 +226,9 @@ Runs the full **E2E (Playwright)** suite, the **dependency audit** (`bun audit`,
 via `bun run check:audit` — also run in the PR CI `release-validation` job;
 nightly re-runs it against the live advisory database so a newly-published
 advisory is caught even without a code change), the extension **build**, the
+**Firefox smoke** (`bun run test:firefox:smoke` after `build:firefox`: installs
+the Gecko package in a pinned, SHA-256-verified headless Firefox, offline, and
+walks import, lock and unlock; blocking, like every gate here), the
 live **Sepolia import-path run** (`tools/vendor-dataset/verify-sepolia.ts`, issue
 821; its seeds come from the `BRAMBLE_SEPOLIA_SEEDS` secret, scoped to that one
 step; it is skipped and reported as "Not run" while that secret is unset, and it
@@ -266,6 +273,7 @@ Setup is in [docs/MAINNET_E2E_CI.md](docs/MAINNET_E2E_CI.md).
 | Verify Krusty package, vendor Argent/Privacy, extension build, reproducible package | | ✅ | ✅ | ✅ (build) |
 | Full E2E (Playwright) | | ✅ | | ✅ |
 | Dependency audit (`bun audit`) | | ✅ | | ✅ (live DB) |
+| Firefox build + smoke (`test:firefox:smoke`) | | | | ✅ |
 | Perf / regression | | | | ⚠️ placeholder (no suite exists yet) |
 
 ---
@@ -422,6 +430,25 @@ owner.
   branch is reachable from `main` but not integrated, so its first PR is fine. Create
   the next patch release branch (`release/vX.Y.Z`) for follow-up work; it cuts
   its own `X.Y.Z` release on promotion exactly as a minor branch does.
+
+### Claude Approvals
+
+`.claude/approvals.yml` is the Claude Approvals policy: every change takes two
+people (the author and one more), and Claude only comments. It is in observe
+mode, so its `Claude Approvals` check reports what it would decide and blocks
+nothing. In observe mode only pull requests into `main` get the check. Once the
+`mode: observe` line is deleted, the policy also covers `release/*`. Making it
+merge-blocking then takes adding `Claude Approvals` as a required check on the
+`main` and `release/*` rulesets, with the Claude app as its source.
+
+The policy file is judged by the copy on `main`, so a change to it takes effect
+only once merged. Changes under `.claude/` take two people, and so do changes
+to dependency, toolchain and vendored-code pins (`package.json`, `bun.lock`,
+`bunfig.toml`, `.npmrc`, `Scarb.toml`, `Scarb.lock`, `.tool-versions`, the
+`scripts/vendor-*.ts` and `scripts/*-pins.ts` revisions, and the CI workflows
+that pin Bun). Those two rules hold even if a later edit lets Claude approve
+elsewhere. Claude Code Review is `advisory`: it follows the repository's Code
+Review settings and is billed to the Claude organization.
 
 ### Repository settings
 
