@@ -19,7 +19,8 @@ const PUBLISHED_BRANCH = [
   'if [ "$state" = "published" ]; then',
   "  download_assets published-assets",
   "  compare_assets published-assets",
-  '  if ! verify_published "${chromium[0]}" "${firefox[0]}"; then',
+  "  require_tag_commit",
+  '  if ! verify_published "$ARTIFACT_DIR/$chromium" "$ARTIFACT_DIR/$firefox"; then',
   '    echo "::error::Release ${TAG} is already published but its attestation did not verify. Leaving it in place; check it before anyone downloads it."',
   "    exit 1",
   "  fi",
@@ -178,6 +179,30 @@ export const releaseProvenanceFailures = (sources: WorkflowSources): string[] =>
     "compare_assets draft-assets",
     "--draft=false",
     "the publisher must compare the draft's assets before it publishes",
+  );
+  requireText(
+    failures,
+    publish,
+    "RELEASE_COMMIT: ${{ inputs.commit_sha }}",
+    "the publisher must receive the verified release commit",
+  );
+  requireText(
+    failures,
+    publish,
+    "compare_assets draft-assets\n          require_tag_commit\n          gh release edit",
+    "the publisher must check the draft inventory and tag immediately before publication",
+  );
+  requireText(
+    failures,
+    publish,
+    "gh api --paginate",
+    "the publisher must compare the complete release asset list",
+  );
+  requireText(
+    failures,
+    publish,
+    "compare_assets published-assets\n          require_tag_commit",
+    "the publisher must recheck the asset inventory and tag after publication",
   );
   requireText(
     failures,

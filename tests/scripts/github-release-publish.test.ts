@@ -1,7 +1,7 @@
 /**
  * The release publisher's shell is the only code that runs with permission to
  * change a GitHub Release, and it does not check out the tag. These tests run
- * that shell against a fake `gh` and pin the copy inlined into the workflow.
+ * that shell against fake Git and GitHub commands and pin the copy inlined into the workflow.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -14,6 +14,25 @@ const REPO = join(import.meta.dir, "../..");
 const SCRIPT = join(REPO, "scripts/github-release-publish.sh");
 const WORKFLOW = join(REPO, ".github/workflows/release-build.yml");
 
+const COMMIT = "a".repeat(40);
+const OTHER_COMMIT = "b".repeat(40);
+
+const MOCK_GIT = `#!/bin/bash
+set -euo pipefail
+printf '%s\\n' "$*" >> "$MOCK_LOG"
+[ "$1" = "ls-remote" ] && [ "$2" = "--exit-code" ] || exit 97
+commit="$MOCK_TAG_COMMIT"
+if [ "$(cat "$MOCK_DIR/state")" = "published" ]; then
+  commit="$MOCK_PUBLISHED_COMMIT"
+fi
+[ -n "$commit" ] || exit 2
+if [ -n "$MOCK_TAG_OBJECT" ]; then
+  printf '%s\\t%s\\n' "$MOCK_TAG_OBJECT" "$4" "$commit" "$5"
+else
+  printf '%s\\t%s\\n' "$commit" "$4"
+fi
+`;
+
 const MOCK_GH = `#!/bin/bash
 set -euo pipefail
 printf '%s\\n' "$*" >> "$MOCK_LOG"
@@ -23,6 +42,15 @@ for arg in "$@"; do
     exit 99
   fi
 done
+if [ "$1" = "api" ]; then
+  [ "$2" = "--paginate" ] && [ "$3" = "repos/$GH_REPO/releases/321/assets?per_page=100" ] &&
+    [ "$4" = "--jq" ] && [ "$5" = '.[].name | @json' ] || exit 96
+  for file in "$MOCK_DIR/assets"/*; do
+    [ -f "$file" ] || continue
+    printf '"%s"\\n' "$(basename "$file")"
+  done
+  exit 0
+fi
 if [ "\${1:-}" != "release" ]; then
   echo "unexpected gh command" >&2
   exit 97
@@ -38,19 +66,14 @@ case "$cmd" in
     json=""
     for arg in "$@"; do
       if [ "$arg" = "isDraft" ]; then json=isDraft; fi
-      if [ "$arg" = "assets" ]; then json=assets; fi
+      if [ "$arg" = "databaseId" ]; then json=databaseId; fi
     done
     if [ "$json" = "isDraft" ]; then
       if [ "$state" = "draft" ]; then echo true; else echo false; fi
       exit 0
     fi
-    if [ "$json" = "assets" ]; then
-      if [ -d "$MOCK_DIR/assets" ]; then
-        for file in "$MOCK_DIR/assets"/*; do
-          [ -f "$file" ] || continue
-          basename "$file"
-        done
-      fi
+    if [ "$json" = "databaseId" ]; then
+      echo 321
       exit 0
     fi
     echo "unknown view" >&2
@@ -106,16 +129,27 @@ case "$cmd" in
       echo "no release" >&2
       exit 1
     fi
+    shift 3
     dir=""
-    prev=""
-    for arg in "$@"; do
-      if [ "$prev" = "--dir" ]; then dir="$arg"; fi
-      prev="$arg"
+    patterns=()
+    while [ "$#" -gt 0 ]; do
+      case "$1" in
+        --dir) dir="$2" ;;
+        --pattern) patterns+=("$2") ;;
+        *) exit 96 ;;
+      esac
+      shift 2
     done
     mkdir -p "$dir"
     for file in "$MOCK_DIR/assets"/*; do
       [ -f "$file" ] || continue
-      cp "$file" "$dir/"
+      name="$(basename "$file")"
+      for pattern in "\${patterns[@]}"; do
+        if [[ "$name" == $pattern ]]; then
+          cp "$file" "$dir/"
+          break
+        fi
+      done
     done
     ;;
   edit)
@@ -132,6 +166,9 @@ case "$cmd" in
       exit 1
     fi
     echo published > "$MOCK_DIR/state"
+    if [ -e "$MOCK_DIR/late-asset" ]; then
+      cp "$MOCK_DIR/late-asset" "$MOCK_DIR/assets/operator-notes.txt"
+    fi
     ;;
   delete)
     if [ -f "$MOCK_DIR/delete-fails" ]; then
@@ -184,6 +221,10 @@ const runPublish = async (
     readonly verify?: "ok" | "fail";
     readonly seeded?: readonly ReleaseFile[];
     readonly tag?: string;
+    readonly tagCommit?: string;
+    readonly lightweightTag?: boolean;
+    readonly publishedCommit?: string;
+    readonly extraAsset?: "draft" | "late";
     readonly createFails?: boolean;
     readonly deleteFails?: boolean;
     readonly notes?: boolean;
@@ -207,6 +248,14 @@ const runPublish = async (
     await mkdir(artifacts);
     await writeFile(join(bin, "gh"), MOCK_GH);
     await chmod(join(bin, "gh"), 0o755);
+    await writeFile(join(bin, "git"), MOCK_GIT);
+    await chmod(join(bin, "git"), 0o755);
+    if (options.extraAsset === "draft") {
+      await writeFile(join(assets, "operator-notes.txt"), "draft notes");
+    }
+    if (options.extraAsset === "late") {
+      await writeFile(join(mock, "late-asset"), "draft notes");
+    }
     await writeFile(join(mock, "state"), options.state ?? "missing");
     await writeFile(join(mock, "verify"), options.verify ?? "ok");
     await writeFile(join(mock, "log"), "");
@@ -232,6 +281,11 @@ const runPublish = async (
       ...process.env,
       PATH: `${bin}:${process.env["PATH"] ?? ""}`,
       TAG: options.tag ?? "v1.2.3",
+      GH_REPO: "bramble-test/bramble-test",
+      RELEASE_COMMIT: COMMIT,
+      MOCK_TAG_COMMIT: options.tagCommit ?? COMMIT,
+      MOCK_PUBLISHED_COMMIT: options.publishedCommit ?? options.tagCommit ?? COMMIT,
+      MOCK_TAG_OBJECT: options.lightweightTag === true ? "" : "c".repeat(40),
       ARTIFACT_DIR: artifacts,
       GITHUB_OUTPUT: outputPath,
       MOCK_DIR: mock,
@@ -351,6 +405,50 @@ describe("GitHub release publication", () => {
     expect(result.log).not.toContain("release upload");
     expect(result.log).not.toContain("release delete");
     expect(result.state.trim()).toBe("published");
+  });
+
+  test("keeps a draft with an unexpected attachment out of the release", async () => {
+    const result = await runPublish({ extraAsset: "draft", state: "draft" });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain('+"operator-notes.txt"');
+    expect(result.log).not.toContain("--draft=false");
+    expect(result.state.trim()).toBe("draft");
+  });
+
+  test("checks the exact inventory after publication", async () => {
+    const result = await runPublish({ extraAsset: "late" });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain('+"operator-notes.txt"');
+    expect(result.output).toBe("");
+  });
+
+  test("requires the expected commit before publishing the draft", async () => {
+    const result = await runPublish({ tagCommit: OTHER_COMMIT });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain(`resolves to ${OTHER_COMMIT}, expected ${COMMIT}`);
+    expect(result.log).not.toContain("--draft=false");
+    expect(result.state.trim()).toBe("draft");
+  });
+
+  test("accepts a lightweight tag pointing to the built commit", async () => {
+    published(await runPublish({ lightweightTag: true, state: "published" }));
+  });
+
+  test("fails closed when the remote tag cannot be resolved", async () => {
+    const result = await runPublish({ tagCommit: "" });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("Could not resolve release tag");
+    expect(result.log).not.toContain("--draft=false");
+  });
+
+  test("rejects a tag mismatch after publishing or when reusing a release", async () => {
+    for (const state of ["missing", "published"] as const) {
+      const result = await runPublish({ publishedCommit: OTHER_COMMIT, state });
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(`resolves to ${OTHER_COMMIT}, expected ${COMMIT}`);
+      expect(result.log).not.toContain("release verify");
+      expect(result.output).toBe("");
+    }
   });
 
   test("uploads only assets that are not already on a draft", async () => {

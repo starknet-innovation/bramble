@@ -203,8 +203,18 @@ Run steps 1-2 locally, then draft the Release (Releases → Draft a new release)
 and attach `artifacts/bramble-<version>.zip`,
 `artifacts/bramble-firefox-<version>.zip`, and their `.sha256` files **before**
 publishing. With immutable releases, a published release cannot gain or replace
-assets. The workflow does not replace an asset that is already there. If a
-draft holds different bytes, delete the draft and re-run; do not publish it.
+assets. The publisher requires exactly those four attachments. Remove unexpected
+files from the draft before retrying. If an expected asset differs from the
+build, delete the draft and re-run.
+
+### Final tag protection
+
+Use an active tag ruleset to restrict updates and deletions of final release
+tags (`vX.Y.Z`), with release candidates excluded. Keep tag creation allowed
+for the existing release automation. The ruleset protects the tag from the
+moment it is created. The publisher also compares the tag's resolved commit
+with the build commit immediately before and after publishing. If the check
+reports a mismatch, investigate the tag and release before retrying.
 
 ### Immutable releases
 
