@@ -65,7 +65,7 @@ final class SendFlowTests: XCTestCase {
     private func assertReadyReview(_ app: XCUIApplication) {
         XCTAssertTrue(app.staticTexts["Estimated fee: 0.008053 STRK"].waitForExistence(timeout: 15))
         XCTAssertTrue(app.staticTexts["1.5 STRK"].exists)
-        XCTAssertTrue(app.staticTexts["Sepolia"].exists)
+        XCTAssertTrue(app.descendants(matching: .any)["Network: Sepolia"].firstMatch.exists)
         XCTAssertTrue(app.buttons["Copy recipient address"].exists)
         XCTAssertTrue(app.buttons["Confirm and send"].isEnabled)
     }
