@@ -6,7 +6,8 @@
  * seed file or touches a network.
  */
 import { describe, expect, spyOn, test } from "bun:test";
-import { guarded, redact, secret } from "../../tools/vendor-dataset/sepolia-redact";
+import { RpcError } from "starknet";
+import { describeError, guarded, redact, secret } from "../../tools/vendor-dataset/sepolia-redact";
 
 const PHRASE = "sentinel alpha bravo charlie delta echo foxtrot golf hotel india juliet kilo";
 // Stands in for a key the run derives (readyKeypair(...).priv): leading zeros on purpose.
@@ -73,6 +74,31 @@ describe("sepolia redactor", () => {
     expect(ok).toBe(false);
     expect(printed).toHaveLength(1);
     expect(printed[0]).toContain("verification failed");
+    expect(leaks(printed.join("\n"))).toBe(false);
+  });
+
+  test("a node's refusal leads the failure line, ahead of the request's params", async () => {
+    const refusal = new RpcError(
+      { code: 63, message: "An unexpected error occurred", data: "upstream timeout" },
+      "starknet_estimateFee",
+      { request: [{ calldata: Array.from({ length: 40 }, (_, i) => `0x${i}`), signer: DERIVED }] },
+    );
+    expect(describeError(refusal)).toBe(
+      'RpcError: starknet_estimateFee: 63 An unexpected error occurred "upstream timeout"',
+    );
+    expect(describeError(new Error("plain"))).toBe("Error: plain");
+    const printed: string[] = [];
+    const error = spyOn(console, "error").mockImplementation((...args: unknown[]) => {
+      printed.push(args.map(String).join(" "));
+    });
+    try {
+      await guarded(async () => {
+        throw refusal;
+      });
+    } finally {
+      error.mockRestore();
+    }
+    expect(printed[0]).toContain("upstream timeout");
     expect(leaks(printed.join("\n"))).toBe(false);
   });
 
