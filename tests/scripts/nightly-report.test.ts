@@ -23,6 +23,7 @@ const GREEN = {
   BUILD: "success",
   AUDIT: "success",
   PROPERTIES: "success",
+  PACKAGES: "success",
   BUILD_FIREFOX: "success",
   FIREFOX_SMOKE: "success",
   E2E_INSTALL: "success",
