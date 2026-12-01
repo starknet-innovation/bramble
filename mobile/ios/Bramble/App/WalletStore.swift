@@ -108,12 +108,6 @@ final class WalletStore {
         toast = message
     }
 
-    /// The selected network with the wallet's RPC override first (`endpointNetwork`).
-    var networkInfo: NetworkInfo { endpointNetwork(network, wallet: core) }
-
-    /// The header's network label, as the side panel's `.account-network-label`.
-    var networkLabel: String { network == .mainnet ? "Starknet" : "Sepolia" }
-
     /// Runs PBKDF2-bound core work off the main actor.
     func work<T: Sendable>(_ body: @escaping @Sendable () throws -> T) async throws -> T {
         busy = true
@@ -227,12 +221,6 @@ final class WalletStore {
         activeRecord = nil
         tab = .home
         if core.status() != .noWallet { route = .locked }
-    }
-
-    func switchNetwork(_ next: NetworkId) async {
-        privacy.reset()
-        network = next
-        await enterWallet()
     }
 
     func revealPhrase(password: String) async throws -> [String] {
