@@ -200,6 +200,8 @@ private struct AddressReveal: View {
             Text(reveal.label)
                 .brambleText(BrambleTypeScale.caption)
                 .foregroundStyle(skin.muted)
+                .frame(maxWidth: .infinity, minHeight: BrambleHit.minimum, alignment: .leading)
+                .contentShape(Rectangle())
         }
         .tint(skin.muted)
     }

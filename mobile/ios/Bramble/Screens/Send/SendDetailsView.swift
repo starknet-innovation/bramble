@@ -34,6 +34,14 @@ struct SendDetailsView: View {
             }
             .disabled(model.amount.isEmpty)
         }
+        .toolbar {
+            ToolbarItemGroup(placement: .keyboard) {
+                if amountFocused {
+                    Spacer()
+                    Button("Done") { amountFocused = false }
+                }
+            }
+        }
         .sheet(isPresented: $picking) { assetSheet }
     }
 

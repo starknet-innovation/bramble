@@ -7,7 +7,7 @@ import XCTest
 /// Back to the details), the fee-failure and poisoning blocks, and Settings' deploy row with its
 /// fee quoted on open. Only the opt-in submission fixture accepts an invoke, entirely in memory.
 final class SendFlowTests: XCTestCase {
-    private let recipient = "0x3fa78c2861131190760b151f3ee110f473940eca3fec8cc423ecc307b5241a3"
+    private let recipient = "0x03fa78c2861131190760b151f3ee110f473940eca3fec8cc423ecc307b5241a3"
     private let lookalike = "0x2083610000000000000000000000000000000000000000000000000000098d9"
 
     override func setUpWithError() throws {
@@ -72,14 +72,22 @@ final class SendFlowTests: XCTestCase {
 
     private func revealRecipient(_ app: XCUIApplication) {
         let reveal = app.buttons["Show full recipient address"]
+        scrollTo(reveal, in: app)
         tap(reveal)
-        XCTAssertTrue(app.staticTexts[recipient].exists)
+        XCTAssertTrue(revealedAddress(in: app).waitForExistence(timeout: 5))
+    }
+
+    private func revealedAddress(in app: XCUIApplication) -> XCUIElement {
+        app.descendants(matching: .any)[recipient].firstMatch
     }
 
     private func prepareReview(_ app: XCUIApplication) {
         openSendDetails(app, to: recipient)
         type("1.5", into: app.textFields["Amount to send"])
         let review = app.buttons["Review send"]
+        if !review.isHittable, app.keyboards.firstMatch.exists {
+            tap(app.buttons["Done"].firstMatch)
+        }
         scrollTo(review, in: app)
         tap(review)
         assertReadyReview(app)
@@ -87,7 +95,13 @@ final class SendFlowTests: XCTestCase {
 
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
         let scroll = app.scrollViews.firstMatch
-        for _ in 0..<3 where !element.isHittable { scroll.swipeUp() }
+        for _ in 0..<3 where !element.isHittable {
+            if element.frame.minY < scroll.frame.minY {
+                scroll.swipeDown()
+            } else {
+                scroll.swipeUp()
+            }
+        }
         XCTAssertTrue(element.isHittable)
     }
 
@@ -153,7 +167,7 @@ final class SendFlowTests: XCTestCase {
             XCTContext.runActivity(named: "Close the Duo at Review") { _ in
                 waitForWidth(window) { $0 == closedWidth }
                 assertReadyReview(app)
-                XCTAssertTrue(app.staticTexts[recipient].exists)
+                XCTAssertTrue(revealedAddress(in: app).exists)
                 assertNoWrites(app)
             }
         }
