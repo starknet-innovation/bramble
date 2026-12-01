@@ -17,15 +17,14 @@ const ATTEST_ACTION = "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6";
 // would keep any ordering of the lines intact.
 const PUBLISHED_BRANCH = [
   'if [ "$state" = "published" ]; then',
-  "  download_assets published-assets",
   "  compare_assets published-assets",
   "  require_tag_commit",
   '  if ! verify_published "$ARTIFACT_DIR/$chromium" "$ARTIFACT_DIR/$firefox"; then',
-  '    echo "::error::Release ${TAG} is already published but its attestation did not verify. Leaving it in place; check it before anyone downloads it."',
+  `    echo "::error::Release \${TAG} is already published but its attestation did not verify. Leaving it in place; check it before anyone downloads it."`,
   "    exit 1",
   "  fi",
   "  note false",
-  '  echo "Release ${TAG} is already published, its assets match and its attestation verifies. Leaving it unchanged."',
+  `  echo "Release \${TAG} is already published, its assets match and its attestation verifies. Leaving it unchanged."`,
   "  exit 0",
   "fi",
 ]
@@ -183,8 +182,14 @@ export const releaseProvenanceFailures = (sources: WorkflowSources): string[] =>
   requireText(
     failures,
     publish,
-    "RELEASE_COMMIT: ${{ inputs.commit_sha }}",
+    `RELEASE_COMMIT: \${{ inputs.commit_sha }}`,
     "the publisher must receive the verified release commit",
+  );
+  requireText(
+    failures,
+    publish,
+    "require_tag_commit\n          state=missing\n          refresh_state",
+    "the publisher must check the tag before modifying a release",
   );
   requireText(
     failures,

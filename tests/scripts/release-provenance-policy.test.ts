@@ -41,18 +41,18 @@ describe("release provenance policy", () => {
       name: "rejects publishing moved above the upload",
       workflow: "release-build.yml",
       search:
-        '          upload_missing\n          download_assets draft-assets\n          compare_assets draft-assets\n          require_tag_commit\n          gh release edit "$TAG" --draft=false\n',
+        '          upload_missing\n          compare_assets draft-assets\n          require_tag_commit\n          gh release edit "$TAG" --draft=false\n',
       replacement:
-        '          gh release edit "$TAG" --draft=false\n          upload_missing\n          download_assets draft-assets\n          compare_assets draft-assets\n          require_tag_commit\n',
+        '          gh release edit "$TAG" --draft=false\n          upload_missing\n          compare_assets draft-assets\n          require_tag_commit\n',
       failure: "the publisher must upload missing assets before it publishes",
     },
     {
       name: "rejects publishing between the upload and the compare",
       workflow: "release-build.yml",
       search:
-        '          upload_missing\n          download_assets draft-assets\n          compare_assets draft-assets\n          require_tag_commit\n          gh release edit "$TAG" --draft=false\n',
+        '          upload_missing\n          compare_assets draft-assets\n          require_tag_commit\n          gh release edit "$TAG" --draft=false\n',
       replacement:
-        '          upload_missing\n          gh release edit "$TAG" --draft=false\n          download_assets draft-assets\n          compare_assets draft-assets\n          require_tag_commit\n',
+        '          upload_missing\n          gh release edit "$TAG" --draft=false\n          compare_assets draft-assets\n          require_tag_commit\n',
       failure: "the publisher must compare the draft's assets before it publishes",
     },
     {
@@ -61,6 +61,13 @@ describe("release provenance policy", () => {
       search: "gh api --paginate",
       replacement: "gh api",
       failure: "the publisher must compare the complete release asset list",
+    },
+    {
+      name: "rejects changing a draft before checking the tag",
+      workflow: "release-build.yml",
+      search: "require_tag_commit\n          state=missing",
+      replacement: "state=missing",
+      failure: "the publisher must check the tag before modifying a release",
     },
     {
       name: "rejects publishing without checking the tag against the build",

@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { chmod, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { MOCK_GH, MOCK_GIT } from "./github-release-publish-fixture";
 
 const REPO = join(import.meta.dir, "../..");
 const SCRIPT = join(REPO, "scripts/github-release-publish.sh");
@@ -16,190 +17,6 @@ const WORKFLOW = join(REPO, ".github/workflows/release-build.yml");
 
 const COMMIT = "a".repeat(40);
 const OTHER_COMMIT = "b".repeat(40);
-
-const MOCK_GIT = `#!/bin/bash
-set -euo pipefail
-printf '%s\\n' "$*" >> "$MOCK_LOG"
-[ "$1" = "ls-remote" ] && [ "$2" = "--exit-code" ] || exit 97
-commit="$MOCK_TAG_COMMIT"
-if [ "$(cat "$MOCK_DIR/state")" = "published" ]; then
-  commit="$MOCK_PUBLISHED_COMMIT"
-fi
-[ -n "$commit" ] || exit 2
-if [ -n "$MOCK_TAG_OBJECT" ]; then
-  printf '%s\\t%s\\n' "$MOCK_TAG_OBJECT" "$4" "$commit" "$5"
-else
-  printf '%s\\t%s\\n' "$commit" "$4"
-fi
-`;
-
-const MOCK_GH = `#!/bin/bash
-set -euo pipefail
-printf '%s\\n' "$*" >> "$MOCK_LOG"
-for arg in "$@"; do
-  if [ "$arg" = "--clobber" ] || [ "$arg" = "--cleanup-tag" ]; then
-    echo "forbidden flag $arg" >&2
-    exit 99
-  fi
-done
-if [ "$1" = "api" ]; then
-  [ "$2" = "--paginate" ] && [ "$3" = "repos/$GH_REPO/releases/321/assets?per_page=100" ] &&
-    [ "$4" = "--jq" ] && [ "$5" = '.[].name | @json' ] || exit 96
-  for file in "$MOCK_DIR/assets"/*; do
-    [ -f "$file" ] || continue
-    printf '"%s"\\n' "$(basename "$file")"
-  done
-  exit 0
-fi
-if [ "\${1:-}" != "release" ]; then
-  echo "unexpected gh command" >&2
-  exit 97
-fi
-cmd="\${2:-}"
-state="$(cat "$MOCK_DIR/state")"
-case "$cmd" in
-  view)
-    if [ "$state" = "missing" ]; then
-      echo "no release" >&2
-      exit 1
-    fi
-    json=""
-    for arg in "$@"; do
-      if [ "$arg" = "isDraft" ]; then json=isDraft; fi
-      if [ "$arg" = "databaseId" ]; then json=databaseId; fi
-    done
-    if [ "$json" = "isDraft" ]; then
-      if [ "$state" = "draft" ]; then echo true; else echo false; fi
-      exit 0
-    fi
-    if [ "$json" = "databaseId" ]; then
-      echo 321
-      exit 0
-    fi
-    echo "unknown view" >&2
-    exit 96
-    ;;
-  create)
-    if [ -f "$MOCK_DIR/create-fails" ]; then
-      echo draft > "$MOCK_DIR/state"
-      echo "lost the create race" >&2
-      exit 1
-    fi
-    if [ "$state" != "missing" ]; then
-      echo "release exists" >&2
-      exit 1
-    fi
-    draft=false
-    verify=false
-    for arg in "$@"; do
-      [ "$arg" = "--draft" ] && draft=true
-      [ "$arg" = "--verify-tag" ] && verify=true
-      case "$arg" in
-        *.zip|*.sha256)
-          echo "asset attached at create" >&2
-          exit 98
-          ;;
-      esac
-    done
-    if [ "$draft" != true ] || [ "$verify" != true ]; then
-      echo "create must stay a draft until the tag is verified" >&2
-      exit 95
-    fi
-    echo draft > "$MOCK_DIR/state"
-    mkdir -p "$MOCK_DIR/assets"
-    ;;
-  upload)
-    if [ "$state" = "missing" ]; then
-      echo "no release" >&2
-      exit 1
-    fi
-    shift 3
-    mkdir -p "$MOCK_DIR/assets"
-    for file in "$@"; do
-      name="$(basename "$file")"
-      if [ -e "$MOCK_DIR/assets/$name" ]; then
-        echo "asset exists: $name" >&2
-        exit 1
-      fi
-      cp "$file" "$MOCK_DIR/assets/$name"
-    done
-    ;;
-  download)
-    if [ "$state" = "missing" ]; then
-      echo "no release" >&2
-      exit 1
-    fi
-    shift 3
-    dir=""
-    patterns=()
-    while [ "$#" -gt 0 ]; do
-      case "$1" in
-        --dir) dir="$2" ;;
-        --pattern) patterns+=("$2") ;;
-        *) exit 96 ;;
-      esac
-      shift 2
-    done
-    mkdir -p "$dir"
-    for file in "$MOCK_DIR/assets"/*; do
-      [ -f "$file" ] || continue
-      name="$(basename "$file")"
-      for pattern in "\${patterns[@]}"; do
-        if [[ "$name" == $pattern ]]; then
-          cp "$file" "$dir/"
-          break
-        fi
-      done
-    done
-    ;;
-  edit)
-    found=false
-    for arg in "$@"; do
-      [ "$arg" = "--draft=false" ] && found=true
-    done
-    if [ "$found" != true ]; then
-      echo "edit did not publish" >&2
-      exit 94
-    fi
-    if [ "$state" = "missing" ]; then
-      echo "no release" >&2
-      exit 1
-    fi
-    echo published > "$MOCK_DIR/state"
-    if [ -e "$MOCK_DIR/late-asset" ]; then
-      cp "$MOCK_DIR/late-asset" "$MOCK_DIR/assets/operator-notes.txt"
-    fi
-    ;;
-  delete)
-    if [ -f "$MOCK_DIR/delete-fails" ]; then
-      echo "cannot delete" >&2
-      exit 1
-    fi
-    echo missing > "$MOCK_DIR/state"
-    rm -rf "$MOCK_DIR/assets"
-    mkdir -p "$MOCK_DIR/assets"
-    ;;
-  verify)
-    if [ "$(cat "$MOCK_DIR/verify")" != ok ] || [ "$state" != "published" ]; then
-      echo "no release attestation" >&2
-      exit 1
-    fi
-    ;;
-  verify-asset)
-    file="\${4:-}"
-    name="$(basename "$file")"
-    if [ "$(cat "$MOCK_DIR/verify")" != ok ] || [ "$state" != "published" ]; then
-      echo "no release attestation" >&2
-      exit 1
-    fi
-    cmp -s "$file" "$MOCK_DIR/assets/$name"
-    ;;
-  *)
-    echo "unknown release command $cmd" >&2
-    exit 93
-    ;;
-esac
-`;
 
 type ReleaseFile = {
   readonly name: string;
@@ -222,6 +39,7 @@ const runPublish = async (
     readonly seeded?: readonly ReleaseFile[];
     readonly tag?: string;
     readonly tagCommit?: string;
+    readonly draftCommit?: string;
     readonly lightweightTag?: boolean;
     readonly publishedCommit?: string;
     readonly extraAsset?: "draft" | "late";
@@ -284,6 +102,7 @@ const runPublish = async (
       GH_REPO: "bramble-test/bramble-test",
       RELEASE_COMMIT: COMMIT,
       MOCK_TAG_COMMIT: options.tagCommit ?? COMMIT,
+      MOCK_DRAFT_COMMIT: options.draftCommit ?? options.tagCommit ?? COMMIT,
       MOCK_PUBLISHED_COMMIT: options.publishedCommit ?? options.tagCommit ?? COMMIT,
       MOCK_TAG_OBJECT: options.lightweightTag === true ? "" : "c".repeat(40),
       ARTIFACT_DIR: artifacts,
@@ -411,6 +230,7 @@ describe("GitHub release publication", () => {
     const result = await runPublish({ extraAsset: "draft", state: "draft" });
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain('+"operator-notes.txt"');
+    expect(result.log).not.toContain("release download");
     expect(result.log).not.toContain("--draft=false");
     expect(result.state.trim()).toBe("draft");
   });
@@ -422,8 +242,8 @@ describe("GitHub release publication", () => {
     expect(result.output).toBe("");
   });
 
-  test("requires the expected commit before publishing the draft", async () => {
-    const result = await runPublish({ tagCommit: OTHER_COMMIT });
+  test("rechecks the tag after preparing the draft", async () => {
+    const result = await runPublish({ draftCommit: OTHER_COMMIT });
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain(`resolves to ${OTHER_COMMIT}, expected ${COMMIT}`);
     expect(result.log).not.toContain("--draft=false");
@@ -434,12 +254,19 @@ describe("GitHub release publication", () => {
     published(await runPublish({ lightweightTag: true, state: "published" }));
   });
 
-  test("fails closed when the remote tag cannot be resolved", async () => {
-    const result = await runPublish({ tagCommit: "" });
-    expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain("Could not resolve release tag");
-    expect(result.log).not.toContain("--draft=false");
-  });
+  test.each(["", OTHER_COMMIT])(
+    "refuses a missing or mismatched tag before changing a draft (%s)",
+    async (tagCommit) => {
+      const result = await runPublish({ tagCommit });
+      expect(result.exitCode).toBe(1);
+      expect(result.stdout).toContain(
+        tagCommit ? `expected ${COMMIT}` : "Could not resolve release tag",
+      );
+      expect(result.log).not.toContain("release create");
+      expect(result.log).not.toContain("release upload");
+      expect(result.state.trim()).toBe("missing");
+    },
+  );
 
   test("rejects a tag mismatch after publishing or when reusing a release", async () => {
     for (const state of ["missing", "published"] as const) {

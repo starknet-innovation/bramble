@@ -213,8 +213,8 @@ Use an active tag ruleset to restrict updates and deletions of final release
 tags (`vX.Y.Z`), with release candidates excluded. Keep tag creation allowed
 for the existing release automation. The ruleset protects the tag from the
 moment it is created. The publisher also compares the tag's resolved commit
-with the build commit immediately before and after publishing. If the check
-reports a mismatch, investigate the tag and release before retrying.
+with the build commit before modifying the draft and around publication. If
+the check reports a mismatch, investigate the tag and release before retrying.
 
 ### Immutable releases
 
