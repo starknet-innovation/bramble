@@ -350,15 +350,13 @@ class LedgerConnectModel(
         rows = rows + placed.map { LedgerRow(it, null, core.canonical(it.address) in existing) }
         nextIndex += keysRead.toUInt()
         stage = LedgerStage.Picking
-        check(placed.map { it.address }, flow)
-    }
-
-    /** Reads each address's on-chain state, then selects every active, selectable row. */
-    private suspend fun check(
-        addresses: List<String>,
-        flow: Int,
-    ) {
-        val found = coroutineScope { addresses.map { async { it to core.describe(it) } }.awaitAll() }.toMap()
+        val found =
+            coroutineScope {
+                placed
+                    .map { candidate ->
+                        async { candidate.address to core.describe(candidate.address) }
+                    }.awaitAll()
+            }.toMap()
         if (flow != epoch) return
         rows = rows.map { row -> found[row.id]?.let { row.copy(activity = it) } ?: row }
         selected = selected + rows.filter { it.id in found && it.active && it.selectable }.map { it.id }
