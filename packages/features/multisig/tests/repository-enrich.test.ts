@@ -45,6 +45,19 @@ describe("enrichMultisig", () => {
     expect(await registry.listMultisigs()).toEqual([enriched]);
   });
 
+  test("keeps a renamed or cleared name when the enrich snapshot still has the old one", async () => {
+    const registry = memoryMultisigStore();
+    await registry.upsertMultisig({ ...addressOnly, name: "Setup" });
+    expect(await registry.renameMultisig(addressOnly.id, "Payroll")).toBe("stored");
+
+    expect(await registry.enrichMultisig({ ...enriched, name: "Setup" })).toBe("stored");
+
+    expect(await registry.listMultisigs()).toEqual([{ ...enriched, name: "Payroll" }]);
+    expect(await registry.renameMultisig(addressOnly.id, undefined)).toBe("stored");
+    expect(await registry.enrichMultisig({ ...enriched, name: "Setup" })).toBe("stored");
+    expect(await registry.listMultisigs()).toEqual([enriched]);
+  });
+
   test("refuses once it has lost authorization", async () => {
     const registry = memoryMultisigStore();
     await registry.upsertMultisig(addressOnly);

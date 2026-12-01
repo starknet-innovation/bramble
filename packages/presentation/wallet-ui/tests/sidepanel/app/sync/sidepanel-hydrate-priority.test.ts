@@ -431,4 +431,29 @@ describe("home hydration priority", () => {
     expect(cache.multisigs.multisigs).toEqual([view]);
     expect(cache.multisigsError).toBe(false);
   });
+
+  test("manage accounts reads stored multisig names and does not refresh chain authority", async () => {
+    const cache = emptyRenderCache();
+    cache.multisigsNetworkId = status.networkId;
+    const cachedFlags: boolean[] = [];
+    await hydrateView({
+      activeView: "account",
+      cache,
+      deployment: {},
+      signability: {},
+      multisig: {
+        loadMultisigs: async (cached = false) => {
+          cachedFlags.push(cached);
+          return { intents: [], multisigs: [] };
+        },
+      },
+      paint: () => undefined,
+      selectedMultisigId: null,
+      selectedTokenId: null,
+      status,
+      wallet: {},
+    } as never);
+
+    expect(cachedFlags).toEqual([true]);
+  });
 });

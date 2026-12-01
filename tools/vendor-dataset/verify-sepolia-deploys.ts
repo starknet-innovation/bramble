@@ -44,13 +44,15 @@ import {
   tokenBalance,
   transfer,
 } from "./matrix-lib";
-import { guarded, redact, secret } from "./sepolia-redact";
+import { retryWhileUnsent } from "./sepolia-outcome";
+import { describeError, guarded, redact, secret } from "./sepolia-redact";
 import { sepoliaSecret } from "./sepolia-seeds";
 import {
   activate,
   expectDeployedAs,
   failure,
   MAX_FEE_STRK,
+  nonceOf,
   openGuardedSession,
   refusedFor,
   report,
@@ -63,6 +65,10 @@ import { pace, type Session } from "./verify-sepolia-ui";
 // Each case account's float: enough for a deploy and a send, swept back after.
 const FUND = 10n ** 18n;
 const BETWEEN_CASES_MS = 10_000;
+// The public node sometimes refuses a fee estimate; a funding transfer is
+// retried at the same bank nonce while that nonce has not moved (issue 1087).
+const FUND_ATTEMPTS = 3;
+const FUND_RETRY_PAUSE_MS = 20_000;
 
 /** One throwaway account: how to sign for it, its address, and the class a deploy leaves. */
 type Throwaway = {
@@ -280,7 +286,24 @@ const ok = await guarded(async () => {
     const derivedOz = [0, 1, 2, 3, 4, 5].map((i) => oz(brambleKeypair(phrase, i), "").address);
     await check("D7", null, () => asksForStrk(session, derivedOz));
 
-    for (const account of all) await transfer(bank, "STRK", account.address, FUND);
+    for (const account of all) {
+      await retryWhileUnsent({
+        attempts: FUND_ATTEMPTS,
+        // Pre-confirmed, so a transfer whose reply was lost counts as made.
+        done: async () => (await tokenBalance("STRK", account.address, "pre_confirmed")) >= FUND,
+        nonce: () => nonceOf(bankAddress),
+        pause: () => pace(FUND_RETRY_PAUSE_MS),
+        send: async (nonce) => {
+          await transfer(bank, "STRK", account.address, FUND, nonce);
+        },
+        onRetry: (error, attempt) =>
+          console.log(
+            redact(
+              `funding ${account.id} retried after attempt ${attempt}: ${describeError(error)}`,
+            ),
+          ),
+      });
+    }
     // Import what the wallet does not hold yet on Sepolia (Regular account may
     // already have made D1's address); a funded counterfactual is listed.
     const held = await sepoliaAccounts(session);

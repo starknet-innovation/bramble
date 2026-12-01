@@ -8,9 +8,12 @@
  * it was typed in and to no other.
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
+import { MULTISIG_LIMITS } from "@bramble/multisig/chain";
+import type { ArgentMultisigRecord } from "@bramble/multisig/repository";
 import type { AccountGroups } from "@bramble/settings/groups";
 import { preferences } from "@bramble/testkit/sidepanel";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
+import { addressLabel } from "@bramble/wallet-model/networks";
 import {
   captureRepaintFocus,
   restoreRepaintFocus,
@@ -32,6 +35,19 @@ beforeEach(() => document.body.replaceChildren());
 
 const render = (prefs = preferences, accounts: readonly AccountRef[] = status.accounts): string =>
   accountFlow({ ...status, accounts }, prefs);
+
+const multisig = (
+  address: string,
+  name?: string,
+  networkId: ArgentMultisigRecord["networkId"] = "SN_MAIN",
+): ArgentMultisigRecord => ({
+  accountContractType: "argent-multisig",
+  address,
+  classHash: "0x1",
+  id: `${networkId}:${address}`,
+  ...(name === undefined ? {} : { name }),
+  networkId,
+});
 
 // Paints the screen into a fresh #app whose children are replaced (never
 // innerHTML), so each paint yields new nodes exactly like the real shell swap.
@@ -158,5 +174,63 @@ describe("account names section", () => {
     // Every row's field is `name="label"`: without keying the memo on the
     // account id, the draft would land on the first row instead.
     expect(nameField(app, acctA.id).value).toBe("");
+  });
+});
+
+describe("multisig names in the account names section", () => {
+  test("lists each multisig on this network as its own name row", () => {
+    const payroll = multisig("0xabc", "Payroll");
+    const unnamed = multisig("0xdef");
+    const elsewhere = multisig("0x123", "Sepolia", "SN_SEPOLIA");
+    const html = accountFlow({ ...status }, preferences, null, [payroll, unnamed, elsewhere]);
+
+    expect(html).toContain(`data-multisig-name-form="${payroll.id}"`);
+    expect(html).toContain(`data-multisig-name="${unnamed.id}"`);
+    expect(html).toContain('value="Payroll"');
+    expect(html).toContain('placeholder="Multisig account"');
+    expect(html).toContain(`maxlength="${MULTISIG_LIMITS.nameLength}"`);
+    expect(html).toContain(
+      `aria-label="Save name for Multisig account ${addressLabel(unnamed.address)}"`,
+    );
+    expect(html).toContain(">Multisig<");
+    // Hiding and folders belong to vault accounts. A multisig row only renames.
+    const row = html.slice(
+      html.indexOf(`data-multisig-name-form="${payroll.id}"`),
+      html.indexOf(`data-multisig-name-form="${unnamed.id}"`),
+    );
+    expect(row).not.toContain("data-hide-account");
+    expect(row).not.toContain("data-group-toggle");
+    expect(html).not.toContain(`data-multisig-name-form="${elsewhere.id}"`);
+  });
+
+  test("lists a multisig when the network has no single-signer account", () => {
+    const html = accountFlow({ ...status, accounts: [] }, preferences, null, [multisig("0xabc")]);
+
+    expect(html).toContain('data-multisig-name-form="SN_MAIN:0xabc"');
+    expect(html).not.toContain("No account on");
+  });
+
+  test("returns a half-typed multisig name to the row it was typed in", () => {
+    const first = multisig("0xabc", "Payroll");
+    const second = multisig("0xdef");
+    const html = accountFlow({ ...status }, preferences, null, [first, second]);
+    const app = paintApp(html);
+    const editing = app.querySelector<HTMLInputElement>(`[data-multisig-name="${second.id}"]`);
+    if (!editing) throw new Error("multisig name field missing");
+    editing.focus();
+    editing.value = "Travel";
+    editing.setSelectionRange(6, 6);
+    const focus = captureRepaintFocus();
+
+    paintApp(html);
+    restoreRepaintFocus(app, focus);
+
+    const restored = app.querySelector<HTMLInputElement>(`[data-multisig-name="${second.id}"]`);
+    expect(document.activeElement).toBe(restored);
+    expect(restored?.value).toBe("Travel");
+    expect(restored?.selectionStart).toBe(6);
+    expect(app.querySelector<HTMLInputElement>(`[data-multisig-name="${first.id}"]`)?.value).toBe(
+      "Payroll",
+    );
   });
 });

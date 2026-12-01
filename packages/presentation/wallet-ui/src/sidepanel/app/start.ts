@@ -227,9 +227,8 @@ export const startWalletUi = async (
       networkId: () => lastNetworkId,
       refresh: () => wallet.loadStatus(),
       render,
-      setExpandedGroup: (id: string | null) => {
-        expandedGroupId = id;
-      },
+      renameMultisig: (id, name) => multisig.renameMultisig(id, name),
+      setExpandedGroup: (id: string | null) => (expandedGroupId = id),
       startAddAccount: ledgerOnboard.startAddAccount,
       wallet,
     });

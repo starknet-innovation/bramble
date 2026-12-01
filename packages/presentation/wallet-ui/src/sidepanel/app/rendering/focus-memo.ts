@@ -131,6 +131,10 @@ export const focusMemo = (doc: Document = document): readonly string[] => {
     // first row whichever one was being typed in. Key on the account id.
     return [attrSelector("data-account-name", accountName)];
   }
+  const multisigName = active.dataset["multisigName"];
+  if (multisigName !== undefined) {
+    return [attrSelector("data-multisig-name", multisigName)];
+  }
   if (active.id) {
     return [`#${active.id}`];
   }
