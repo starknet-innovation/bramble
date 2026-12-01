@@ -33,6 +33,34 @@ export const redact = (text: string): string =>
   [...patterns.values()].reduce((out, pattern) => out.replace(pattern, "[redacted]"), text);
 
 /**
+ * An error's text for a log line. A starknet.js RpcError's message dumps the
+ * request's params first and the node's answer last, so a cut line lost the
+ * cause (issue 1087); for one, it leads with the method and the answer. Not
+ * redacted: pass the result through `redact`.
+ */
+export const describeError = (error: unknown): string => {
+  const rpc = error as {
+    readonly baseError?: {
+      readonly code?: unknown;
+      readonly message?: unknown;
+      readonly data?: unknown;
+    };
+    readonly request?: { readonly method?: unknown };
+  } | null;
+  if (rpc?.baseError && typeof rpc.request?.method === "string") {
+    const { code, message, data } = rpc.baseError;
+    let detail = "";
+    try {
+      detail = data === undefined ? "" : ` ${JSON.stringify(data)}`;
+    } catch {
+      detail = " (unprintable data)";
+    }
+    return `RpcError: ${rpc.request.method}: ${String(code)} ${String(message)}${detail}`;
+  }
+  return String(error);
+};
+
+/**
  * Runs the script body. A failure anywhere in it (opening the session, the
  * checks, the write) prints only its redacted message, with no stack (which
  * repeats the message), and resolves false so the caller exits non-zero.
@@ -42,7 +70,7 @@ export async function guarded(main: () => Promise<void>): Promise<boolean> {
     await main();
     return true;
   } catch (error) {
-    console.error(`verification failed: ${redact(String(error))}`.slice(0, 500));
+    console.error(`verification failed: ${redact(describeError(error))}`.slice(0, 500));
     return false;
   }
 }
