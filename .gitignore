@@ -25,4 +25,5 @@ vendor/ledger-app-bin/
 .claude/*
 !.claude/skills
 !.claude/workflows
+!.claude/approvals.yml
 .wrangler/
