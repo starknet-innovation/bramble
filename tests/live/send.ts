@@ -207,18 +207,29 @@ const activityStatus = async (page: Page, hash: string): Promise<string> => {
   return "";
 };
 
+// The send screen's outcomes link to Activity; Home's tile when it has been left.
+const ACTIVITY_WAYS_IN = [
+  "#send-view-activity",
+  "#send-pending-activity",
+  "#send-failure-activity",
+  '[data-view="activity"]',
+] as const;
+// The wallet reads its own receipt on a poll after the caller's has landed.
+const OUTCOME_WAIT_MS = 120_000;
+
 /**
  * Opens Activity and waits until `hash` is listed as pending, preconfirmed,
  * or accepted. A rejected or reverted row fails the test.
  */
 export const expectActivity = async (page: Page, hash: string): Promise<void> => {
-  if (await page.locator("#send-view-activity").isVisible()) {
-    await page.locator("#send-view-activity").click();
-  } else if (await page.locator("#send-pending-activity").isVisible()) {
-    await page.locator("#send-pending-activity").click();
-  } else {
-    await page.locator('[data-view="activity"]').click();
-  }
+  // The hash shows while the wallet is still confirming, and the caller's own
+  // receipt read can land before the wallet's: wait for a screen with a way
+  // into Activity rather than looking once (issue 1087).
+  await page
+    .locator(ACTIVITY_WAYS_IN.join(", "))
+    .filter({ visible: true })
+    .first()
+    .click({ timeout: OUTCOME_WAIT_MS });
   let status = "";
   await expect
     .poll(
