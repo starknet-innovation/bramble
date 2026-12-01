@@ -83,7 +83,10 @@ fun LedgerAddAccountFlow(
                         .onSuccess {
                             model.close()
                             added()
-                        }.onFailure(store::showError)
+                        }.onFailure { error ->
+                            model.markHeld(store.heldAddresses)
+                            store.showError(error)
+                        }
                     adding = false
                 }
             }

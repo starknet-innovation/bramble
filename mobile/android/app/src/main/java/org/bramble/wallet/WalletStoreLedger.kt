@@ -63,9 +63,12 @@ suspend fun WalletStore.addLedgerAccounts(
     val ticket = session.ticket()
     val activity = ledgerActivityReplies(requests, transport)
     if (!session.isCurrent(ticket)) throw SessionEndedException()
+    // Let accountCall refresh earlier commits before reporting a refusal.
     accountCall { core ->
-        requests.zip(activity).forEach { (request, replies) -> core.addLedgerAccount(request, replies) }
-    }
+        runCatching {
+            requests.zip(activity).forEach { (request, replies) -> core.addLedgerAccount(request, replies) }
+        }
+    }.getOrThrow()
     showNotice(if (requests.size == 1) "Account added" else "${requests.size} accounts added")
 }
 

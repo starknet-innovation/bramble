@@ -78,12 +78,14 @@ class LedgerWalletTest {
                 assertEquals(WalletStatus.NO_WALLET, walletCore.status())
 
                 createLedgerWallet(PASSWORD, listOf(bramble), node)
-                val addition = runCatching { addLedgerAccounts(listOf(braavos.request), node) }
+                val argent = braavos.request.copy(family = AccountFamily.ARGENT)
+                val addition = runCatching { addLedgerAccounts(listOf(argent, braavos.request), node) }
                 assertEquals(message, describe(checkNotNull(addition.exceptionOrNull())))
                 assertEquals(
-                    listOf(AccountFamily.OPEN_ZEPPELIN),
-                    walletCore.accountRecords(NetworkId.SEPOLIA).map { it.family },
+                    setOf(AccountFamily.OPEN_ZEPPELIN, AccountFamily.ARGENT),
+                    allRecords.map { it.family }.toSet(),
                 )
+                assertEquals(AccountFamily.ARGENT, walletCore.activeAccount()?.family)
             }
             assertEquals(2, node.batches)
         }

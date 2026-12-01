@@ -63,6 +63,9 @@ final class LedgerConnectModelTests: XCTestCase {
             XCTAssertEqual(model.groups.map(\.title), ["Ready accounts", "Braavos accounts"])
             XCTAssertEqual(model.rows.last?.selectable, state.active)
             XCTAssertEqual(model.chosen.map(\.family), state.active ? [.argent, .braavos] : [.argent])
+            model.markHeld([ready])
+            XCTAssertEqual(model.rows.first?.selectable, false)
+            XCTAssertEqual(model.chosen.map(\.family), state.active ? [.braavos] : [])
         }
     }
 

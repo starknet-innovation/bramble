@@ -49,7 +49,7 @@ struct LedgerRow: Equatable, Identifiable {
     /// Nil while the on-chain check runs.
     var activity: LedgerActivity?
     /// Already in this wallet: listed, never selectable.
-    let existing: Bool
+    var existing: Bool
 
     var id: String { candidate.address }
     var family: AccountFamily { candidate.request.family }

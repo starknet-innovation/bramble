@@ -85,6 +85,13 @@ class LedgerConnectModelTest {
             assertArrayEquals(fixture.recorded(READY_KEY_APDU), fixture.readers.single().replies[1])
             assertEquals("Deployed on Starknet", row.status)
             assertEquals(listOf(row.candidate.request), fixture.model.chosen)
+            fixture.model.markHeld(setOf(ready))
+            assertFalse(
+                fixture.model.rows
+                    .first()
+                    .selectable,
+            )
+            assertTrue(fixture.model.chosen.isEmpty())
             assertEquals(listOf("Ready accounts", "Braavos accounts"), fixture.model.groups.map { it.title })
         }
 

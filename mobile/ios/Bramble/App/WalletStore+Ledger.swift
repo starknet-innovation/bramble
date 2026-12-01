@@ -41,14 +41,19 @@ extension WalletStore {
     func addLedgerAccounts(_ requests: [LedgerAccountRequest]) async throws {
         let activity = try await ledgerActivityReplies(for: requests)
         let core = core
-        try await work {
-            for (request, replies) in zip(requests, activity) {
-                _ = try core.addLedgerAccount(request: request, activity: replies)
+        // Reload the wallet even if a later pick fails.
+        let outcome = try await work {
+            Result {
+                for (request, replies) in zip(requests, activity) {
+                    _ = try core.addLedgerAccount(request: request, activity: replies)
+                }
             }
         }
         scheduleIdleLock()
+        let previous = activeRecord?.id
         await reloadAccounts()
-        await refreshBalances(reset: true)
+        if activeRecord?.id != previous { await refreshBalances(reset: true) }
+        try outcome.get()
         notify(requests.count == 1 ? "Account added" : "\(requests.count) accounts added")
     }
 

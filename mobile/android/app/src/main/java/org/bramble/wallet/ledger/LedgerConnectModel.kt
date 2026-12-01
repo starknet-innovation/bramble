@@ -174,7 +174,7 @@ class LedgerConnectModel(
     /** The Ledger connected to, forgotten by [verified] if the flow fails. */
     private var connectedId: String? = null
 
-    private val existing = existing.map(core::canonical).toSet()
+    private val existing = existing.map(core::canonical).toMutableSet()
     private var device: LedgerExchanging? = null
     private var nextIndex = 0u
 
@@ -212,6 +212,13 @@ class LedgerConnectModel(
 
     /** The picker's groups for this route. */
     val groups: List<LedgerGroup> get() = LedgerGroup.groups(rows)
+
+    /** Updates the picker after a batch saved some accounts before a refusal. */
+    fun markHeld(addresses: Set<String>) {
+        existing.addAll(addresses.map(core::canonical))
+        rows = rows.map { row -> row.copy(existing = core.canonical(row.id) in existing) }
+        selected = rows.filter { it.selectable && it.id in selected }.map { it.id }.toSet()
+    }
 
     /** Picks or unpicks [row]; a row that cannot be picked is ignored. */
     fun toggle(row: LedgerRow) {

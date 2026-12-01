@@ -76,6 +76,7 @@ struct LedgerAddAccountFlow: View {
                 model?.close()
                 added()
             } catch {
+                model?.markHeld(store.heldAddresses)
                 store.toast = describe(error)
                 adding = false
             }

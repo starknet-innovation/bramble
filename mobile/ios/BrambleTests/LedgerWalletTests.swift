@@ -81,12 +81,20 @@ final class LedgerWalletTests: XCTestCase {
                 XCTAssertEqual(store.core.status(), .noWallet)
             }
 
-            try await store.createLedgerWallet(password: testPassword, requests: [request()])
+            let bramble = try request()
+            try await store.createLedgerWallet(password: testPassword, requests: [bramble])
+            let argent = LedgerAccountRequest(
+                network: .sepolia, family: .argent, scheme: .ready, accountIndex: 0, publicKeyX: Self.readyKey
+            )
+            let previous = store.network
+            store.network = .mainnet
+            defer { store.network = previous }
             do {
-                try await store.addLedgerAccounts([candidate.request])
+                try await store.addLedgerAccounts([argent, candidate.request])
                 XCTFail("Add account must also require activity")
             } catch {
-                XCTAssertEqual(try store.core.accountRecords(network: .sepolia).map(\.family), [.openZeppelin])
+                XCTAssertEqual(Set(store.allRecords.map(\.family)), [.openZeppelin, .argent])
+                XCTAssertEqual(try store.core.activeAccount()?.family, .argent)
             }
         }
     }
