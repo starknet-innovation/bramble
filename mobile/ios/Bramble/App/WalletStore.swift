@@ -57,6 +57,7 @@ final class WalletStore {
     /// The core's judgement of the selected account's deployment, for the privacy gates.
     var deployment: DeploymentState = .unknown
     /// Open transfer plans, closed on lock (defence in depth: the core refuses them anyway).
+    var nftGallery: AccountNftGallery?
     var plans: [TransferPlan] = []
     /// When each observed record was last read (ms), so reconciliation keeps the extension's cadence.
     var observedAtMs: [String: UInt64] = [:]
@@ -204,6 +205,7 @@ final class WalletStore {
     }
 
     func lock() {
+        nftGallery = nil
         idleTimer?.cancel()
         observationTicker?.cancel()
         observationTicker = nil

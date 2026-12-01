@@ -30,7 +30,9 @@ import androidx.webkit.WebMessageCompat
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.bramble.core.DappCard
 import org.bramble.core.NetworkId
@@ -41,6 +43,7 @@ import org.bramble.wallet.design.FlowHeader
 import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
+import org.bramble.wallet.nft.refreshNftGallery
 import org.json.JSONObject
 import java.io.IOException
 
@@ -51,10 +54,10 @@ private const val PROVIDER_ASSET = "bramble-provider.generated.js"
 private const val BRIDGE_NAME = "brambleBridge"
 
 /** How often expired cards are settled. */
-private const val TICK_MS = 5_000L
+private const val TICK_MS = 1_000L
 
-/** Ticks between phishing-feed refreshes (30 minutes); the core skips a fresh list cheaply. */
-private const val FEED_EVERY = 360
+/** The feed check runs every 30 minutes. The core skips a fresh list. */
+private const val FEED_INTERVAL_MS = 1_800_000L
 
 /**
  * The in-app browser (P16), as iOS `BrowserView`: an address bar that opens `https` sites only,
@@ -151,6 +154,23 @@ private fun CardSheet(
 
         is DappCard.SwitchChain, is DappCard.WatchAsset -> {
             AssetOrNetworkSheet(store, bridge, card, leave)
+        }
+
+        is DappCard.WatchNft -> {
+            DappNftSheet(
+                store,
+                card,
+                decline = { bridge.deliver(sink.deny(card)) },
+                leave = leave,
+            ) { accountId ->
+                scope.launch {
+                    val replies =
+                        sink.nftWatch.approve(card, accountId) {
+                            store.appScope.launch { store.refreshNftGallery(accountId) }
+                        }
+                    bridge.deliver(replies)
+                }
+            }
         }
 
         is DappCard.Invoke -> {
@@ -252,16 +272,20 @@ internal class BrowserBridge(
     private var navigating = false
     private val held = mutableMapOf<ULong, JavaScriptReplyProxy>()
 
-    /** Refreshes the phishing feed now and every 30 minutes, and settles expired cards every few seconds. */
-    suspend fun run() {
-        var ticks = 0
-        while (true) {
-            if (ticks % FEED_EVERY == 0) sink.refreshPhishingFeed()
-            deliver(sink.settleExpired())
-            ticks += 1
-            delay(TICK_MS)
+    /** Settles cards while the browser is open. A slow feed fetch cannot delay expiry. */
+    suspend fun run() =
+        coroutineScope {
+            launch {
+                while (isActive) {
+                    sink.refreshPhishingFeed()
+                    delay(FEED_INTERVAL_MS)
+                }
+            }
+            while (isActive) {
+                deliver(sink.settleExpired())
+                delay(TICK_MS)
+            }
         }
-    }
 
     /** Whether [url] is on the blocklist; if so, the browser is told and the address restored. */
     fun stopsBlocked(url: String): Boolean {

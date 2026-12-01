@@ -130,11 +130,12 @@ struct SendOutcomeView: View {
     let model: SendFlowModel
     let done: () -> Void
     let viewActivity: () -> Void
+    var nft = false
 
     var body: some View {
         switch model.stage {
         case .submitted:
-            let sent = model.review.map { review in
+            let sent = nft ? nil : model.review.map { review in
                 review.amountDisplay + " " + review.tokenSymbol + SendCopy.sentTo
                     + (model.recipientLabel ?? review.recipientShort)
             }
@@ -188,8 +189,12 @@ struct SendOutcomeView: View {
                 hash: model.hash,
                 explorerURL: model.explorerURL
             ) {
-                PillButton(SendCopy.tryAgain) { Task { await model.reviewSend() } }
-                PillButton(SendCopy.editTransaction, kind: .secondary) { model.edit() }
+                if nft {
+                    PillButton(SendCopy.back, kind: .secondary, action: done)
+                } else {
+                    PillButton(SendCopy.tryAgain) { Task { await model.reviewSend() } }
+                    PillButton(SendCopy.editTransaction, kind: .secondary) { model.edit() }
+                }
             }
         }
     }

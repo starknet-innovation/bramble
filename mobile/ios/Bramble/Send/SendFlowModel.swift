@@ -86,6 +86,9 @@ final class SendFlowModel {
     /// is written (`withSubmittedPrice`); nil records it without a price.
     private let pricing: (prices: PriceBook, currency: DisplayCurrency)?
     private var driver: SendDriver?
+    private var nftSend = false
+    var reviewedCalls: [ReviewedCall] { driver?.plan.reviewedCalls() ?? [] }
+    var callRisks: [String] { driver?.plan.riskFlags().map(\.message) ?? [] }
     /// The gasless path's host half and the wallet's USD prices; nil turns it off.
     private let gasless: Gasless?
     private var gaslessFee: GaslessFee?
@@ -263,12 +266,22 @@ final class SendFlowModel {
         }
         // Before Confirm: the core reads the cached, fresh price only when it writes the record.
         if let pricing { plan.priceWith(prices: pricing.prices, currency: pricing.currency) }
+        await startReview(plan)
+        await offerGasless()
+    }
+
+    /// Takes a core-prepared NFT invoke through the same estimate, confirmation and receipt.
+    func reviewNft(_ plan: TransferPlan) async {
+        nftSend = true
+        await startReview(plan)
+    }
+
+    private func startReview(_ plan: TransferPlan) async {
         track(plan)
         let started = SendDriver(plan: plan, network: network, transport: transport, account: account)
         driver = started
         stage = .reviewing
         await settle { try await started.run(from: .start) }
-        await offerGasless()
     }
 
     func retryFee() async {
@@ -398,7 +411,10 @@ final class SendFlowModel {
 
     private func fail(with failure: SendFailure) {
         failureMessage = SendFailureText.message(failure)
-        if SendFailureText.mayHaveReachedChain(failure.code) { hash = failure.hash ?? hash }
+        if SendFailureText.mayHaveReachedChain(failure.code) {
+            hash = failure.hash ?? hash
+            if nftSend { outcomeUnknown = true }
+        }
         driver = nil
         stage = .failed
     }
@@ -410,7 +426,7 @@ extension SendFlowModel {
     /// Runs the core's offer round for the open review, only when the review already shows the
     /// STRK shortfall (the core decides whether anything is offered).
     private func offerGasless() async {
-        guard stage == .review, review?.affordability == .insufficient, let gasless,
+        guard !nftSend, stage == .review, review?.affordability == .insufficient, let gasless,
               let plan = driver?.plan else { return }
         let prices = await gasless.prices(network.tokens.map(\.address))
         let held = network.tokens.map { GaslessBalance(tokenAddress: $0.address, balance: balances[$0.symbol]) }

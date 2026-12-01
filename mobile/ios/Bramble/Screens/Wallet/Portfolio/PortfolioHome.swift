@@ -77,6 +77,9 @@ struct PortfolioTokens: View {
                 }
             }
             PrivacyRetryRow()
+            if store.nftsVisible {
+                MenuGroup { MenuRow(icon: .image, title: "NFTs") { open(.nfts) } }
+            }
             if let notShown = portfolio.home?.notShown, notShown > 0 {
                 MenuGroup {
                     MenuRow(icon: .coins, title: "Manage tokens", value: "\(notShown) not shown") { open(.tokens) }

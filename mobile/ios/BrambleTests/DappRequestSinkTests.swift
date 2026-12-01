@@ -329,9 +329,10 @@ extension DappRequestSinkTests {
 
     /// A Ledger OpenZeppelin account on Mainnet, active and connected to the site.
     private func ledgerConnected(_ core: WalletCore) throws -> (DappRequestSink, AccountRecord) {
-        let ledger = try core.addLedgerAccount(request: LedgerAccountRequest(
+        let ledgerRequest = LedgerAccountRequest(
             network: .mainnet, family: .openZeppelin, scheme: .bramble, accountIndex: 0, publicKeyX: "0x1ed6e5"
-        ))
+        )
+        let ledger = try core.addLedgerAccount(request: ledgerRequest, activity: [])
         XCTAssertTrue(ledger.ledger)
         let sink = DappRequestSink(core: core, rpc: NoRpc(), signer: CancelledLedger(), http: NoNetwork())
         _ = try held(sink.answer(request("wallet_requestAccounts"), shown: .mainnet))

@@ -55,7 +55,7 @@ sha256_of() {
 # fetch <url> <sha256> <destination>: downloads to a temporary name, verifies, then moves into
 # place. An existing destination is re-verified, so a tampered cache fails as loudly as a download.
 fetch() {
-  local url="$1" expected="$2" dest="$3" actual
+  local url="$1" expected="$2" dest="$3" actual http_status
   if [[ -f "$dest" ]]; then
     actual="$(sha256_of "$dest")"
     [[ "$actual" == "$expected" ]] && return 0
@@ -63,7 +63,12 @@ fetch() {
     rm -f "$dest"
   fi
   mkdir -p "$(dirname "$dest")"
-  curl --fail --silent --show-error --location --proto '=https' --tlsv1.2 -o "$dest.partial" "$url"
+  local curl_args=(--fail --silent --show-error --location --proto '=https' --tlsv1.2 -o "$dest.partial")
+  if ! http_status="$(curl "${curl_args[@]}" --write-out '%{http_code}' "$url")"; then
+    [[ "$http_status" == 618 ]] || return 1
+    # A cached GitHub release redirect may contain an expired asset URL. Ask for a fresh redirect.
+    curl "${curl_args[@]}" "$url?bramble_retry=$(date +%s)-$$" || return
+  fi
   actual="$(sha256_of "$dest.partial")"
   if [[ "$actual" != "$expected" ]]; then
     rm -f "$dest.partial"

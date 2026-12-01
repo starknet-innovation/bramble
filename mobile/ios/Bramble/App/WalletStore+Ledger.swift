@@ -2,7 +2,8 @@ import BrambleCore
 
 /// Ledger accounts into the vault (P8): a Ledger-only wallet at onboarding, or more Ledger accounts
 /// beside the wallet's own. The core places every address from the request the picker read; this
-/// layer only orders the calls and refreshes.
+/// layer only orders the calls and refreshes. The picker offers OpenZeppelin and Argent, which
+/// pass no activity proof to the core.
 extension WalletStore {
     /// Creates a wallet with no recovery phrase from the first picked account, sealed under
     /// `password`, then adds the rest; the first stays active. Throws `LedgerWalletError` for no
@@ -15,8 +16,10 @@ extension WalletStore {
         let failed: Int
         do {
             failed = try await work {
-                let record = try core.createLedgerWallet(password: password, request: first)
-                let refused = requests.dropFirst().filter { (try? core.addLedgerAccount(request: $0)) == nil }.count
+                let record = try core.createLedgerWallet(password: password, request: first, activity: [])
+                let refused = requests.dropFirst().filter { request in
+                    (try? core.addLedgerAccount(request: request, activity: [])) == nil
+                }.count
                 if requests.count > 1 { try? core.selectAccount(accountId: record.id) }
                 return refused
             }
@@ -38,7 +41,7 @@ extension WalletStore {
     func addLedgerAccounts(_ requests: [LedgerAccountRequest]) async throws {
         let core = core
         try await work {
-            for request in requests { _ = try core.addLedgerAccount(request: request) }
+            for request in requests { _ = try core.addLedgerAccount(request: request, activity: []) }
         }
         scheduleIdleLock()
         await reloadAccounts()

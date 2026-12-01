@@ -82,6 +82,8 @@ class WalletStore(
     private var idleTimer: Job? = null
 
     /** Open transfer plans, closed on lock (defence in depth: the core voids them on any lock). */
+    internal var nftGalleryRevision by mutableStateOf(0)
+    internal var nftGallery by mutableStateOf<org.bramble.wallet.nft.AccountNftGallery?>(null)
     internal val plans = mutableListOf<TransferPlan>()
 
     /**
@@ -266,6 +268,8 @@ class WalletStore(
      * Any action still running when this is called drops its result ([SessionGuard]).
      */
     fun lock() {
+        nftGalleryRevision++
+        nftGallery = null
         session.end()
         plans.forEach { it.cancel() }
         plans.clear()

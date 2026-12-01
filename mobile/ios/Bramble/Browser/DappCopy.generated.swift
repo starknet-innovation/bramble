@@ -39,5 +39,10 @@ enum DappCopy {
     static let switchTitle = "Network switch request"
     static let watchAction = "Add token"
     static let watchAlreadyTracked = "Already in this wallet"
+    static let watchNftAction = "Watch NFT"
+    static let watchNftClaim1155 = "Site reports ERC-1155"
+    static let watchNftClaim721 = "Site reports ERC-721"
+    static let watchNftTitle = "Watch NFT request"
+    static let watchNftTokenId = "Token ID"
     static let watchTitle = "Add token request"
 }
