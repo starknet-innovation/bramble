@@ -226,9 +226,14 @@ them.
 
 `gh release verify` and `gh release verify-asset` check the signature GitHub
 creates for an immutable release. Until the setting is on, those commands fail.
-The publish job then deletes the release it just created, when GitHub still
-allows deletion, and the workflow fails. The tag is left in place. Enable the
-setting and re-run the failed workflow.
+If verification fails, the publisher attempts to remove a newly published
+release only when GitHub confirms it is mutable. It keeps the tag. Enable
+immutability and rerun the failed jobs if the mutable release was removed.
+
+If the workflow reports that verification failed and the release is public,
+review the tag and assets before rerunning the failed jobs. An immutable
+release remains public after a failed check. Deleting it prevents reuse of the
+tag, so withdraw it only after deciding to cut a new version.
 
 `gh attestation verify` checks a different signature: the one
 `actions/attest` creates to say `.github/workflows/release-build.yml` built

@@ -29,10 +29,18 @@ done
 if [ "$1" = "api" ]; then
   [ "$2" = "--paginate" ] && [ "$3" = "repos/$GH_REPO/releases/321/assets?per_page=100" ] &&
     [ "$4" = "--jq" ] && [ "$5" = '.[].name | @json' ] || exit 96
+  names=()
   for file in "$MOCK_DIR/assets"/*; do
     [ -f "$file" ] || continue
-    printf '"%s"\\n' "$(basename "$file")"
+    names+=("\${file##*/}")
   done
+  if [ "\${#names[@]}" -gt 0 ]; then
+    jq -nr --args '$ARGS.positional[] | @json' "\${names[@]}"
+  fi
+  if [ -e "$MOCK_DIR/final-page" ]; then
+    jq -Rsr '@json' "$MOCK_DIR/final-page"
+  fi
+  [ ! -e "$MOCK_DIR/asset-list-fails" ]
   exit 0
 fi
 if [ "\${1:-}" != "release" ]; then
@@ -51,6 +59,7 @@ case "$cmd" in
     for arg in "$@"; do
       if [ "$arg" = "isDraft" ]; then json=isDraft; fi
       if [ "$arg" = "databaseId" ]; then json=databaseId; fi
+      if [ "$arg" = "isImmutable" ]; then json=isImmutable; fi
     done
     if [ "$json" = "isDraft" ]; then
       if [ "$state" = "draft" ]; then echo true; else echo false; fi
@@ -58,6 +67,11 @@ case "$cmd" in
     fi
     if [ "$json" = "databaseId" ]; then
       echo 321
+      exit 0
+    fi
+    if [ "$json" = "isImmutable" ]; then
+      if [ "$MOCK_IMMUTABLE" = "unknown" ]; then exit 1; fi
+      echo "$MOCK_IMMUTABLE"
       exit 0
     fi
     echo "unknown view" >&2
@@ -135,6 +149,7 @@ case "$cmd" in
         fi
       done
     done
+    if [ "$state" = "published" ] && [ -e "$MOCK_DIR/download-fails" ]; then exit 1; fi
     ;;
   edit)
     found=false

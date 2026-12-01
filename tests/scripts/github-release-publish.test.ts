@@ -32,6 +32,15 @@ const releaseFile = (name: string, bytes: string): ReleaseFile => {
 const CHROME = releaseFile("bramble-1.2.3.zip", "chrome-bytes");
 const FIREFOX = releaseFile("bramble-firefox-1.2.3.zip", "firefox-bytes");
 
+type PublishResult = {
+  readonly exitCode: number;
+  readonly stdout: string;
+  readonly stderr: string;
+  readonly log: string;
+  readonly output: string;
+  readonly state: string;
+};
+
 const runPublish = async (
   options: {
     readonly state?: "missing" | "draft" | "published";
@@ -42,19 +51,16 @@ const runPublish = async (
     readonly draftCommit?: string;
     readonly lightweightTag?: boolean;
     readonly publishedCommit?: string;
-    readonly extraAsset?: "draft" | "late";
+    readonly extraAsset?: "draft" | "late" | "final-page";
+    readonly immutable?: boolean | "unknown";
+    readonly inventoryFails?: boolean;
+    readonly downloadFails?: boolean;
+    readonly retryVerification?: boolean;
     readonly createFails?: boolean;
     readonly deleteFails?: boolean;
     readonly notes?: boolean;
   } = {},
-): Promise<{
-  readonly exitCode: number;
-  readonly stdout: string;
-  readonly stderr: string;
-  readonly log: string;
-  readonly output: string;
-  readonly state: string;
-}> => {
+): Promise<PublishResult & { readonly retry?: PublishResult }> => {
   const root = await mkdtemp(join(tmpdir(), "bramble-release-"));
   try {
     const bin = join(root, "bin");
@@ -74,6 +80,11 @@ const runPublish = async (
     if (options.extraAsset === "late") {
       await writeFile(join(mock, "late-asset"), "draft notes");
     }
+    if (options.extraAsset === "final-page") {
+      await writeFile(join(mock, "final-page"), 'operator "notes"\nsecond line.txt');
+    }
+    if (options.inventoryFails === true) await writeFile(join(mock, "asset-list-fails"), "1");
+    if (options.downloadFails === true) await writeFile(join(mock, "download-fails"), "1");
     await writeFile(join(mock, "state"), options.state ?? "missing");
     await writeFile(join(mock, "verify"), options.verify ?? "ok");
     await writeFile(join(mock, "log"), "");
@@ -107,27 +118,34 @@ const runPublish = async (
       MOCK_TAG_OBJECT: options.lightweightTag === true ? "" : "c".repeat(40),
       ARTIFACT_DIR: artifacts,
       GITHUB_OUTPUT: outputPath,
+      MOCK_IMMUTABLE: String(options.immutable ?? false),
       MOCK_DIR: mock,
       MOCK_LOG: join(mock, "log"),
       VERIFY_RETRY_SECONDS: "0",
     };
-    const proc = Bun.spawn(["bash", SCRIPT], {
-      cwd: root,
-      env,
-      stderr: "pipe",
-      stdout: "pipe",
-    });
-    const stdout = await new Response(proc.stdout).text();
-    const stderr = await new Response(proc.stderr).text();
-    const exitCode = await proc.exited;
-    return {
-      exitCode,
-      stdout,
-      stderr,
-      log: await readFile(join(mock, "log"), "utf8"),
-      output: await readFile(outputPath, "utf8"),
-      state: await readFile(join(mock, "state"), "utf8"),
+    const run = async (): Promise<PublishResult> => {
+      const proc = Bun.spawn(["bash", SCRIPT], {
+        cwd: root,
+        env,
+        stderr: "pipe",
+        stdout: "pipe",
+      });
+      const stdout = await new Response(proc.stdout).text();
+      const stderr = await new Response(proc.stderr).text();
+      const exitCode = await proc.exited;
+      return {
+        exitCode,
+        stdout,
+        stderr,
+        log: await readFile(join(mock, "log"), "utf8"),
+        output: await readFile(outputPath, "utf8"),
+        state: await readFile(join(mock, "state"), "utf8"),
+      };
     };
+    const first = await run();
+    if (options.retryVerification !== true) return first;
+    await writeFile(join(mock, "verify"), "ok");
+    return { ...first, retry: await run() };
   } finally {
     await rm(root, { force: true, recursive: true });
   }
@@ -167,10 +185,11 @@ describe("GitHub release publication", () => {
     ]);
   });
 
-  test("deletes a release it just published when the attestation does not verify", async () => {
+  test("deletes a new mutable release whose attestation fails", async () => {
     const result = await runPublish({ verify: "fail" });
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain("attestation did not verify");
+    expect(result.stdout).toContain("attestation for v1.2.3 did not verify");
+    expect(result.stdout).toContain("Removed unverified mutable release");
     expect(result.log).toContain("release delete v1.2.3 --yes");
     expect(result.log).not.toContain("--cleanup-tag");
     expect(result.state.trim()).toBe("missing");
@@ -182,6 +201,27 @@ describe("GitHub release publication", () => {
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain("Could not delete v1.2.3.");
     expect(result.state.trim()).toBe("published");
+  });
+
+  test("preserves an immutable release for a verification retry", async () => {
+    const result = await runPublish({ immutable: true, verify: "fail", retryVerification: true });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("is public and verification failed");
+    expect(result.state.trim()).toBe("published");
+    expect(result.log).not.toContain("release delete");
+    expect(result.output).toBe("");
+    expect(result.retry?.exitCode).toBe(0);
+    expect(result.retry?.output).toBe("published_now=false\n");
+    expect(result.retry?.log.match(/release edit/g)).toHaveLength(1);
+    expect(result.retry?.log).not.toContain("release delete");
+  });
+
+  test("preserves a release when GitHub cannot report its immutability", async () => {
+    const result = await runPublish({ immutable: "unknown", verify: "fail" });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("is public and verification failed");
+    expect(result.state.trim()).toBe("published");
+    expect(result.log).not.toContain("release delete");
   });
 
   test("leaves an already published matching release unchanged", async () => {
@@ -198,7 +238,7 @@ describe("GitHub release publication", () => {
   test("fails an already published release whose attestation does not verify, and keeps it", async () => {
     const result = await runPublish({ state: "published", verify: "fail" });
     expect(result.exitCode).toBe(1);
-    expect(result.stdout).toContain("is already published but its attestation did not verify");
+    expect(result.stdout).toContain("is public and verification failed");
     expect(result.log).toContain("release verify v1.2.3");
     expect(result.log).not.toContain("release delete");
     expect(result.log).not.toContain("release upload");
@@ -235,10 +275,45 @@ describe("GitHub release publication", () => {
     expect(result.state.trim()).toBe("draft");
   });
 
+  test("rejects a JSON-escaped attachment from a later page", async () => {
+    const result = await runPublish({ extraAsset: "final-page", state: "draft" });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain(JSON.stringify('operator "notes"\nsecond line.txt'));
+    expect(result.log).not.toContain("--draft=false");
+    expect(result.state.trim()).toBe("draft");
+  });
+
+  test("fails on a listing error even if the API prints the expected names", async () => {
+    const result = await runPublish({ inventoryFails: true, state: "draft" });
+    expect(result.exitCode).toBe(1);
+    expect(result.log).not.toContain("--draft=false");
+    expect(result.state.trim()).toBe("draft");
+  });
+
   test("checks the exact inventory after publication", async () => {
-    const result = await runPublish({ extraAsset: "late" });
+    const result = await runPublish({ extraAsset: "late", immutable: true });
     expect(result.exitCode).toBe(1);
     expect(result.stdout).toContain('+"operator-notes.txt"');
+    expect(result.stdout).toContain("is public and verification failed");
+    expect(result.state.trim()).toBe("published");
+    expect(result.log).not.toContain("release delete");
+    expect(result.output).toBe("");
+  });
+
+  test("removes a newly published mutable release whose inventory fails verification", async () => {
+    const result = await runPublish({ extraAsset: "late" });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("Removed unverified mutable release");
+    expect(result.state.trim()).toBe("missing");
+    expect(result.log).toContain("release delete v1.2.3 --yes");
+  });
+
+  test("fails published verification when the download exits nonzero with files present", async () => {
+    const result = await runPublish({ downloadFails: true, immutable: true });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toContain("is public and verification failed");
+    expect(result.log).not.toContain("release verify");
+    expect(result.log).not.toContain("release delete");
     expect(result.output).toBe("");
   });
 
@@ -270,10 +345,13 @@ describe("GitHub release publication", () => {
 
   test("rejects a tag mismatch after publishing or when reusing a release", async () => {
     for (const state of ["missing", "published"] as const) {
-      const result = await runPublish({ publishedCommit: OTHER_COMMIT, state });
+      const result = await runPublish({ immutable: true, publishedCommit: OTHER_COMMIT, state });
       expect(result.exitCode).toBe(1);
       expect(result.stdout).toContain(`resolves to ${OTHER_COMMIT}, expected ${COMMIT}`);
       expect(result.log).not.toContain("release verify");
+      expect(result.log).not.toContain("release delete");
+      expect(result.state.trim()).toBe("published");
+      if (state === "missing") expect(result.stdout).toContain("is public and verification failed");
       expect(result.output).toBe("");
     }
   });

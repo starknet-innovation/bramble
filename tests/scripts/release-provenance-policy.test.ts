@@ -80,16 +80,24 @@ describe("release provenance policy", () => {
     {
       name: "rejects omitting the tag check after publication",
       workflow: "release-build.yml",
-      search: "compare_assets published-assets\n          require_tag_commit",
-      replacement: "compare_assets published-assets",
+      search:
+        "compare_assets published-assets || return 1\n            require_tag_commit || return 1",
+      replacement: "compare_assets published-assets || return 1",
       failure: "the publisher must recheck the asset inventory and tag after publication",
     },
     {
       name: "rejects accepting a published release before verifying it",
       workflow: "release-build.yml",
-      search: "            compare_assets published-assets\n",
-      replacement: "            compare_assets published-assets\n            exit 0\n",
+      search: "            verify_published || fail_public_verification\n",
+      replacement: "            exit 0\n            verify_published || fail_public_verification\n",
       failure: "an already published release must have its attestation verified",
+    },
+    {
+      name: "rejects deleting a release without checking that it is mutable",
+      workflow: "release-build.yml",
+      search: '[ "$immutable" = "false" ]',
+      replacement: "true",
+      failure: "the publisher may delete only a release confirmed to be mutable",
     },
     {
       name: "rejects an unpinned provenance action",
