@@ -95,7 +95,7 @@ const RAW_SERVICE = (() => {
     source,
   )?.[1];
   const limit = body === undefined ? undefined : /value\.length > (\d+) \|\|/.exec(body)?.[1];
-  const literals = [...(body ?? "").matchAll(/\/((?:\\.|[^/\n])+)\/([a-z]*)\.test\(value\)/g)];
+  const literals = [...(body ?? "").matchAll(/\/((?:\\.|[^/\\\n])+)\/([a-z]*)\.test\(value\)/g)];
   const [lineBreak, rawJson] = literals.map(
     ([, pattern = "", flags]) => new RegExp(pattern, flags),
   );
