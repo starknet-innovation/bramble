@@ -16,6 +16,7 @@ struct PillButton: View {
     var icon: BrambleIconName?
     var busy = false
     var small = false
+    var wrapsTitle = false
     let action: () -> Void
     @State private var presses = 0
 
@@ -29,6 +30,7 @@ struct PillButton: View {
         icon: BrambleIconName? = nil,
         busy: Bool = false,
         small: Bool = false,
+        wrapsTitle: Bool = false,
         action: @escaping () -> Void
     ) {
         self.title = title
@@ -36,6 +38,7 @@ struct PillButton: View {
         self.icon = icon
         self.busy = busy
         self.small = small
+        self.wrapsTitle = wrapsTitle
         self.action = action
     }
 
@@ -92,7 +95,8 @@ struct PillButton: View {
                 Text(title)
                     .brambleText(type, weight: BrambleMetrics.Button.weight, tracking: BrambleMetrics.Button.tracking)
             }
-            .lineLimit(1)
+            .lineLimit(wrapsTitle ? nil : 1)
+            .multilineTextAlignment(.center)
             .foregroundStyle(ink)
             .padding(small ? BrambleMetrics.ButtonSmall.padding : BrambleMetrics.Button.padding)
             .frame(

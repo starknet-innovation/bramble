@@ -5,8 +5,7 @@ import XCTest
 /// the node replies recorded from the extension's own send path), so nothing touches a network:
 /// recipient validation, amount gates and Max, the review (facts, Cost box, risks, copy button,
 /// Back to the details), the fee-failure and poisoning blocks, and Settings' deploy row with its
-/// fee quoted on open. It stops at "Confirm and send" and "Deploy": those buttons are asserted,
-/// never tapped, and the fixture node must report zero writes.
+/// fee quoted on open. Only the opt-in submission fixture accepts an invoke, entirely in memory.
 final class SendFlowTests: XCTestCase {
     private let recipient = "0x3fa78c2861131190760b151f3ee110f473940eca3fec8cc423ecc307b5241a3"
     private let lookalike = "0x2083610000000000000000000000000000000000000000000000000000098d9"
@@ -53,10 +52,137 @@ final class SendFlowTests: XCTestCase {
         XCTAssertTrue(app.textFields["Amount to send"].waitForExistence(timeout: 5))
     }
 
-    private func assertNoWrites(_ app: XCUIApplication) {
+    private func assertWrites(_ expected: Int, in app: XCUIApplication) {
         let marker = app.staticTexts["rpc-fixture-writes"]
         XCTAssertTrue(marker.waitForExistence(timeout: 5))
-        XCTAssertEqual(marker.label, "rpc-fixture-writes-0")
+        XCTAssertEqual(marker.label, "rpc-fixture-writes-\(expected)")
+    }
+
+    private func assertNoWrites(_ app: XCUIApplication) {
+        assertWrites(0, in: app)
+    }
+
+    private func assertReadyReview(_ app: XCUIApplication) {
+        XCTAssertTrue(app.staticTexts["Estimated fee: 0.008053 STRK"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.staticTexts["1.5 STRK"].exists)
+        XCTAssertTrue(app.staticTexts["Sepolia"].exists)
+        XCTAssertTrue(app.buttons["Copy recipient address"].exists)
+        XCTAssertTrue(app.buttons["Confirm and send"].isEnabled)
+    }
+
+    private func revealRecipient(_ app: XCUIApplication) {
+        let reveal = app.buttons["Show full recipient address"]
+        tap(reveal)
+        XCTAssertTrue(app.staticTexts[recipient].exists)
+    }
+
+    private func prepareReview(_ app: XCUIApplication) {
+        openSendDetails(app, to: recipient)
+        type("1.5", into: app.textFields["Amount to send"])
+        let review = app.buttons["Review send"]
+        scrollTo(review, in: app)
+        tap(review)
+        assertReadyReview(app)
+    }
+
+    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<3 where !element.isHittable { scroll.swipeUp() }
+        XCTAssertTrue(element.isHittable)
+    }
+
+    func testAccessibleHomeAndSendReview() {
+        let initialApp = launch("ready")
+        initialApp.terminate()
+        let app = UITest.launch(theme: "light", extra: [
+            "-UIPreferredContentSizeCategoryName", "UICTContentSizeCategoryAccessibilityXXXL"
+        ])
+        UITest.openWallet(app)
+        let send = app.buttons["Send"]
+        let swap = app.buttons["Swap"]
+        let receive = app.buttons["Receive"]
+        XCTAssertTrue(send.isHittable && swap.isHittable && receive.isHittable)
+        XCTAssertEqual(send.frame.minY, swap.frame.minY, accuracy: 1)
+        XCTAssertGreaterThan(receive.frame.minY, send.frame.maxY)
+        XCTAssertGreaterThanOrEqual(send.frame.height, 44)
+        snapshot(app, "home-large-type")
+
+        prepareReview(app)
+        revealRecipient(app)
+        let confirm = app.buttons["Confirm and send"]
+        scrollTo(confirm, in: app)
+        XCTAssertEqual(app.buttons.matching(identifier: "Confirm and send").count, 1)
+        snapshot(app, "send-review-large-type")
+        assertNoWrites(app)
+    }
+
+    func testBackgroundingReviewLocksAndDropsDraft() {
+        let app = launch("ready")
+        prepareReview(app)
+        XCUIDevice.shared.press(.home)
+        XCTAssertTrue(app.wait(for: .runningBackground, timeout: 5) || app.state == .runningBackgroundSuspended)
+        app.activate()
+        XCTAssertTrue(app.staticTexts["Welcome back"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Confirm and send"].exists)
+        UITest.unlock(app)
+        XCTAssertTrue(app.buttons["Send"].waitForExistence(timeout: 5))
+        XCTAssertFalse(app.buttons["Confirm and send"].exists)
+        tap(app.buttons["Send"])
+        XCTAssertTrue(app.staticTexts["Send to"].waitForExistence(timeout: 5))
+        assertNoWrites(app)
+    }
+
+    func testConfirmedSendWritesOnce() {
+        // For the Duo check, begin closed. Open and close at Review, then open while Sending.
+        let checkPoses = ProcessInfo.processInfo.environment["BRAMBLE_TEST_DUO_POSES"] == "1"
+        var args = ["-uiTestSimulateSend"]
+        if checkPoses { args.append("-uiTestWaitForDuoPose") }
+        let app = UITest.launch(extra: args)
+        UITest.openWallet(app)
+        prepareReview(app)
+        assertNoWrites(app)
+        let window = app.windows.firstMatch
+        let closedWidth = window.frame.width
+        if checkPoses {
+            XCTContext.runActivity(named: "Open the Duo at Review") { _ in
+                waitForWidth(window) { $0 > closedWidth }
+                assertReadyReview(app)
+                revealRecipient(app)
+                assertNoWrites(app)
+            }
+            XCTContext.runActivity(named: "Close the Duo at Review") { _ in
+                waitForWidth(window) { $0 == closedWidth }
+                assertReadyReview(app)
+                XCTAssertTrue(app.staticTexts[recipient].exists)
+                assertNoWrites(app)
+            }
+        }
+
+        let confirm = app.buttons["Confirm and send"]
+        scrollTo(confirm, in: app)
+        tap(confirm)
+        if checkPoses {
+            XCTAssertTrue(app.staticTexts["Sending your transaction…"].waitForExistence(timeout: 10))
+            XCTContext.runActivity(named: "Open the Duo during submission") { _ in
+                waitForWidth(window, timeout: 70) { $0 > closedWidth }
+                XCTAssertTrue(app.staticTexts["Sending your transaction…"].exists)
+            }
+        }
+        XCTAssertTrue(app.staticTexts["Send complete"].waitForExistence(timeout: checkPoses ? 95 : 15))
+        XCTAssertTrue(app.buttons["View in Activity tab"].exists)
+        assertWrites(1, in: app)
+    }
+
+    private func waitForWidth(
+        _ window: XCUIElement,
+        timeout: TimeInterval = 120,
+        where matches: @escaping (CGFloat) -> Bool
+    ) {
+        let resized = XCTNSPredicateExpectation(
+            predicate: NSPredicate { _, _ in matches(window.frame.width) },
+            object: nil
+        )
+        XCTAssertEqual(XCTWaiter.wait(for: [resized], timeout: timeout), .completed)
     }
 
     func testDeployedSendUpToReview() {

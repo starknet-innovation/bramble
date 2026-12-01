@@ -25,7 +25,7 @@ struct HomeView: View {
                     action: (ReadyKeyNotice.moveFunds, send)
                 )
             }
-            HStack(spacing: BrambleMetrics.ActionRow.gap) {
+            HomeActionLayout {
                 ActionTile(title: "Send", icon: .send, action: send).disabled(store.account == nil)
                 ActionTile(title: SwapCopy.homeAction, icon: .swap, action: swap).disabled(store.account == nil)
                 ActionTile(title: "Receive", icon: .qrCode, action: receive)

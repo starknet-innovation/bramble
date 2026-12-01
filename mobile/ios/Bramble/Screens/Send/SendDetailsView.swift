@@ -9,6 +9,7 @@ struct SendDetailsView: View {
     @Bindable var model: SendFlowModel
     let manageTokens: () -> Void
     @State private var picking = false
+    @FocusState private var amountFocused: Bool
 
     var body: some View {
         let metrics = BrambleMetrics.Send.self
@@ -25,8 +26,10 @@ struct SendDetailsView: View {
             PillButton(
                 model.stage == .reviewing ? SendCopy.preparing : SendCopy.reviewLabel,
                 icon: .send,
-                busy: model.stage == .reviewing
+                busy: model.stage == .reviewing,
+                wrapsTitle: true
             ) {
+                amountFocused = false
                 Task { await model.reviewSend() }
             }
             .disabled(model.amount.isEmpty)
@@ -71,6 +74,7 @@ struct SendDetailsView: View {
                 prompt: Text(SendCopy.amountPlaceholder).foregroundStyle(skin.muted)
             )
             .keyboardType(.decimalPad)
+            .focused($amountFocused)
             .multilineTextAlignment(.trailing)
             .brambleText(
                 BrambleTypeScale.amount.sized(metrics.amountSize),
@@ -87,14 +91,15 @@ struct SendDetailsView: View {
                     model.amount = text.replacingOccurrences(of: ",", with: ".")
                 }
             }
-            HStack(spacing: metrics.metaGap) {
-                Text(model.balanceLine)
-                    .brambleText(BrambleTypeScale.caption.sized(metrics.metaSize))
-                    .foregroundStyle(skin.muted)
-                Spacer(minLength: 0)
-                HStack(spacing: metrics.shortcutsGap) {
-                    shortcut(SendCopy.half) { model.fill(half: true) }
-                    shortcut(SendCopy.max) { model.fill(half: false) }
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: metrics.metaGap) {
+                    balance
+                    Spacer(minLength: 0)
+                    shortcuts
+                }
+                VStack(alignment: .leading, spacing: metrics.metaGap) {
+                    balance
+                    shortcuts.frame(maxWidth: .infinity, alignment: .trailing)
                 }
             }
             Text(SendCopy.estimatedValueUnavailable)
@@ -107,6 +112,20 @@ struct SendDetailsView: View {
             invalid ? skin.dangerSoft : skin.panel,
             in: RoundedRectangle(cornerRadius: metrics.amountCardRadius, style: .continuous)
         )
+    }
+
+    private var balance: some View {
+        Text(model.balanceLine)
+            .brambleText(BrambleTypeScale.caption.sized(BrambleMetrics.Send.metaSize))
+            .foregroundStyle(skin.muted)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var shortcuts: some View {
+        HStack(spacing: BrambleMetrics.Send.shortcutsGap) {
+            shortcut(SendCopy.half) { model.fill(half: true) }
+            shortcut(SendCopy.max) { model.fill(half: false) }
+        }
     }
 
     /// `.send-token-trigger`: the chosen asset as an elevated pill that opens the asset sheet.
