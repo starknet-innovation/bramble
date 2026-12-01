@@ -84,10 +84,9 @@ final class SendFlowTests: XCTestCase {
     private func prepareReview(_ app: XCUIApplication) {
         openSendDetails(app, to: recipient)
         type("1.5", into: app.textFields["Amount to send"])
+        let doneTyping = app.buttons["Done"].firstMatch
+        if doneTyping.waitForExistence(timeout: 3) { tap(doneTyping) }
         let review = app.buttons["Review send"]
-        if !review.isHittable, app.keyboards.firstMatch.exists {
-            tap(app.buttons["Done"].firstMatch)
-        }
         scrollTo(review, in: app)
         tap(review)
         assertReadyReview(app)
@@ -95,14 +94,15 @@ final class SendFlowTests: XCTestCase {
 
     private func scrollTo(_ element: XCUIElement, in app: XCUIApplication) {
         let scroll = app.scrollViews.firstMatch
-        for _ in 0..<3 where !element.isHittable {
+        for _ in 0..<3 {
+            if element.isHittable { return }
             if element.frame.minY < scroll.frame.minY {
                 scroll.swipeDown()
             } else {
                 scroll.swipeUp()
             }
         }
-        XCTAssertTrue(element.isHittable)
+        XCTAssertTrue(element.isHittable, "Could not reach \(element)")
     }
 
     func testAccessibleHomeAndSendReview() {
