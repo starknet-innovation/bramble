@@ -90,13 +90,9 @@ internal fun IntentCard(
         replacement = updated
         reviewed = true
     }
-    // Whether an action handed the card a newer intent itself; a reread of this closure's own
-    // (possibly stale) id must not overwrite it, for example after "Update network fee".
+    // An action that hands back a newer intent itself skips the reread of this (stale) id.
     val handedBack = remember { BooleanArray(1) }
-    val hand: (MultisigIntent) -> Unit = {
-        handedBack[0] = true
-        changed(it)
-    }
+    val hand: (MultisigIntent) -> Unit = { changed(it).also { handedBack[0] = true } }
     val run = { body: suspend () -> String? ->
         // Busy before the coroutine starts, so a second tap in the same frame cannot submit twice.
         busy = true
@@ -105,12 +101,7 @@ internal fun IntentCard(
             val outcome = runCatching { body() }
             failed = outcome.isFailure
             result = outcome.getOrElse { (it as? MultisigTxException)?.message ?: describeRefusal(it) }
-            if (!handedBack[0]) {
-                store.coordination
-                    .intents(intent.multisigId)
-                    .firstOrNull { it.id == intent.id }
-                    ?.let(changed)
-            }
+            if (!handedBack[0]) rereadIntent(store, intent, changed)
             busy = false
         }
     }
@@ -136,6 +127,18 @@ internal fun IntentCard(
             MultisigCopy.intentsDeleted
         }
     }
+}
+
+/** Hands [changed] the intent as stored now, so a refusal that marked it stale shows. */
+private suspend fun rereadIntent(
+    store: WalletStore,
+    intent: MultisigIntent,
+    changed: (MultisigIntent) -> Unit,
+) {
+    store.coordination
+        .intents(intent.multisigId)
+        .firstOrNull { it.id == intent.id }
+        ?.let(changed)
 }
 
 /**
