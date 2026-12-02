@@ -32,8 +32,13 @@ final class PrivacyFlowTests: XCTestCase {
 
     /// Launches against both fixtures, importing the published phrase on a fresh install or
     /// unlocking the wallet an earlier test left.
-    private func launch(node: String, privacy: String, network: String = "mainnet") -> XCUIApplication {
-        let app = UITest.launch(fixtures: node, network: network, extra: ["-BramblePrivacyFixture", privacy])
+    private func launch(
+        node: String,
+        privacy: String,
+        network: String = "mainnet",
+        extra: [String] = []
+    ) -> XCUIApplication {
+        let app = UITest.launch(fixtures: node, network: network, extra: ["-BramblePrivacyFixture", privacy] + extra)
         UITest.openWallet(app)
         return app
     }
@@ -86,6 +91,19 @@ final class PrivacyFlowTests: XCTestCase {
         snapshot(app, "privacy-receive-notice")
         tap(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Enable privacy")).firstMatch)
         assertUnsupported(app)
+    }
+
+    /// With the DEBUG writes switch, Enable privacy proves the registration offline and stops at
+    /// its review; nothing is confirmed.
+    func testActivationReachesItsReview() {
+        let app = launch(node: "ready", privacy: "unregistered", extra: ["-BrambleStrk20Writes"])
+        tap(app.buttons["Receive"])
+        tap(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Enable privacy")).firstMatch)
+        let activate = app.buttons["Activate private balances"]
+        XCTAssertTrue(activate.waitForExistence(timeout: 30))
+        XCTAssertTrue(activate.isEnabled)
+        XCTAssertFalse(app.staticTexts["Pool fee"].exists)
+        snapshot(app, "privacy-activate-review")
     }
 
     func testServiceFailureOffersARetry() {

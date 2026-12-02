@@ -29,6 +29,22 @@ extension WalletStore {
         portfolio.setPrivacy(reading: privacy.reading, state: privacy.state)
     }
 
+    /// Activation for the active account, over this launch's privacy and RPC transports (the
+    /// offline fixture in a DEBUG fixture launch). Its plan is tracked, so a lock closes it; an
+    /// accepted registration re-reads the private balances.
+    func makeActivation() -> Strk20Activation? {
+        guard let account = activeRecord else { return nil }
+        return Strk20Activation(
+            core: core,
+            network: networkInfo,
+            account: account,
+            transports: PrivacyTransports.launch(rpc: rpc.transport),
+            reading: privacy.state,
+            track: { [weak self] plan in self?.plans.append(plan) },
+            registered: { [weak self] in await self?.refreshPrivacy() }
+        )
+    }
+
     var shieldTileState: ShieldTile {
         shieldTile(
             network: network,

@@ -6,16 +6,19 @@ import SwiftUI
 enum PrivacyJourneyScreen: Equatable {
     case preparing
     case blocked(PrivacyBlocker, hint: String?)
+    /// Registration, when the build offers it (`PrivacyWrites`): proving, review, outcome.
+    case activate
 }
 
 /// `startJourney` / `continueJourney`, decided by the core's `privacyEntry`: the host only reads
 /// what an answer asks for (the deployment, or a fresh private-balance read) and asks again.
-/// Registration and shielding are not built on mobile (docs/privacy.md §1, §9): where the extension
-/// would start them, the core answers `unsupported`.
+/// The core folds both "activate" and "open the shield send" into `unsupported` (docs/privacy.md
+/// §11): an unregistered reading there is activation, offered when the build allows it.
 @MainActor
 @Observable
 final class PrivacyJourney {
     private(set) var screen: PrivacyJourneyScreen = .preparing
+    private(set) var activation: Strk20Activation?
 
     func start(_ store: WalletStore) async {
         screen = .preparing
@@ -33,6 +36,13 @@ final class PrivacyJourney {
             )
             switch entry {
             case let .blocked(blocker):
+                if blocker == .unsupported, store.privacy.reading == .settled(registration: .unregistered),
+                   PrivacyWrites.capabilities.canRegister, let started = store.makeActivation() {
+                    activation = started
+                    screen = .activate
+                    await started.begin().value
+                    return
+                }
                 screen = .blocked(blocker, hint: Self.hint(blocker))
                 return
 
@@ -79,19 +89,9 @@ struct PrivacyJourneyView: View {
     @Environment(\.skin) private var skin
     @Environment(\.dismiss) private var dismiss
     @State private var journey = PrivacyJourney()
+    /// Bumped by Try again: `.task(id:)` restarts the journey and cancels it when the screen leaves.
+    @State private var attempt = 0
     let chooseNetwork: () -> Void
-
-    private enum Layout {
-        /// Readable measure for the centred title's body copy.
-        static let titleBodyMaxWidth: CGFloat = 320
-    }
-
-    private static let preparingTasks = [
-        PrivacyCopy.preparingTask1,
-        PrivacyCopy.preparingTask2,
-        PrivacyCopy.preparingTask3,
-        PrivacyCopy.preparingTask4
-    ]
 
     var body: some View {
         ScrollView {
@@ -107,32 +107,34 @@ struct PrivacyJourneyView: View {
 
                 case let .blocked(blocker, hint):
                     blocked(blocker, hint: hint)
+
+                case .activate:
+                    if let activation = journey.activation {
+                        ActivationView(model: activation, leave: { dismiss() }, viewActivity: viewActivity)
+                    }
                 }
             }
             .padding(BrambleMetrics.Screen.shellPadding)
         }
-        .task { await journey.start(store) }
+        .task(id: attempt) { await journey.start(store) }
+        .onDisappear { journey.activation?.close() }
+    }
+
+    private func viewActivity() {
+        store.tab = .activity
+        dismiss()
     }
 
     private var preparing: some View {
         VStack(spacing: BrambleSpace.lg) {
             ProgressView().controlSize(.large)
-            title(PrivacyCopy.preparingTitle)
-            VStack(alignment: .leading, spacing: BrambleSpace.sm) {
-                ForEach(Array(Self.preparingTasks.enumerated()), id: \.offset) { index, task in
-                    HStack(spacing: BrambleSpace.md) {
-                        Circle()
-                            .fill(index == 0 ? skin.text : skin.elevated)
-                            .frame(width: BrambleSpace.md, height: BrambleSpace.md)
-                        Text(task)
-                            .fontWeight(index == 0 ? .medium : .regular)
-                            .foregroundStyle(index == 0 ? skin.text : skin.muted)
-                    }
-                    .brambleText(BrambleTypeScale.body)
-                    .frame(minHeight: BrambleControl.hit)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
+            PrivacyHeading(title: PrivacyCopy.preparingTitle)
+            PrivacyTaskList(tasks: [
+                (PrivacyCopy.preparingTask1, .active),
+                (PrivacyCopy.preparingTask2, .pending),
+                (PrivacyCopy.preparingTask3, .pending),
+                (PrivacyCopy.preparingTask4, .pending)
+            ])
             Text(PrivacyCopy.preparingHint).brambleText(BrambleTypeScale.label).foregroundStyle(skin.muted)
             PillButton(PrivacyCopy.backToWallet, kind: .secondary) { dismiss() }
         }
@@ -143,7 +145,7 @@ struct PrivacyJourneyView: View {
         let copy = blocker.copy
         return VStack(spacing: BrambleSpace.lg) {
             Medallion(icon: .shield)
-            title(copy.title, body: copy.body)
+            PrivacyHeading(title: copy.title, text: copy.body)
             if let hint {
                 Text(hint)
                     .brambleText(BrambleTypeScale.label)
@@ -155,34 +157,13 @@ struct PrivacyJourneyView: View {
                 PillButton(copy.action, icon: .globe) { chooseNetwork() }
 
             case .service:
-                PillButton(copy.action, icon: .refresh) { Task { await journey.start(store) } }
+                PillButton(copy.action, icon: .refresh) { attempt += 1 }
 
             default:
                 // Deploy, fund, pending and unsupported offer no action on mobile (§2.5).
                 EmptyView()
             }
             PillButton(PrivacyCopy.backToWallet, kind: .secondary) { dismiss() }
-        }
-    }
-
-    /// The screen's heading, over its body when it has one (the preparing screen has none).
-    private func title(_ title: String, body: String? = nil) -> some View {
-        VStack(spacing: BrambleSpace.sm) {
-            Text(title)
-                .brambleText(
-                    BrambleTypeScale.title.sized(BrambleMetrics.H2.size),
-                    weight: BrambleMetrics.H2.weight,
-                    tracking: BrambleMetrics.H2.tracking
-                )
-                .multilineTextAlignment(.center)
-                .accessibilityAddTraits(.isHeader)
-            if let body {
-                Text(body)
-                    .brambleText(BrambleTypeScale.body)
-                    .foregroundStyle(skin.muted)
-                    .multilineTextAlignment(.center)
-                    .frame(maxWidth: Layout.titleBodyMaxWidth)
-            }
         }
     }
 }

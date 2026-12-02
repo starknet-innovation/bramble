@@ -11,6 +11,7 @@ import {
   PRIVACY_DEPLOY_REQUIRED,
   PRIVACY_FUNDS_REQUIRED,
 } from "@bramble/wallet-protocol/privacy-blocker";
+import { t, type UiMessageKey } from "../packages/presentation/wallet-ui/src/i18n/messages";
 import type { WalletStatus } from "../packages/presentation/wallet-ui/src/popup/responses/responses";
 import { homeTabs } from "../packages/presentation/wallet-ui/src/sidepanel/journeys/portfolio/home-tabs";
 import { homeScreen } from "../packages/presentation/wallet-ui/src/sidepanel/journeys/portfolio/home-view";
@@ -241,8 +242,71 @@ export const computePrivacyCopy = (gates: {
       flow({ hash: "0x1", kind: "register", stage: "success", symbol: "ETH", tokenId }),
     ),
   };
-  return { later, mobileOnly: PRIVACY_MOBILE_ONLY, strings: copy };
+  return {
+    later,
+    mobileOnly: PRIVACY_MOBILE_ONLY,
+    strings: { ...copy, ...computePrivacyWriteCopy() },
+  };
 };
+
+/**
+ * The STRK20 write journeys' strings (docs/privacy.md §11), straight from the extension's catalog:
+ * the proving wait and its progress line, the activation review (signing text, so never reworded
+ * here), the working, success and failure screens. `{…}` placeholders are filled by the apps.
+ */
+const WRITE_KEYS: Readonly<Record<string, UiMessageKey>> = {
+  actionViewActivity: "privacy.action.viewActivity",
+  failureCopyDetails: "privacy.failure.copyDetails",
+  failureNoRetry: "privacy.failure.noRetry",
+  failureNotCompleted: "privacy.failure.notCompleted",
+  failureStatusUnknown: "privacy.failure.statusUnknown",
+  liveness: "privacy.liveness",
+  phaseBuildingProofRequest: "privacy.phase.buildingProofRequest",
+  phaseProving: "privacy.phase.proving",
+  phaseStarting: "privacy.phase.starting",
+  phaseWaitingPoolMaturity: "privacy.phase.waitingPoolMaturity",
+  progressLine: "privacy.progress.line",
+  progressLineAttempt: "privacy.progress.lineAttempt",
+  progressMinutes: "privacy.progress.minutes",
+  progressSeconds: "privacy.progress.seconds",
+  provingBody: "privacy.preparing.proving.body",
+  provingHint: "privacy.provingHint",
+  provingTitle: "privacy.preparing.proving.title",
+  reviewActivate: "review.privacy.activate",
+  reviewCost: "review.privacy.cost",
+  reviewMaxFee: "review.privacy.maxFee",
+  reviewNetwork: "review.privacy.network",
+  reviewOutcome: "review.privacy.outcome",
+  reviewPool: "review.privacy.pool",
+  reviewPublicAccountTransaction: "review.privacy.publicAccountTransaction",
+  reviewRegistrationPublic: "review.privacy.registrationPublic",
+  reviewReviewedIntent: "review.privacy.reviewedIntent",
+  reviewSubmission: "review.privacy.submission",
+  reviewTechnical: "review.privacy.technical",
+  reviewUnavailable: "review.privacy.unavailable",
+  reviewWhatWillHappen: "review.privacy.whatWillHappen",
+  successBody: "privacy.success.body",
+  successTitle: "privacy.success.title",
+  taskDiscoverBalance: "privacy.task.discoverBalance",
+  taskGenerateAndAuthorize: "privacy.task.generateAndAuthorize",
+  taskReviewComplete: "privacy.task.reviewComplete",
+  workingBody: "privacy.working.body",
+  workingTitle: "privacy.working.title",
+};
+
+/** Fills every `{name}` placeholder with itself, so `t` returns the catalog's template. */
+const PLACEHOLDERS: Readonly<Record<string, string>> = new Proxy(
+  {},
+  { get: (_target, name) => `{${String(name)}}` },
+);
+
+/** The catalog's template for `key`, placeholders kept for the apps to fill. */
+const template = (key: UiMessageKey): string =>
+  (t as (key: UiMessageKey, params: Readonly<Record<string, string>>) => string)(key, PLACEHOLDERS);
+
+/** The write journeys' strings, keyed as the generated tables name them. */
+export const computePrivacyWriteCopy = (): Record<string, string> =>
+  Object.fromEntries(Object.entries(WRITE_KEYS).map(([name, key]) => [name, template(key)]));
 
 const swiftString = (value: string): string => JSON.stringify(value);
 

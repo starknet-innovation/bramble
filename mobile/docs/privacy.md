@@ -544,3 +544,36 @@ fixture node, so the review quotes a fee; every write is refused. `Strk20ProofDr
 and `Strk20ProofDriverTest` (Android, instrumented) prepare a real registration with the core
 through it; the JVM `Strk20ProofDriverTest` covers the gateway rules and the wipe.
 
+
+**Activation** (`Strk20Activation.swift` / `.kt`, `ActivationView.swift`, `ActivationScreen.kt`).
+The core's `privacy_entry` folds both "activate" and "open the shield send" into `Unsupported`
+(no distinct variants in `v0.12.0`), so the journey tells them apart by the settled reading: an
+unregistered account, with `can_register` on, starts activation. The stages are the extension's
+(`privacy-views.ts`): proving (task list, liveness line "{phase} · {elapsed}", Back), the activate
+review (outcome, the public-registration panel, Cost: maximum network fee from the send plan's
+quote and "Public account transaction"; Technical details: network, pool, the plan's summary),
+working, then Registered or a failure. Only an `ACCEPTED`/`PRECONFIRMED` chain answer is
+Registered, and it re-reads the private balances; a pending answer or a lost broadcast is "Status
+unknown" with View activity, never a retry.
+
+Leaving cancels the proof session: the proving run is a task the model owns (`begin()` on iOS, the
+screen's coroutine scope on Android), and closing the screen cancels it, which cancels the session
+and releases its maturity claim, or cancels the plan once one is open. The plan is tracked so a
+lock closes it too, and a second Try again tap while a run is in flight starts nothing.
+
+A refusal reads through `FriendlyError` with the extension's copy: the apps map each
+`Strk20ProofError` case, nested `Privacy`, `Maturity`, `Send` and `InvalidShieldAmount` included,
+to the text the extension's catalog keys on, else the core's `Display` (`Strk20ProofError` has no
+message on the Swift side). `Maturity.Stranded` (an earlier write no check can confirm) shows no
+Try again, since another attempt is refused the same way; the extension's recovery, "Unlock private
+transactions", is not built on mobile yet.
+
+Tests: `Strk20ActivationTests` (iOS) and `Strk20ActivationTest` (Android, instrumented) run review,
+refused broadcast, accepted registration and (iOS) leaving mid-proof against the fixture;
+`Strk20RefusalTest` (JVM) and `testRefusalsReadTheExtensionCopy` pin the refusal copy;
+`PrivacyFlowTests.testActivationReachesItsReview` drives the iOS UI to the review.
+
+Gaps the core owns: the registration `Review` does not carry the pool fee it approves. The core
+re-reads the fee before it approves, so the apps show no pool-fee row rather than the reading's
+earlier figure (the extension shows one, and the fee-dependent outcome sentence). There is no
+activation-specific activity row beyond the plan's summary ("Activated private balances").

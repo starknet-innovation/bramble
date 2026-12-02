@@ -297,7 +297,12 @@ private fun PortfolioFlowScreen(
 
         else -> {
             org.bramble.wallet.privacy
-                .PrivacyJourneyScreen(store, chooseNetwork = { push(Flow.NETWORK) }, back = pop)
+                .PrivacyJourneyScreen(
+                    store,
+                    chooseNetwork = { push(Flow.NETWORK) },
+                    back = pop,
+                    viewActivity = arguments.showActivity,
+                )
         }
     }
 }
