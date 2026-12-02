@@ -197,7 +197,7 @@ export const EXPECTED_PACKAGE_SCRIPTS: Readonly<Record<string, string>> = {
   // that need the vendored artifacts. Pull-request CI runs this instead of
   // `check`; tests/scripts/check-vendored-scope.test.ts keeps the list complete.
   "check:vendored":
-    "bun run check:krusty && bun run check:argent && bun run check:privacy && bun run check:ledger-app && bun test tests/background/privacy/strk20-shadow-account-lifecycle.test.ts tests/conformance/pool-client-actions-abi.test.ts tests/conformance/pool-server-actions-abi.test.ts",
+    "bun run check:krusty && bun run check:argent && bun run check:privacy && bun run check:ledger-app && bun test tests/background/privacy/strk20-shadow-account-lifecycle.test.ts tests/conformance/pool-client-actions-abi.test.ts tests/conformance/pool-server-actions-abi.test.ts tests/scripts/vendor-execution-policy.test.ts",
   "check:workspaces":
     "bun run --filter './packages/**' --filter @bramble/extension check:types && bun run --filter @bramble/terminal check && bun run --filter @bramble/ui-lab check:static && bun run --filter @bramble/website check",
   changelog: "bun run scripts/generate-changelog.ts",

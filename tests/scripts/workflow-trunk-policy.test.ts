@@ -168,7 +168,7 @@ const cases = [
   {
     name: "rejects exempting extension source from release validation",
     workflow: "ci.yml",
-    search: "/^apps\\/(terminal|ui-lab|website)\\//];\n",
+    search: "/^apps\\/(ui-lab|website)\\//];\n",
     replacement: "/^apps\\//];\n",
     failure:
       "changes may exempt only documentation and the standalone apps from release-validation",

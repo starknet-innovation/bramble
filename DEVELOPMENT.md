@@ -183,8 +183,9 @@ Trigger: every **`pull_request` into `main`**, and every **`push` to `main`**
   so feedback is fast.
 - **`changes`** — reads the PR's changed-file list (no checkout). When every
   changed path is documentation (`*.md`, `docs/**`) or a standalone app
-  (`apps/terminal`, `apps/ui-lab`, `apps/website`), `release-validation` is
-  skipped: none of those reach the extension build, package or E2E. If this job
+  (`apps/ui-lab`, `apps/website`), `release-validation` is
+  skipped: none of those reach the extension build, package or E2E. A Terminal
+  change still runs it, because its production build is checked only there. If this job
   fails or reports nothing, `release-validation` runs.
 - **`release-validation`** — the **heavy pipeline** on the self-hosted
   CodeBuild runner: `vendor:argent`, `vendor:privacy`, `build`, `test:e2e`,
