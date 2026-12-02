@@ -67,6 +67,10 @@ struct MultisigFundStage: View {
                     self.funding = nil
                     showActivity()
                 }
+                // A Ledger account may fund: its device prompt presents from this sheet's own
+                // content, as every other sheet that hosts a signing flow does.
+                .ledgerSigning()
+                .environment(store)
             }
         }
     }

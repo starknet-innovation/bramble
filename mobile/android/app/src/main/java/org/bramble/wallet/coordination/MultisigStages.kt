@@ -272,6 +272,9 @@ internal fun MultisigDeployStage(
     record: MultisigRecord?,
     deploy: DeployFlowModel?,
 ) {
+    // Declared before the SUBMITTED early return: leaving composition there would cancel the
+    // deploy coroutine mid-watch, and a rejected or reverted deployment would never be shown.
+    val scope = rememberCoroutineScope()
     if (deploy?.stage == DeployFlowModel.Stage.SUBMITTED) {
         val open = LocalMultisigOpen.current
         Outcome(
@@ -289,7 +292,6 @@ internal fun MultisigDeployStage(
         }
         return
     }
-    val scope = rememberCoroutineScope()
     record?.deployment?.let { DeploymentReview(it) }
     deploy?.fee?.let {
         Text(

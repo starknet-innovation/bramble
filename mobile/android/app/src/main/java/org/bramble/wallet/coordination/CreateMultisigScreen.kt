@@ -1,5 +1,6 @@
 package org.bramble.wallet.coordination
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -121,6 +122,15 @@ internal fun CreateMultisigScreen(
     LaunchedEffect(Unit) { load(store, draft, resumeId) }
     DisposableEffect(draft) { onDispose { draft.deploy?.close() } }
     val showActivity = LocalShowActivity.current
+    // System Back matches the on-screen back: out of the funding Send to Fund, out of the picker
+    // to Participants, rather than popping the whole flow and losing the draft and quote.
+    BackHandler(enabled = draft.funding != null || draft.picking) {
+        if (draft.funding != null) {
+            draft.funding = null
+        } else {
+            draft.picking = false
+        }
+    }
     draft.funding?.let { funding ->
         // As `bindTransferExits`: the receipt's "Deploy Multisignature Account" and leaving Send
         // return to Fund; "View activity" leaves the flow for the Activity tab.
