@@ -31,6 +31,9 @@ class MainActivity : ComponentActivity() {
         window.decorView.importantForAutofill = View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         window.decorView.filterTouchesWhenObscured = true
         val store = (application as BrambleApplication).store
+        if (BuildConfig.DEBUG && intent.getBooleanExtra(org.bramble.wallet.privacy.PrivacyWrites.EXTRA, false)) {
+            org.bramble.wallet.privacy.PrivacyWrites.forced = true
+        }
         setContent {
             val theme = store.theme
             DisposableEffect(theme) {

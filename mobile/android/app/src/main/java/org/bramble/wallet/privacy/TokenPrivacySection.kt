@@ -17,7 +17,6 @@ import kotlinx.coroutines.launch
 import org.bramble.core.DetailAction
 import org.bramble.core.DetailSummary
 import org.bramble.core.TokenDetailPrivacy
-import org.bramble.core.privacyCapabilities
 import org.bramble.core.tokenDetailPrivacy
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleControl
@@ -75,7 +74,7 @@ fun TokenPrivacySection(
             }
 
             DetailAction.SHIELD_FIRST -> {
-                val capabilities = privacyCapabilities()
+                val capabilities = PrivacyWrites.capabilities
                 // The first shield (which registers too) is a send: not built on mobile either.
                 PillButton(
                     PrivacyCopy.detailShieldFirst,
@@ -86,7 +85,7 @@ fun TokenPrivacySection(
             }
 
             DetailAction.SHIELD_UNSHIELD -> {
-                val capabilities = privacyCapabilities()
+                val capabilities = PrivacyWrites.capabilities
                 Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
                     // Shielding and unshielding are not built on mobile: the capabilities keep these disabled.
                     PillButton(

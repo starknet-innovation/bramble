@@ -1,8 +1,12 @@
 package org.bramble.wallet.privacy
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runInterruptible
 import kotlinx.coroutines.withContext
 import org.bramble.core.NetworkInfo
 import org.bramble.core.PrivacyPurpose
@@ -78,7 +82,7 @@ class PrivacyDriver(
         }
     }
 
-    private fun post(
+    private suspend fun post(
         id: ULong,
         url: String,
         body: ByteArray,
@@ -89,37 +93,16 @@ class PrivacyDriver(
             body.fill(0)
         }
 
-    private fun send(
+    private suspend fun send(
         id: ULong,
         url: String,
         body: ByteArray,
     ): PrivacyReply =
         runCatching {
-            val target = URL(url)
-            check(target.protocol == "https") { "https only" }
-            val connection = target.openConnection() as HttpsURLConnection
-            try {
-                connection.requestMethod = "POST"
-                connection.connectTimeout = CONNECT_TIMEOUT_MS
-                connection.readTimeout = POST_READ_TIMEOUT_MS
-                connection.useCaches = false
-                connection.instanceFollowRedirects = false
-                connection.doOutput = true
-                connection.setRequestProperty("Content-Type", "application/json")
-                GatewayAnalytics.apply(connection)
-                connection.outputStream.use { it.write(body) }
-                val status = connection.responseCode
-                val stream = if (status in HTTP_SUCCESS) connection.inputStream else connection.errorStream
-                PrivacyReply.Http(
-                    id,
-                    status.toUShort(),
-                    stream?.use { bounded(it, maxPrivacyResponseBytes().toInt()) } ?: ByteArray(0),
-                    now(),
-                )
-            } finally {
-                connection.disconnect()
-            }
-        }.getOrElse { PrivacyReply.TransportFailure(id, now()) }
+            val (status, reply) = privacyHttpsPost(url, body, POST_READ_TIMEOUT_MS, maxPrivacyResponseBytes().toInt())
+            PrivacyReply.Http(id, status.toUShort(), reply, now()) as PrivacyReply
+        }.onFailure { if (it is CancellationException) throw it }
+            .getOrElse { PrivacyReply.TransportFailure(id, now()) }
 
     private fun rpc(
         id: ULong,
@@ -162,20 +145,77 @@ class PrivacyDriver(
         url: URL,
         body: String,
     ): String = RpcClient.post(url, body, maxBytes = maxRpcResponseBytes().toInt())
+}
 
-    /** Reads at most [limit] bytes; a longer reply is a transport failure. */
-    private fun bounded(
-        input: java.io.InputStream,
-        limit: Int,
-    ): ByteArray {
-        val out = java.io.ByteArrayOutputStream()
-        val buffer = ByteArray(READ_CHUNK_BYTES)
-        while (true) {
-            val read = input.read(buffer)
-            if (read < 0) break
-            check(out.size() + read <= limit) { "reply too large" }
-            out.write(buffer, 0, read)
+/**
+ * Posts one privacy body ([PrivacyDriver] and the STRK20 proof driver): HTTPS only, no redirect
+ * followed, no cache, the reply read up to [maxBytes] and refused beyond it. [deadlineMs] bounds
+ * the whole exchange, not each read, and cancelling the caller abandons it: either disconnects the
+ * connection, which fails a blocked write or read. Returns every status with its body (the core
+ * judges non-2xx replies); throws on any transport failure. The caller owns [body] and wipes it.
+ */
+internal suspend fun privacyHttpsPost(
+    url: String,
+    body: ByteArray,
+    deadlineMs: Int,
+    maxBytes: Int,
+): Pair<Int, ByteArray> {
+    val target = URL(url)
+    check(target.protocol == "https") { "https only" }
+    val connection = target.openConnection() as HttpsURLConnection
+    return coroutineScope {
+        val watchdog =
+            launch {
+                try {
+                    delay(deadlineMs.toLong())
+                } finally {
+                    connection.disconnect()
+                }
+            }
+        try {
+            runInterruptible(Dispatchers.IO) { exchange(connection, body, deadlineMs, maxBytes) }
+        } finally {
+            watchdog.cancel()
         }
-        return out.toByteArray()
     }
+}
+
+private fun exchange(
+    connection: HttpsURLConnection,
+    body: ByteArray,
+    deadlineMs: Int,
+    maxBytes: Int,
+): Pair<Int, ByteArray> {
+    try {
+        connection.requestMethod = "POST"
+        connection.connectTimeout = minOf(CONNECT_TIMEOUT_MS, deadlineMs)
+        connection.readTimeout = deadlineMs
+        connection.useCaches = false
+        connection.instanceFollowRedirects = false
+        connection.doOutput = true
+        connection.setRequestProperty("Content-Type", "application/json")
+        GatewayAnalytics.apply(connection)
+        connection.outputStream.use { it.write(body) }
+        val status = connection.responseCode
+        val stream = if (status in HTTP_SUCCESS) connection.inputStream else connection.errorStream
+        return status to (stream?.use { bounded(it, maxBytes) } ?: ByteArray(0))
+    } finally {
+        connection.disconnect()
+    }
+}
+
+/** Reads at most [limit] bytes; a longer reply is a transport failure. */
+private fun bounded(
+    input: java.io.InputStream,
+    limit: Int,
+): ByteArray {
+    val out = java.io.ByteArrayOutputStream()
+    val buffer = ByteArray(READ_CHUNK_BYTES)
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        check(out.size() + read <= limit) { "reply too large" }
+        out.write(buffer, 0, read)
+    }
+    return out.toByteArray()
 }

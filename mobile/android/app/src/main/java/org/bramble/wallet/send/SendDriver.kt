@@ -35,9 +35,11 @@ import java.net.URL
 class SendDriver(
     /** The core plan this relays; closed by the owner (`SendFlowModel`), never here. */
     val plan: TransferPlan,
-    network: NetworkInfo,
-    /** How each step's bytes move: [RpcClient.https] unless a test passes a fixture node. */
-    transport: RpcPost = RpcClient.https,
+    /**
+     * The plan's endpoint binding: a new one per plan, or one an earlier plan of the same flow
+     * bound (a STRK20 proof, then its send), so the whole flow stays on one node.
+     */
+    private val bound: RpcEndpoint,
     /**
      * The record the caller built [plan] for, shown on the Ledger sheet as the signer; null shows
      * none. Never pass any other record.
@@ -46,7 +48,14 @@ class SendDriver(
     /** The Ledger a device step goes to; null is the app's ([LedgerSigner.shared]). */
     private val signer: DeviceSigning? = null,
 ) {
-    private val bound = RpcEndpoint(network, transport)
+    constructor(
+        plan: TransferPlan,
+        network: NetworkInfo,
+        /** How each step's bytes move: [RpcClient.https] unless a test passes a fixture node. */
+        transport: RpcPost = RpcClient.https,
+        account: AccountRecord? = null,
+        signer: DeviceSigning? = null,
+    ) : this(plan, RpcEndpoint(network, transport), account, signer)
 
     /**
      * Advances from [reply] until the plan needs the user: Review, Broadcast, Finished, Failed.
@@ -153,9 +162,20 @@ class RpcEndpoint(
         body: String,
         purpose: RpcPurpose,
         write: Boolean,
+    ): StepReply = exchange(id, body, purpose == RpcPurpose.CHAIN_ID, write)
+
+    /**
+     * [exchange] for a plan with its own purpose vocabulary (a STRK20 proof or shield plan):
+     * [bindsChain] marks its chain-id step.
+     */
+    suspend fun exchange(
+        id: ULong,
+        body: String,
+        bindsChain: Boolean,
+        write: Boolean,
     ): StepReply =
         withContext(Dispatchers.IO) {
-            if (endpoint == null && purpose == RpcPurpose.CHAIN_ID && !write) {
+            if (endpoint == null && bindsChain && !write) {
                 bind(id, body)
             } else {
                 if (endpoint == null && !write) probe()

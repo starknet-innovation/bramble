@@ -217,7 +217,7 @@ struct TokenPrivacySection: View {
                 PillButton(PrivacyCopy.detailShieldFirst, icon: .shield) {
                     // No action: shielding is not built on mobile, so the capability keeps this disabled.
                 }
-                .disabled(!privacyCapabilities().canShield)
+                .disabled(!PrivacyWrites.capabilities.canShield)
                 Text(PrivacyCopy.unsupportedTitle).brambleText(BrambleTypeScale.label).foregroundStyle(skin.muted)
 
             case .shieldUnshield:
@@ -226,11 +226,11 @@ struct TokenPrivacySection: View {
                     PillButton(labels.first ?? PrivacyCopy.detailShield, icon: .shield) {
                         // No action: shielding is not built on mobile, so the capability keeps this disabled.
                     }
-                    .disabled(!privacyCapabilities().canShield)
+                    .disabled(!PrivacyWrites.capabilities.canShield)
                     PillButton(labels.last ?? PrivacyCopy.detailUnshield, kind: .secondary) {
                         // No action: unshielding is not built on mobile, so the capability keeps this disabled.
                     }
-                    .disabled(!privacyCapabilities().canUnshield)
+                    .disabled(!PrivacyWrites.capabilities.canUnshield)
                 }
                 Text(PrivacyCopy.unsupportedTitle).brambleText(BrambleTypeScale.label).foregroundStyle(skin.muted)
             }

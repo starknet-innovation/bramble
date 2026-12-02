@@ -6,6 +6,12 @@ import Foundation
 /// chain-id and `get_fee_amount` reads, never contacts a network, and never sees a write (the
 /// privacy read plan has none; a write would be refused and counted).
 ///
+/// It also answers a STRK20 proof session (registration, shield) up to its review: the proving
+/// block and readiness reads, the pool's registration key and nonce, public balances, outgoing
+/// and incoming discovery, and a scripted prover reply the core accepts (as wallet-core's
+/// `strk20_proof_session.rs` scripts it). Reads it does not model go to the send fixture node
+/// (`FixtureTransport`, `ready`), so a review can quote its fee offline.
+///
 /// Scenarios: `registered` (0.5 ETH private), `unregistered`, `service-failed` (HTTP 500), and
 /// `offline` (every request fails; used whenever only `-uiTestOfflineFixtures` is given).
 struct FixturePrivacyTransport: PrivacyTransport, RpcTransport {
@@ -29,14 +35,29 @@ struct FixturePrivacyTransport: PrivacyTransport, RpcTransport {
     /// Writes this process's fixture has received (always refused, always zero in practice).
     static let writes = FixtureTransport.WriteCounter()
 
+    /// The bundled Mainnet pool (`generated/privacy.json`).
+    static let pool = "0x040337b1af3c663e86e333bab5a4b28da8d4652a15a69beee2b677776ffe812a"
+    /// Where the proving-block wait finds the tip, ten blocks past the block it proves at.
+    private static let tip = 7_010
+    /// The block the proof is made at (`STRK20_MATURITY.depth`, 10, below the tip).
+    private static let provingBlock = 7_000
+    /// Every public balance the fixture reports: 1,000 tokens at 18 decimals, as a u256.
+    private static let publicBalance = ["0x3635c9adc5dea00000", "0x0"]
+
     private static let sender = "0x3fa78c2861131190760b151f3ee110f473940eca3fec8cc423ecc307b5241a3"
     private static let eth = "0x49d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7"
 
-    func post(_: Data, to url: URL) throws -> (status: Int, body: Data) {
+    func post(_ body: Data, to url: URL) throws -> (status: Int, body: Data) {
         if scenario == "offline" { throw URLError(.notConnectedToInternet) }
         if scenario == "service-failed" { return (Self.statusServerError, Data("internal".utf8)) }
+        if url.path.hasSuffix("/prover") { return (Self.statusOK, try Self.proved(request: body)) }
         let reply: [String: Any]
-        if url.path.hasSuffix("/v1/sync/preflight_check") {
+        if url.path.hasSuffix("/v1/sync/outgoing_state") {
+            reply = [
+                "block_ref": Self.provingBlock, "channels": [], "subchannels": [],
+                "cursor": ["channel_discovery_complete": true, "total_n_channels": 0]
+            ]
+        } else if url.path.hasSuffix("/v1/sync/preflight_check") {
             reply = [
                 "block_ref": "0x1",
                 "sender_registered": scenario == "registered",
@@ -68,9 +89,23 @@ struct FixturePrivacyTransport: PrivacyTransport, RpcTransport {
             reply["result"] = "0x534e5f4d41494e"
 
         case "starknet_call":
-            reply["result"] = ["0x53444835ec580000"]
+            let params = request["params"] as? [String: Any] ?? [:]
+            reply["result"] = Self.call(params, registered: scenario == "registered")
+
+        case "starknet_blockNumber":
+            reply["result"] = Self.tip
+
+        case "starknet_getClassHashAt" where (request["params"] as? [String: Any])?["block_id"] is [String: Any]:
+            // The readiness read at the proving block: the account's class is there.
+            reply["result"] = "0x123"
+
+        case "starknet_getNonce" where Self.isPool(request["params"]):
+            reply["result"] = "0x2a"
 
         default:
+            if !write, let answer = try? FixtureTransport(state: .ready).post(body, to: Self.readyNode, write: false) {
+                return answer
+            }
             if write { Self.writes.increment() }
             reply["error"] = ["code": Self.methodNotFoundCode, "message": "The privacy fixture never broadcasts"]
         }
@@ -78,6 +113,55 @@ struct FixturePrivacyTransport: PrivacyTransport, RpcTransport {
         // JSONSerialization always writes UTF-8, so this never throws in practice.
         guard let text = String(bytes: data, encoding: .utf8) else { throw CocoaError(.coderInvalidValue) }
         return text
+    }
+
+    /// The send fixture node answers reads this one does not model (nonce, fee estimate).
+    private static let readyNode = URL(string: RpcFixtures.chainIds.first { $0.value == "0x534e5f4d41494e" }?.key ?? "")
+        ?? URL(fileURLWithPath: "/")
+
+    private static func isPool(_ params: Any?) -> Bool {
+        let fields = params as? [String: Any]
+        let call = fields?["request"] as? [String: Any]
+        let address = (fields?["contract_address"] ?? call?["contract_address"]) as? String
+        return address.map { digits($0) == digits(pool) } ?? false
+    }
+
+    /// A felt's hex digits without `0x` or leading zeros, for comparing addresses.
+    private static func digits(_ felt: String) -> Substring {
+        felt.lowercased().dropFirst("0x".count).drop { $0 == "0" }
+    }
+
+    /// A `starknet_call`: the pool's registration key (zero until registered) and fee, or a
+    /// token's public balance.
+    private static func call(_ params: [String: Any], registered: Bool) -> [String] {
+        let request = params["request"] as? [String: Any] ?? [:]
+        guard isPool(params) else { return publicBalance }
+        let calldata = request["calldata"] as? [String] ?? []
+        if calldata.isEmpty { return ["0x53444835ec580000"] }
+        return [registered ? "0x7" : "0x0"]
+    }
+
+    /// Poseidon of the one pool message (pool, zero address, payload length, payload), which the
+    /// core binds to the facts; as wallet-core's `strk20_support::scripted_facts`.
+    private static let messageCommitment = "0x4462a92c3096d0e33c571f8ddf57ddd407bd61f0d3280c554797c7f05b58863"
+
+    /// The prover's answer to a `starknet_proveTransaction` request: one pool message to the
+    /// zero address, a placeholder proof, and facts bound to that message at the request's block.
+    private static func proved(request body: Data) throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: body) as? [String: Any] ?? [:]
+        let block = ((request["params"] as? [String: Any])?["block_id"] as? [String: Any])?["block_number"] as? Int ?? 0
+        let message: [String: Any] = ["from_address": pool, "payload": ["0x5ca1ab1e", "0x0"], "to_address": "0x0"]
+        let facts = [
+            "0x50524f4f4632", "0x5649525455414c5f534e4f53", "0x1", "0x5649525455414c5f534e4f5330",
+            String(format: "0x%lx", block), "0x1", "0x1", "0x1", messageCommitment
+        ]
+        let result: [String: Any] = [
+            "l2_to_l1_messages": [message],
+            "proof": "cHJvb2Y=",
+            "proof_facts": facts
+        ]
+        let reply: [String: Any] = ["jsonrpc": "2.0", "id": request["id"] ?? 0, "result": result]
+        return try JSONSerialization.data(withJSONObject: reply)
     }
 }
 #endif

@@ -459,6 +459,8 @@ onboarding suite passes `offline`, so no UI test sends a viewing key anywhere.
 - **Out of scope:** swap, multisig, dapp privacy flows (stories 05), guided walkthroughs (06),
   user-edited routing, gateway analytics headers, OHTTP (and therefore any OHTTP-routed network),
   Ledger, incremental discovery cursors (`last_known_block`), and the `pending` registration state.
+- **Superseded (wallet-core `v0.12.0`):** the client below is now wallet-core's Rust port
+  (`privacy::job`, D3 amended 2026-11-26); the apps' half is §11.
 - **Blocked on an upstream sans-IO Rust privacy client**, pinned exactly (in krusty-kms or a
   published starknet-privacy crate): activation (registration), shield, private transfer and
   unshield. The client would need: (1) the tagged Poseidon hashes (identity and channel keys,
@@ -497,3 +499,48 @@ onboarding suite passes `offline`, so no UI test sends a viewing key anywhere.
    claim the key never reaches Swift/Kotlin, and §1.1 states the deviation; signed off 2026-09-24.
 8. **Unwiped key copies in the core** → `bodies.rs` (wallet-core's) builds into one sized buffer.
 9. **Stale scope after a switch** → `retain`/`reset` in the hosts and `in_scope` in the core (§5).
+
+## 11. STRK20 writes (wallet-core `v0.13.0`)
+
+The core exports registration and shield as a `Strk20ProofSession` (`prepare_strk20_registration`,
+`prepare_strk20_shield`) whose steps the apps relay, then a terminal review: a `TransferPlan` for a
+registration, a `Strk20ShieldPlan` for a shield. `privacy_capabilities()` stays all off in the
+core until the journeys and a maintainer-authorized mainnet smoke pass.
+
+**Proof host** (`Strk20ProofDriver.swift`, `Strk20ProofDriver.kt`). It relays `Post`, `Rpc` and
+`Wait` until the review, and adds three host guarantees over the core's own checks:
+
+1. A `Post` goes only inside the bundled privacy gateway, the directory of the network's
+   discovery URL in `generated/privacy.json` (`…/api/strk20/`): HTTPS, no credentials, query,
+   fragment or `..`. Anything else is a transport failure and nothing is sent. A DEBUG discovery
+   override (§1.1) moves the gateway with it, so proofs fail closed while one is set.
+2. The `Post` body is handled as the read's (§1.1, conditions 2–3): sent unread and unlogged, no
+   redirect, wiped once the exchange ends, and abandoned at the step's `deadline_ms` (the core's
+   monotonic clock, `HostClock`). An RPC read is judged late rather than cut off; the core refuses
+   an answer after its deadline either way.
+3. Every RPC step of the flow, the proof's and then the review's send plan, goes to one
+   `RpcEndpoint`: the first node that proved the chain (`SendDriver(plan:endpoint:)`).
+
+Cancelling the task, or any refusal, cancels the session, which releases its maturity claim.
+
+Since `v0.13.0` a self-shield asks the sponsor first (a `Post` with purpose `SponsorQuote`). The
+apps have no sponsored review yet, so the host never sends it: the body is wiped and the step is
+answered with a transport failure through `advance` (not `answer_sponsor_quote`), which the core
+reads as "no sponsor" and keeps the self-paid route. The terminal steps the apps have no screen
+for (`Held` and `CallSetProved`, multisig; `SponsoredShieldReview`) end the session as
+`Strk20ProofError.Refused`.
+
+**DEBUG capability switch.** `PrivacyWrites` reads `privacy_capabilities()`; a DEBUG build started
+with `-BrambleStrk20Writes` (iOS) or the boolean extra `BrambleStrk20Writes` (Android,
+`adb shell am start … --ez BrambleStrk20Writes true`) turns `can_register` and `can_shield` on, so
+the journeys can be exercised before the core does. Release builds ignore it.
+
+**Offline fixture.** `FixturePrivacyTransport` (iOS, `-BramblePrivacyFixture unregistered|registered`)
+and `androidTest/Strk20Node.kt` answer a proof session up to its review: the proving-block and
+readiness reads, the pool's key, fee and nonce, outgoing discovery and a scripted prover reply the
+core accepts: a placeholder proof whose `proof_facts` bind the pool message at the request's block,
+as wallet-core's `strk20_support::scripted_facts` does since `v0.13.0`. Other reads go to the send
+fixture node, so the review quotes a fee; every write is refused. `Strk20ProofDriverTests` (iOS)
+and `Strk20ProofDriverTest` (Android, instrumented) prepare a real registration with the core
+through it; the JVM `Strk20ProofDriverTest` covers the gateway rules and the wipe.
+

@@ -28,8 +28,15 @@ actor SendDriver {
         account: AccountRecord? = nil,
         signer: (any DeviceSigning)? = nil
     ) {
+        let bound = RpcEndpoint(network: network, transport: transport)
+        self.init(plan: plan, endpoint: bound, account: account, signer: signer)
+    }
+
+    /// Relays `plan` over an endpoint an earlier plan of the same flow bound (a STRK20 proof,
+    /// then its send), so the whole flow stays on the one node that proved the chain.
+    init(plan: TransferPlan, endpoint: RpcEndpoint, account: AccountRecord? = nil, signer: (any DeviceSigning)? = nil) {
         self.plan = plan
-        endpoint = RpcEndpoint(network: network, transport: transport)
+        self.endpoint = endpoint
         self.account = account
         self.signer = signer
     }
@@ -136,7 +143,13 @@ actor RpcEndpoint {
 
     /// Sends one step and returns the reply the plan reads; every failure is a `transportFailure`.
     func exchange(id: UInt64, body: String, purpose: RpcPurpose, write: Bool) async -> StepReply {
-        if endpoint == nil, purpose == .chainId, !write {
+        await exchange(id: id, body: body, bindsChain: purpose == .chainId, write: write)
+    }
+
+    /// `exchange` for a plan with its own purpose vocabulary (a STRK20 proof or shield plan):
+    /// `bindsChain` marks its chain-id step.
+    func exchange(id: UInt64, body: String, bindsChain: Bool, write: Bool) async -> StepReply {
+        if endpoint == nil, bindsChain, !write {
             return await bind(id: id, body: body)
         }
         // A status-only plan (activity refresh) has no ChainId step of its own: prove an
