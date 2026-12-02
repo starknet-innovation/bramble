@@ -158,6 +158,7 @@ final class MultisigIntentActionsTests: XCTestCase {
         XCTAssertNil(SignatureFragment(#"{"publicKey":"0x1","r":"0x2"}"#), "every field")
         XCTAssertNil(SignatureFragment(#"{"publicKey":"0x1","r":"0x2","s":"0x3","x":"0x4"}"#), "nothing else")
         XCTAssertNil(SignatureFragment(#"{"publicKey":"0x1","r":2,"s":"0x3"}"#), "strings only")
+        XCTAssertNil(SignatureFragment(#"{"publicKey":"0x1","r":"0x2","s":"0x3"}x"#), "one object")
 
         let first = try XCTUnwrap(SignatureFragment(texts[0]))
         let tampered = try XCTUnwrap(SignatureFragment(texts[0].replacingOccurrences(of: first.sigR, with: first.sigS)))

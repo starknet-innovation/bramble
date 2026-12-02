@@ -13,6 +13,7 @@ import org.bramble.wallet.WalletStore
 import org.bramble.wallet.ledger.DeviceSigning
 import org.bramble.wallet.ledger.LedgerSigner
 import org.json.JSONObject
+import org.json.JSONTokener
 
 // The intent card's actions beyond sign and submit (#990), with `MultisigTransactions.kt`: update
 // the network fee on a stale intent, delete one, add a pasted co-signer signature, and co-sign on
@@ -77,9 +78,10 @@ suspend fun CoordinationStore.signOnDevice(
     account: AccountRecord,
     device: DeviceSigning? = null,
 ): MultisigIntent? {
+    // The sheet first: a session opened without one would hold the signer's claim until collected.
+    val ledger = device ?: checkNotNull(LedgerSigner.shared) { "no Ledger signer" }
     val read = intentRead(intent.id)
     val signing = work { core.signMultisigIntentOnDevice(intent.id, account.id, read) }
-    val ledger = device ?: checkNotNull(LedgerSigner.shared) { "no Ledger signer" }
     val signed =
         try {
             runDeviceSigning(signing, ledger, account)
@@ -153,7 +155,9 @@ data class SignatureFragment(
 
         /** The fragment [text] holds, or null. */
         fun parse(text: String): SignatureFragment? {
-            val json = runCatching { JSONObject(text) }.getOrNull()
+            // One object and nothing after it, as `JSON.parse` and iOS read it.
+            val tokener = JSONTokener(text.trim())
+            val json = runCatching { tokener.nextValue() as? JSONObject }.getOrNull()?.takeUnless { tokener.more() }
             val values =
                 json
                     ?.takeIf { it.keys().asSequence().toSet() == FIELDS.toSet() }

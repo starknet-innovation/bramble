@@ -255,6 +255,7 @@ class MultisigTransactionsTest {
             assertNull(SignatureFragment.parse("""{"publicKey":"0x1","r":"0x2"}"""))
             assertNull(SignatureFragment.parse("""{"publicKey":"0x1","r":"0x2","s":"0x3","x":"0x4"}"""))
             assertNull(SignatureFragment.parse("""{"publicKey":"0x1","r":2,"s":"0x3"}"""))
+            assertNull(SignatureFragment.parse("""{"publicKey":"0x1","r":"0x2","s":"0x3"}x"""))
             val first = fragments[0]
             val before = intentRead(id)
             assertThrows(Exception::class.java) {
