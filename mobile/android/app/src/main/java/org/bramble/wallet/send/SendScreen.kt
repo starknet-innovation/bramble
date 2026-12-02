@@ -1,5 +1,6 @@
 package org.bramble.wallet.send
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -92,6 +93,9 @@ fun SendScreen(
         return
     }
     DisposableEffect(model) { onDispose { model.close() } }
+    // A journey its caller set up (Fund's funding Send) is drawn inside that caller's screen, so
+    // system Back takes the header's rule: a step back, nothing while the plan is mid-flight.
+    BackHandler(enabled = prepared != null) { stepBack(model, back) }
     // The address book lists the contacts as the core holds them now, not as last visited.
     LaunchedEffect(model) { store.coordination.refresh() }
     val saveContact =
