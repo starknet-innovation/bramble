@@ -10,19 +10,14 @@ extension WalletStore {
     /// A Send journey for the active account, or nil while locked. An undeployed Braavos account is
     /// refused by the core's review (`braavosDeployFirst`), which names the way out.
     /// `token` opens it on that asset (a token screen's Send); the recipient is still chosen first.
-    /// `source` sends from another of this network's records instead, with its own balances (read
-    /// by the caller) behind the amount line and the core's fee check.
-    func makeSendModel(
-        token: String? = nil,
-        source: (record: AccountRecord, balances: [String: String])? = nil
-    ) -> SendFlowModel? {
-        guard let account = source?.record ?? activeRecord else { return nil }
+    func makeSendModel(token: String? = nil) -> SendFlowModel? {
+        guard let account = activeRecord else { return nil }
         return SendFlowModel(
             core: core,
             network: networkInfo,
             account: account,
             accounts: visibleRecords,
-            balances: source?.balances ?? balances,
+            balances: balances,
             transport: rpc.transport,
             trackedTokens: portfolio.preferences.trustedTokenAddresses(network: networkInfo.network),
             openingToken: token,
@@ -33,15 +28,14 @@ extension WalletStore {
         ) { [weak self] plan in self?.plans.append(plan) }
     }
 
-    /// "Fund from this wallet" (`bindDeploymentFunding`): a Send journey from `sourceId` to the
-    /// saved multisig `recipient`, opened on the amount with the funding minimum `amount` filled in.
-    /// Send still estimates, reviews and asks to confirm, and the amount stays editable. The source's
-    /// own balances are read, so the active account is left as it is. Nil while locked, for a
-    /// record not on this network, or when that read fails.
+    /// "Fund from this wallet" (`openFunding`): makes `sourceId` the active account through the
+    /// account switcher's `select`, then opens Send from it to the saved multisig `recipient` on the
+    /// amount, with the funding minimum `amount` filled in. Send still estimates, reviews and asks
+    /// to confirm, and the amount stays editable. Nil (the caller's "Open funding transfer failed")
+    /// when the switch fails or does not land; the create flow on screen is left as it is.
     func makeFundingModel(sourceId: String, recipient: String, label: String, amount: String?) async -> SendFlowModel? {
-        guard let source = records.first(where: { $0.id == sourceId }),
-              let funds = try? await rpc.balances(of: source.address, on: networkInfo),
-              let model = makeSendModel(source: (source, funds)) else { return nil }
+        await select(id: sourceId)
+        guard activeRecord?.id == sourceId, let model = makeSendModel() else { return nil }
         model.useRecipient(recipient, label: label)
         if let amount { model.amount = amount }
         model.completesDeployment = true
