@@ -276,8 +276,9 @@ struct IntentCard: View {
                 resendArmed = false
                 changed(next)
                 return MultisigCopy.intentsFeeUpdatedReady
-            } catch let error as MultisigTxError where error.failure == .resendUnconfirmed {
-                resendArmed = true
+            } catch let error as MultisigTxError {
+                // Armed only by the resend refusal, as on Android and in the composer.
+                resendArmed = error.failure == .resendUnconfirmed
                 throw error
             }
         }
