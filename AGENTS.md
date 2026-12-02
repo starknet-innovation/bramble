@@ -59,8 +59,8 @@ bun run verify:sepolia:deploys # live Sepolia first deploy of each account type 
   - Every PR: the fast gates (lint, standards, types, every test with the coverage floor).
   - Same-repository PRs that can affect the extension: vendoring, `check:vendored`, `build`,
     `package:extension`, the Gecko pair `package:extension:firefox` + `check:firefox`, and
-    `check:audit`. A PR that only touches `*.md`, `docs/`, `apps/ui-lab` or `apps/website`
-    skips this job.
+    `check:audit`. A PR that only touches `*.md`, `docs/`, `.github/CODEOWNERS`, `apps/ui-lab`
+    or `apps/website` skips this job.
   - **Pull-request CI does not run `test:e2e`.** You run it; see "Before you open a PR".
   - Every push to `main`, and the nightly: the full `bun run check` and `test:e2e`.
 - `bun run check:vendored` is the part of `check` that needs the vendored artifacts: the Krusty,

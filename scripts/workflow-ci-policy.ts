@@ -100,9 +100,9 @@ export const ciFailures = (source: string): string[] => {
   requireText(
     failures,
     changes,
-    `            const LIGHT_PATHS = [/\\.md$/, /^docs\\//, /^apps\\/(ui-lab|website)\\//];
+    `            const LIGHT_PATHS = [/\\.md$/, /^docs\\//, /^\\.github\\/CODEOWNERS$/, /^apps\\/(ui-lab|website)\\//];
 `,
-    "changes may exempt only documentation and the standalone apps from release-validation",
+    "changes may exempt only documentation, CODEOWNERS and the standalone apps from release-validation",
   );
   requireText(
     failures,
