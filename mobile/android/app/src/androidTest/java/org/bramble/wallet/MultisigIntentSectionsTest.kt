@@ -6,15 +6,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
-import androidx.compose.ui.test.hasAnyAncestor
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasSetTextAction
-import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createComposeRule
-import androidx.compose.ui.test.onNode
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performTextInput
+import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.action.ViewActions.replaceText
+import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.bramble.wallet.coordination.DeleteIntentButton
 import org.bramble.wallet.coordination.MultisigCopy
@@ -44,9 +42,9 @@ class MultisigIntentSectionsTest {
         rule.setContent { BrambleTheme { SignaturePasteSection(busy = false) { added += it } } }
         tap(MultisigCopy.collabAddTitle)
         rule.onAllNodes(hasText(MultisigCopy.collabVerifyAdd) and hasClickAction())[0].assertIsNotEnabled()
-        // The tag sits on the field's wrapper column, so type into the editable node under it.
-        val field = hasSetTextAction() and hasAnyAncestor(hasTestTag("multisig-signature-fragment"))
-        rule.onNode(field).performTextInput("{}")
+        // The field is a platform view, not a Compose node: type through Espresso, as Robot.typeSecret does.
+        onView(withContentDescription(MultisigCopy.collabFragment)).perform(replaceText("{}"))
+        rule.waitForIdle()
         rule.onAllNodes(hasText(MultisigCopy.collabVerifyAdd) and hasClickAction())[0].assertIsEnabled()
         tap(MultisigCopy.collabVerifyAdd)
         assertEquals(listOf("{}"), added)
