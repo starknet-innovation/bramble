@@ -165,8 +165,8 @@ authorization (`docs/accounts.md` §2.7a). Not yet: private-key import and Braav
    notice. The discovery endpoint is overridable for testing and OHTTP networks are refused.
    **Decided:** the owner approved the viewing-key exemption (Security posture, docs §1.1).
    Registration, shield, private transfer and unshield: wallet-core `v0.12.0` exports them; the
-   apps' proof host, DEBUG switch and activation journey are in place (`docs/privacy.md` §11);
-   shield, private send and unshield follow.
+   apps' proof host, DEBUG switch, activation and self-paid shield are in place (`docs/privacy.md`
+   §11); sponsored shield (wallet-core `v0.13.0`), private send and unshield follow.
 
 **Phase 2 — feature parity.**
 - *Portfolio and activity — done* (`docs/portfolio-activity.md`). Fiat prices in USD/EUR/GBP with

@@ -18,6 +18,7 @@ import org.bramble.core.DeploymentState
 import org.bramble.core.InternalException
 import org.bramble.core.NetworkInfo
 import org.bramble.core.SecurityStatus
+import org.bramble.core.Strk20ShieldPlan
 import org.bramble.core.TransferPlan
 import org.bramble.core.WalletCore
 import org.bramble.core.WalletStatus
@@ -85,6 +86,12 @@ class WalletStore(
     internal var nftGalleryRevision by mutableStateOf(0)
     internal var nftGallery by mutableStateOf<org.bramble.wallet.nft.AccountNftGallery?>(null)
     internal val plans = mutableListOf<TransferPlan>()
+
+    /** Open STRK20 shield plans, closed on lock like [plans]. */
+    internal val shieldPlans = mutableListOf<Strk20ShieldPlan>()
+
+    /** The token a token screen's Shield hands to the privacy journey; null shields STRK. */
+    internal var shieldToken: String? = null
 
     /**
      * Chain reads for deployment state, deployment and activity observation. HTTPS in the app;
@@ -273,6 +280,8 @@ class WalletStore(
         session.end()
         plans.forEach { it.cancel() }
         plans.clear()
+        shieldPlans.forEach { it.cancel() }
+        shieldPlans.clear()
         LedgerSigner.shared?.close()
         deployment = DeploymentState.UNKNOWN
         observationTicker?.cancel()

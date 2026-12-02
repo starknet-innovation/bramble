@@ -277,6 +277,8 @@ const WRITE_KEYS: Readonly<Record<string, UiMessageKey>> = {
   reviewMaxFee: "review.privacy.maxFee",
   reviewNetwork: "review.privacy.network",
   reviewOutcome: "review.privacy.outcome",
+  reviewPoolFee: "review.privacy.poolFee",
+  reviewPoolFeeValue: "review.privacy.poolFeeValue",
   reviewPool: "review.privacy.pool",
   reviewPublicAccountTransaction: "review.privacy.publicAccountTransaction",
   reviewRegistrationPublic: "review.privacy.registrationPublic",
@@ -292,6 +294,17 @@ const WRITE_KEYS: Readonly<Record<string, UiMessageKey>> = {
   taskReviewComplete: "privacy.task.reviewComplete",
   workingBody: "privacy.working.body",
   workingTitle: "privacy.working.title",
+  reviewAmount: "review.send.amount",
+  shieldAmount: "send.mode.shield.amount",
+  shieldConfirm: "review.send.confirm.shield",
+  shieldFailed: "send.mode.shield.failed",
+  shieldNote: "review.send.note.shield",
+  shieldPreparing: "send.mode.shield.preparing",
+  shieldReceipt: "send.receipt.shielded",
+  shieldReview: "send.mode.shield.review",
+  shieldReviewTitle: "review.send.title.shield",
+  shieldSuccess: "send.mode.shield.success",
+  shieldWorking: "send.mode.shield.working",
 };
 
 /** Fills every `{name}` placeholder with itself, so `t` returns the catalog's template. */

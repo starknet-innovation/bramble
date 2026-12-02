@@ -202,9 +202,12 @@ final class Strk20Activation {
         stage = .failure(FriendlyError.message(Self.raw(error) ?? ""), unknown: false, retry: Self.retries(error))
     }
 
-    /// `formatFri`: a `0x` FRI amount as STRK with at most six fraction digits.
+    /// `formatFri`: a FRI amount (`0x` hex, as the read reports it, or base 10, as the shield review
+    /// does) as STRK with at most six fraction digits; nil for zero or a malformed amount.
     static func strk(fri: String) -> String? {
-        guard let decimal = decimal(hex: fri), decimal != "0",
+        let digits = fri.allSatisfy { $0.isASCII && $0.isNumber } ? fri : nil
+        let decimal = fri.hasPrefix("0x") ? decimal(hex: fri) : digits
+        guard let decimal, decimal.contains(where: { $0 != "0" }),
               let text = try? formatTokenAmount(raw: decimal, decimals: friDecimals, maxFraction: friFractionDigits)
         else { return nil }
         return "\(text) STRK"

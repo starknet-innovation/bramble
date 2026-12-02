@@ -166,7 +166,7 @@ private fun Wait(
 
 /** `privacyLivenessText`: the phase and elapsed time once the core reports one, then the hint. */
 @Composable
-private fun Liveness(progress: Strk20Progress?) {
+internal fun Liveness(progress: Strk20Progress?) {
     val started = remember { SystemClock.elapsedRealtime() }
     var now by remember { mutableLongStateOf(started) }
     LaunchedEffect(Unit) {
@@ -294,7 +294,7 @@ private fun ReviewHead() {
 
 /** `label · value` rows on a panel. */
 @Composable
-private fun Rows(rows: List<Pair<String, String>>) {
+internal fun Rows(rows: List<Pair<String, String>>) {
     val skin = LocalSkin.current
     Column(
         Modifier.fillMaxWidth().background(skin.panel, RoundedCornerShape(BrambleRadius.lg)).padding(BrambleSpace.md),

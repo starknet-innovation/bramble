@@ -577,3 +577,31 @@ Gaps the core owns: the registration `Review` does not carry the pool fee it app
 re-reads the fee before it approves, so the apps show no pool-fee row rather than the reading's
 earlier figure (the extension shows one, and the fee-dependent outcome sentence). There is no
 activation-specific activity row beyond the plan's summary ("Activated private balances").
+
+**Shield, self-paid** (`Strk20Shield.swift` / `.kt`, `Strk20ShieldView.swift`, `Strk20ShieldScreen.kt`).
+Token detail's Shield (with the capability on) hands its token to the journey (`shieldToken` on the
+store); the journey opens the shield when the core answers `Unsupported` and either a token was
+handed over or the reading is settled registered. A first shield of an unregistered account also
+registers: the core sets `activates`, and the review shows the public-registration panel. The
+amount is in token units (`prepareStrk20Shield`, recipient nil, so it credits this account). The
+proof host relays the session to `ShieldReview`; the model then relays the `Strk20ShieldPlan`'s
+`Send` steps on the proof's endpoint and its `Check` steps through `Strk20ProofDriver.check`
+(same node, judged at the step deadline). The review reads the core's `Strk20ShieldReview`:
+amount, maximum network fee, pool fee (base-10 FRI here, hex in the read), the extension's review
+note, the send review's affordability shortfall and risk flags (`TransferReview`), and "Confirm
+and shield". Outcomes follow activation's rules: only an accepted answer is "Shield complete" (then
+private and public balances re-read); pending or a lost broadcast is Status unknown. A check
+refused at Confirm (balances or pool fees changed) reads its refusal, not a lock. Refusals, the
+Stranded no-retry rule, leaving mid-proof and the double-tap guard are activation's. Shield plans
+are tracked on the store and closed on lock.
+Not built: a sponsored shield. `v0.13.0` asks the sponsor during a self-shield; the host never
+sends that quote (see the proof host above), so the core always offers the self-paid route and
+`SponsoredShieldReview` is never reached. Also not built: shielding to another account; and the extension's Send-screen shield mode
+(`transferModeFor`) — mobile has a dedicated shield screen, so there is no mode to derive.
+Tests: `Strk20ShieldTests` (iOS) and `Strk20ShieldTest` (Android, instrumented) prove a first
+shield to its review, refuse a broadcast the fixture rejects, refuse a pool key that is not this
+account's (`ForeignShieldRegistration`), refuse a malformed amount, and (iOS) abandon a proof when
+the screen leaves;
+`PrivacyFlowTests.testAFirstShieldFromTokenDetailReachesItsReview` drives the iOS UI to the
+review. A registered account's shield review is not covered offline: it needs the account's real
+pool key, which only the core derives.

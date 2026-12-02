@@ -106,6 +106,22 @@ final class PrivacyFlowTests: XCTestCase {
         snapshot(app, "privacy-activate-review")
     }
 
+    /// With the DEBUG writes switch, token detail's Shield opens the shield; a first shield also
+    /// activates, and the review stops before anything is confirmed.
+    func testAFirstShieldFromTokenDetailReachesItsReview() {
+        let app = launch(node: "ready", privacy: "unregistered", extra: ["-BrambleStrk20Writes"])
+        openToken(app, "STRK")
+        tap(app.buttons["Shield"])
+        let field = app.textFields["Amount to shield"]
+        UITest.wait(field)
+        tap(field)
+        field.typeText("1")
+        tap(app.buttons["Review shield"])
+        XCTAssertTrue(app.buttons["Confirm and shield"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["6 STRK from public STRK"].exists)
+        snapshot(app, "privacy-shield-review")
+    }
+
     func testServiceFailureOffersARetry() {
         let app = launch(node: "ready", privacy: "service-failed")
         XCTAssertTrue(app.buttons["Private balances, Try again"].waitForExistence(timeout: 20))

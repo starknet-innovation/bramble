@@ -45,6 +45,29 @@ extension WalletStore {
         )
     }
 
+    /// A self-paid shield of `tokenAddress` (STRK when nil) for the active account; nil while
+    /// locked or for a token this network does not bundle. Its plan is tracked for lock.
+    func makeShield(tokenAddress: String?) -> Strk20Shield? {
+        let info = networkInfo
+        guard let account = activeRecord,
+              let token = info.tokens.first(where: { token in
+                  tokenAddress.map { $0.lowercased() == token.address.lowercased() } ?? (token.symbol == "STRK")
+              })
+        else { return nil }
+        return Strk20Shield(
+            core: core,
+            network: info,
+            account: account,
+            token: token,
+            transports: PrivacyTransports.launch(rpc: rpc.transport),
+            track: { [weak self] plan in self?.shieldPlans.append(plan) },
+            shielded: { [weak self] in
+                await self?.refreshPrivacy()
+                await self?.refreshBalances()
+            }
+        )
+    }
+
     var shieldTileState: ShieldTile {
         shieldTile(
             network: network,

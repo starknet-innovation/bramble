@@ -61,6 +61,10 @@ final class WalletStore {
     /// Open transfer plans, closed on lock (defence in depth: the core refuses them anyway).
     var nftGallery: AccountNftGallery?
     var plans: [TransferPlan] = []
+    /// Open STRK20 shield plans, closed on lock like `plans`.
+    var shieldPlans: [Strk20ShieldPlan] = []
+    /// The token a token screen's Shield hands to the privacy journey; nil shields STRK.
+    var shieldToken: String?
     /// When each observed record was last read (ms), so reconciliation keeps the extension's cadence.
     var observedAtMs: [String: UInt64] = [:]
     /// Ticks `observeActivity` while the wallet is open (WalletStore+Send.swift); cancelled on lock.
@@ -207,6 +211,8 @@ final class WalletStore {
         privacy.reset()
         plans.forEach { $0.cancel() }
         plans = []
+        shieldPlans.forEach { $0.cancel() }
+        shieldPlans = []
         LedgerSigner.shared.close()
         observedAtMs = [:]
         deployment = .unknown
