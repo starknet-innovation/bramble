@@ -141,7 +141,8 @@ bun run check:extension
 bun test
 ```
 
-The full `bun run check` (plus `vendor:argent`, `build`, `test:e2e`) runs in CI.
+The full `bun run check` (plus `vendor:argent`, `build`, `test:e2e`) runs in CI on every push
+to `main`; pull-request CI runs a scoped subset and leaves `test:e2e` to the author.
 
 ## 3. Cutting a release (tag on `main`)
 

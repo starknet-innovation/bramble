@@ -211,6 +211,20 @@ const cases = [
     failure:
       "release-validation must keep a timeout so a hung run cannot hold the self-hosted runner",
   },
+  {
+    name: "rejects a push to main that skips the E2E suite",
+    workflow: "ci.yml",
+    search: "      - run: bun run test:e2e\n        if: github.event_name == 'push'\n",
+    replacement: "      - run: bun run test:e2e\n        if: false\n",
+    failure: "release-validation must run the E2E suite on every push to main",
+  },
+  {
+    name: "rejects dropping the local E2E advisory",
+    workflow: "ci.yml",
+    search: 'if (!/- \\[x\\] `bun run test:e2e` passes/i.test(pr.body || "")) {',
+    replacement: "if (false) {",
+    failure: "pr-guards must warn when a pull request does not report a local E2E run",
+  },
 ] as const;
 
 describe("trunk-based workflow policy", () => {

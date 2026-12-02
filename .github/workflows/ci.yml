@@ -25,9 +25,12 @@ name: CI
 #                        contracts/SDKs, build, package, E2E, dependency audit,
 #                        Firefox validation). A push to `main` runs all of it,
 #                        including the full `bun run check`. A same-repository
-#                        PR runs the same steps except that `bun run check` is
-#                        replaced by `check:vendored`: the fast gates already
-#                        ran everything else in `check` on this commit. Fork
+#                        PR runs the same steps with two exceptions. `bun run
+#                        check` is replaced by `check:vendored`: the fast gates
+#                        already ran everything else in `check` on this commit.
+#                        And the Playwright E2E suite does not run: the author
+#                        runs `bun run test:e2e` locally and reports the result
+#                        in the PR (AGENTS.md, "Before you open a PR"). Fork
 #                        PRs skip it (the self-hosted runner never executes
 #                        fork code); their merge commit is validated by the
 #                        push run on `main`.
@@ -96,6 +99,12 @@ jobs:
             //    serves (`#N` or `Closes/Fixes/Resolves #N`).
             if (!/#\d+\b/.test(text)) {
               warn("Linked-issue (advisory): no `#N` issue reference in the title or body. Link the issue this PR serves (`Closes #N`).");
+            }
+
+            // 3. Local-E2E advisory. Pull-request CI does not run the Playwright
+            //    suite; the author runs it and ticks the template's box.
+            if (!/- \[x\] `bun run test:e2e` passes/i.test(pr.body || "")) {
+              warn("Local E2E (advisory): the `bun run test:e2e` passes box is not ticked. CI does not run E2E on pull requests: run it locally and tick the box, or say in the PR why it does not apply.");
             }
 
             const s = core.summary.addHeading("PR advisories", 3);
@@ -288,7 +297,11 @@ jobs:
       # Terminal shares the root lockfile but remains a standalone dapp; verify
       # its production bundle before the extension release pipeline.
       - run: bun run --filter @bramble/terminal build
+      # E2E runs on pushes to `main` (and nightly), not on pull requests: the
+      # PR author runs it locally and reports the result in the PR, so the
+      # browser is only needed on a push.
       - run: bun run test:e2e:install
+        if: github.event_name == 'push'
       - run: bun run check:files
       - run: bun run vendor:argent
       - run: bun run vendor:privacy
@@ -305,6 +318,7 @@ jobs:
         if: github.event_name == 'push'
       - run: bun run build
       - run: bun run test:e2e
+        if: github.event_name == 'push'
       - run: bun run package:extension
       - run: bun run package:extension:firefox
       # Mozilla's own validator, the one addons.mozilla.org runs at submission.

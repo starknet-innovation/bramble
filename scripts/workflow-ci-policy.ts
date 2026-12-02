@@ -8,7 +8,9 @@
  * `main`, never on a fork PR's code on the self-hosted runner. A PR skips it
  * only when `changes` positively reports that no changed path can affect the
  * extension, and a PR run may replace `bun run check` only with
- * `check:vendored`, the part of it the fast gates cannot run.
+ * `check:vendored`, the part of it the fast gates cannot run. Pull requests do
+ * not run the E2E suite (the author runs it locally and reports it), so the
+ * push to `main` must, and `pr-guards` warns when the report is missing.
  */
 import { forbidText, jobBody, requireText } from "./workflow-policy-text";
 
@@ -135,6 +137,22 @@ export const ciFailures = (source: string): string[] => {
         if: github.event_name == 'push'
 `,
     "release-validation must run the full check on every push to main",
+  );
+  // E2E left pull-request CI for a local run by the author, so the push to
+  // `main` is the first place CI runs it and must never lose it.
+  requireText(
+    failures,
+    validation,
+    `      - run: bun run test:e2e
+        if: github.event_name == 'push'
+`,
+    "release-validation must run the E2E suite on every push to main",
+  );
+  requireText(
+    failures,
+    guards,
+    "- \\[x\\] `bun run test:e2e` passes",
+    "pr-guards must warn when a pull request does not report a local E2E run",
   );
   requireText(
     failures,

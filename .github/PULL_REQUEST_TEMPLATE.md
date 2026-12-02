@@ -15,7 +15,7 @@
 ## Checks
 
 - [ ] `bun run check` passes
-- [ ] `bun run test:e2e` passes
+- [ ] `bun run test:e2e` passes <!-- CI does not run E2E on pull requests: run it locally (`bun run test:e2e:build`) and tick this, or say why it does not apply. -->
 - [ ] Tests are included for the behavior changed (storage/permissions/signing/migration changes require tests)
 - [ ] No lint or type suppressions added (`@ts-ignore`, `biome-ignore`, etc.)
 - [ ] All changed files stay under the 500-line cap
