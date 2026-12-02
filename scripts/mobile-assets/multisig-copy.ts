@@ -10,6 +10,7 @@
  * (`MultisigIntentReview`) and are shown verbatim.
  */
 // Not a package export: the English catalog, read here only to pin the mobile copy to it.
+import { multisigMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/multisig";
 import { multisigSetupMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/multisig-setup";
 import { multisigSignerMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/multisig-signers";
 import { reviewStepsMultisigMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-steps-multisig";
@@ -99,8 +100,12 @@ const SETUP_PREFIXES = [
 ] as const;
 const SETUP_SINGLES = [
   "multisig.add.subtitle",
+  "multisig.list.create",
   "multisig.signers.addParticipant",
   "multisig.signers.copyKey",
+  "multisig.sync.none",
+  "multisig.sync.updatedMany",
+  "multisig.sync.updatedOne",
 ] as const;
 
 // `multisig.participant.familyAccount` → `participantFamilyAccount`;
@@ -112,10 +117,12 @@ const setupName = (key: string): string =>
     .map((part, index) => (index === 0 ? part : `${part[0]?.toUpperCase() ?? ""}${part.slice(1)}`))
     .join("");
 
-/** The create flow's English strings (participants, approval, fund, deploy), keyed by name. */
+/** The create flow's English strings (participants, approval, fund, deploy) and a shared
+ * account's sync result, keyed by name. */
 const multisigSetupCopy = (): Readonly<Record<string, string>> =>
   Object.fromEntries(
     Object.entries({
+      ...multisigMessages.en,
       ...multisigSetupMessages.en,
       ...multisigSignerMessages.en,
       ...reviewStepsMultisigMessages.en,

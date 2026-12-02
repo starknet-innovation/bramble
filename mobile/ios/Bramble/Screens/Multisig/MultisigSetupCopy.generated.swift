@@ -59,6 +59,7 @@ enum MultisigSetupCopy {
     static let fundQrLabel = "Multisig funding address"
     static let fundSendAtLeast = "Send at least {minimum} to this address. You can close this screen and resume later."
     static let fundTitle = "Fund this multisig"
+    static let listCreate = "Create a multisig account"
     static let participantAccountAddress = "Account address"
     static let participantAddFullContact = "Add full contact"
     static let participantAddKey = "Add public key"
@@ -134,4 +135,7 @@ enum MultisigSetupCopy {
     static let stepDeploy = "Deploy"
     static let stepFund = "Fund"
     static let stepParticipants = "Participants"
+    static let syncNone = "No new co-signer updates"
+    static let syncUpdatedMany = "{count} signing intents updated. Review them in Intents"
+    static let syncUpdatedOne = "{count} signing intent updated"
 }

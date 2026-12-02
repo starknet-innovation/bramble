@@ -191,7 +191,8 @@ final class NostrMultisigFlowTests: XCTestCase {
         return short("0x" + String(repeating: "0", count: max(0, 64 - digits.count)) + digits)
     }
 
-    /// The saved setup is listed; its co-signer's gift wrap arrives as one held update.
+    /// The saved setup is listed. Its co-signer's gift wrap is received but carries no intent to
+    /// import, so the result is the extension's `multisig.sync.none`.
     private func savedSetupUpdates(_ app: XCUIApplication, _ fixture: Fixture) {
         let row = app.buttons[storedShort(fixture.predictedAddress)]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
@@ -199,7 +200,7 @@ final class NostrMultisigFlowTests: XCTestCase {
         tap(row, in: app)
         tap(app.buttons["Transactions"], in: app)
         tap(app.buttons["Check for updates"], in: app)
-        expect("1 co-signer update received. Open them after the next Bramble update.", in: app, timeout: 30)
+        expect("No new co-signer updates", in: app, timeout: 30)
         snapshot(app, "co-signer-updates")
         tap(app.buttons["Deploy"], in: app)
         expect("Complete multisig setup", in: app)

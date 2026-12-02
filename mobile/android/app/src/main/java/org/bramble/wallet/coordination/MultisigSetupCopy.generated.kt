@@ -59,6 +59,7 @@ object MultisigSetupCopy {
     const val fundQrLabel = "Multisig funding address"
     const val fundSendAtLeast = "Send at least {minimum} to this address. You can close this screen and resume later."
     const val fundTitle = "Fund this multisig"
+    const val listCreate = "Create a multisig account"
     const val participantAccountAddress = "Account address"
     const val participantAddFullContact = "Add full contact"
     const val participantAddKey = "Add public key"
@@ -134,4 +135,7 @@ object MultisigSetupCopy {
     const val stepDeploy = "Deploy"
     const val stepFund = "Fund"
     const val stepParticipants = "Participants"
+    const val syncNone = "No new co-signer updates"
+    const val syncUpdatedMany = "{count} signing intents updated. Review them in Intents"
+    const val syncUpdatedOne = "{count} signing intent updated"
 }
