@@ -88,6 +88,10 @@ Trunk-based: `main` is the only long-lived branch and is always releasable. Full
   explicitly asks for that specific action. Merging and tagging are the developer's call.
 - For signing, vault, background, provider, privacy, or workflow changes, say in the PR
   that a human review is recommended before merge.
+- Members of the `wallet-merge-team` may merge their own PR without a review once the checks
+  are green; everyone else needs one code-owner approval (`DEVELOPMENT.md`, "Review"). That
+  changes who presses merge, not the rule above: an agent still merges only when the user
+  explicitly asks for that merge, and still recommends a review for the sensitive areas.
 
 ## Before you open a PR
 
