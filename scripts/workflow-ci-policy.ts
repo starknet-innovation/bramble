@@ -71,9 +71,10 @@ export const ciFailures = (source: string): string[] => {
     `if: >-
       (github.event_name == 'push' ||
       (github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository))
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'))
 `,
-    "release-validation must run only on pushes to main and same-repository pull requests",
+    "release-validation must run only on pushes to main and same-repository, non-Dependabot pull requests",
   );
   forbidText(
     failures,

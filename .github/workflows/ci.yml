@@ -193,13 +193,16 @@ jobs:
   # same-repository PR into `main` and on every push to `main` (the post-merge
   # validation of exactly what landed, including fork PRs' merge commits).
   # A PR head from a fork never reaches the self-hosted runner: the fork guard
-  # below admits only PRs whose head lives in this repository. A push to
+  # below admits only PRs whose head lives in this repository. Dependabot PRs
+  # also stay off it: they propose unreviewed dependency code, so, like fork
+  # PRs, they are validated by the post-merge push run. A push to
   # `main` is trusted (it is the merged result of a PR that passed CI).
   release-validation:
     if: >-
       (github.event_name == 'push' ||
       (github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository))
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.user.login != 'dependabot[bot]'))
     runs-on:
       - codebuild-gha-runner-mc-wallet-${{ github.run_id }}-${{ github.run_attempt }}
     steps:

@@ -87,7 +87,16 @@ const cases = [
     workflow: "ci.yml",
     search: "      (github.event_name == 'push' ||\n",
     replacement: "      (github.event_name != '' ||\n",
-    failure: "release-validation must run only on pushes to main and same-repository pull requests",
+    failure:
+      "release-validation must run only on pushes to main and same-repository, non-Dependabot pull requests",
+  },
+  {
+    name: "rejects release validation on Dependabot pull requests",
+    workflow: "ci.yml",
+    search: " &&\n      github.event.pull_request.user.login != 'dependabot[bot]'))\n",
+    replacement: "))\n",
+    failure:
+      "release-validation must run only on pushes to main and same-repository, non-Dependabot pull requests",
   },
   {
     name: "rejects CI re-running on pull request edits",
@@ -130,7 +139,8 @@ const cases = [
     search: "    if: >-\n      (github.event_name == 'push' ||\n",
     replacement:
       "    if: >-\n      github.event.action != 'edited' &&\n      (github.event_name == 'push' ||\n",
-    failure: "release-validation must run only on pushes to main and same-repository pull requests",
+    failure:
+      "release-validation must run only on pushes to main and same-repository, non-Dependabot pull requests",
   },
   {
     name: "rejects self-hosted release validation that persists the checkout token",
