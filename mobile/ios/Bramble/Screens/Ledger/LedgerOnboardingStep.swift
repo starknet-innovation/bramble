@@ -30,7 +30,7 @@ struct LedgerOnboardingStep: View {
     }
 }
 
-/// Add account's "Ledger account" (Bramble's scheme) and Import's "Ready Ledger account"
+/// Add account's "Ledger account" (Bramble's scheme) and Import's "Ready or Braavos Ledger account"
 /// (Ready's): connect, pick, then add the picks to the wallet.
 struct LedgerAddAccountFlow: View {
     @Environment(WalletStore.self) private var store
@@ -76,6 +76,7 @@ struct LedgerAddAccountFlow: View {
                 model?.close()
                 added()
             } catch {
+                model?.markHeld(store.heldAddresses)
                 store.toast = describe(error)
                 adding = false
             }

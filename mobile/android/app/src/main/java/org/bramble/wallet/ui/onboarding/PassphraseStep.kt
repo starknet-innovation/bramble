@@ -55,7 +55,6 @@ fun PassphraseStep(
     back: () -> Unit,
     submit: suspend (String) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
     var passphrase by remember { mutableStateOf("") }
     var confirmation by remember { mutableStateOf("") }
     var revealed by remember { mutableStateOf(false) }
@@ -95,22 +94,38 @@ fun PassphraseStep(
             }
         },
         cta = {
-            PillButton(
-                if (path == OnboardingPath.RECOVER) "Find your accounts" else "Continue",
-                busy = store.busy,
-                enabled = ready,
-            ) {
-                scope.launch {
-                    runCatching { submit(passphrase) }
-                        .onSuccess {
-                            passphrase = ""
-                            confirmation = ""
-                            revealed = false
-                        }.onFailure(store::showError)
-                }
+            PassphraseAction(store, path, ready) {
+                submit(passphrase)
+                passphrase = ""
+                confirmation = ""
+                revealed = false
             }
         },
     )
+}
+
+@Composable
+private fun PassphraseAction(
+    store: WalletStore,
+    path: OnboardingPath,
+    ready: Boolean,
+    submit: suspend () -> Unit,
+) {
+    val scope = rememberCoroutineScope()
+    var submitting by remember { mutableStateOf(false) }
+    PillButton(
+        if (path == OnboardingPath.RECOVER) "Find your accounts" else "Continue",
+        busy = store.busy || submitting,
+        enabled = ready,
+    ) {
+        if (!submitting) {
+            submitting = true
+            scope.launch {
+                runCatching { submit() }.onFailure(store::showError)
+                submitting = false
+            }
+        }
+    }
 }
 
 /** `.password-requirement`: a 4dp track filled by the meter ratio in the band's colour. */

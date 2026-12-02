@@ -18,11 +18,12 @@ struct WalletShell: View {
         case allowances(AllowanceView?)
         /// Staking (M21), offered only where the core's policy allows it.
         case staking
-        case browser
+        case browser, nfts
     }
 
     @Environment(WalletStore.self) private var store
     @Environment(\.skin) private var skin
+    // A window resize must preserve this path and the Send plan owned by its destination.
     @State private var flows: [Flow] = []
     @State private var accountsOpen = false
 
@@ -50,15 +51,17 @@ struct WalletShell: View {
                     }
                 }
                 .padding(BrambleMetrics.Screen.shellPadding)
-                // `.screen:not(.flow)`: clear the floating dock's footprint.
-                .padding(.bottom, BrambleMetrics.Dock.height + BrambleSpace.lg)
+                // Keep breathing room after the last row above the dock.
+                .padding(.bottom, BrambleSpace.lg)
             }
             .refreshable {
                 await store.refreshBalances()
                 if store.tab == .activity { await store.portfolio.refreshActivity(force: true) }
             }
             .background(skin.bg.ignoresSafeArea())
-            .overlay(alignment: .bottom) { Dock(tab: $store.tab).padding(.bottom, BrambleMetrics.Dock.offset) }
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Dock(tab: $store.tab).padding(.bottom, BrambleMetrics.Dock.offset)
+            }
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(for: Flow.self) { flow in
                 destination(flow)
@@ -161,6 +164,12 @@ struct WalletShell: View {
 
         case .browser:
             BrowserView { flows.removeLast() }
+
+        case .nfts:
+            if store.nftsVisible, let account = store.activeRecord {
+                NftGalleryScreen(account: account) { flows.removeAll(); store.tab = .activity }
+                    .id(account.id)
+            }
         }
     }
 }

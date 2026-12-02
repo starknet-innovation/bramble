@@ -73,7 +73,7 @@ private fun ProposalScreen(
     Page(store, copy.title, record?.let(::multisigDisplayName), back) {
         val proposed = intent
         if (proposed != null) {
-            IntentCard(store, proposed) { intent = it }
+            IntentCard(store, proposed, back) { intent = it }
         } else if (record != null) {
             val control =
                 ProposalControl(busy, armed) { request ->
@@ -235,7 +235,7 @@ internal fun MultisigImportScreen(
     Page(store, MultisigTxText.IMPORT_TRANSACTION, record?.let(::multisigDisplayName), back) {
         val imported = intent
         if (imported != null) {
-            IntentCard(store, imported) { intent = it }
+            IntentCard(store, imported, back) { intent = it }
         } else if (record != null) {
             BrambleField(
                 MultisigTxText.INTENT_PACKAGE,
@@ -280,7 +280,7 @@ internal fun MultisigIntentScreen(
     Page(store, MultisigTxText.REVIEWED, record?.let(::multisigDisplayName), back) {
         val shown = intent
         if (shown != null) {
-            IntentCard(store, shown) { intent = it }
+            IntentCard(store, shown, back) { intent = it }
         } else if (loaded) {
             Caption(MultisigTxText.GONE)
         }

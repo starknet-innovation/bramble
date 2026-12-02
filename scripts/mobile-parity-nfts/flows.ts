@@ -190,6 +190,7 @@ export const computeDiscover = async () => {
     starkscanPosition("2", { tokenAddress: LEGACY721 }),
     starkscanPosition("3", { tokenAddress: NOT_NFT }),
   ];
+  const indexerUrl = "https://indexer.example/api";
   const CASES: readonly DiscoverCase[] = [
     {
       contracts: chain,
@@ -243,7 +244,7 @@ export const computeDiscover = async () => {
     {
       contracts: chain,
       http: (url) =>
-        url.startsWith("https://indexer.example")
+        url === `${indexerUrl}/accounts/${owner.address}/nfts?network=SN_MAIN`
           ? {
               body: [
                 { contract_address: ERC721, token_id: "1" },
@@ -252,7 +253,7 @@ export const computeDiscover = async () => {
             }
           : "transport",
       name: "a saved indexer URL replaces Starkscan",
-      preferences: (store) => store.setNftIndexerUrl({ url: "https://indexer.example/api" }),
+      preferences: (store) => store.setNftIndexerUrl({ url: indexerUrl }),
     },
     {
       contracts: chain,

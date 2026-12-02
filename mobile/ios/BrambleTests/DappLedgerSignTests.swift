@@ -106,7 +106,7 @@ final class DappLedgerSignTests: XCTestCase {
             family: .openZeppelin,
             keys: [LedgerKey(scheme: .bramble, accountIndex: 0, publicKeyX: Self.key0)]
         ).first)
-        let record = try core.createLedgerWallet(password: testPassword, request: candidate.request)
+        let record = try core.createLedgerWallet(password: testPassword, request: candidate.request, activity: [])
         let script = try recordedLedgerExchanges(bundle: Bundle(for: Self.self))
         let hashRequest = try hexBytes(Self.transferHashRequest)
         let replay = ReplayLedgerDevice(script: script)

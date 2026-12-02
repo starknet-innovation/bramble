@@ -33,6 +33,7 @@ import org.bramble.wallet.design.MenuGroup
 import org.bramble.wallet.design.MenuRow
 import org.bramble.wallet.design.fillPress
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.nft.nftsVisible
 import org.bramble.wallet.staking.StakingCopy
 import org.bramble.wallet.stakingAvailable
 import org.bramble.wallet.strkFunded
@@ -82,6 +83,9 @@ fun HomeScreen(
                     org.bramble.wallet.privacy
                         .PrivacyRetryRow(store)
                 }
+        }
+        if (store.nftsVisible) {
+            MenuGroup { MenuRow(BrambleIconName.IMAGE, "NFTs", onClick = actions.nfts) }
         }
         // Where the core's staking policy is on (Mainnet): the extension's Staking tab.
         if (store.stakingAvailable) {
@@ -134,6 +138,7 @@ private fun ActionRow(
  * @property openToken opens a tracked token's detail by its token id.
  * @property manageTokens opens the token list (Manage tokens).
  * @property staking opens staking, offered only where the core's policy has it on.
+ * @property nfts opens the NFT gallery when preview and display are enabled.
  */
 data class HomeActions(
     val receive: () -> Unit,
@@ -143,6 +148,7 @@ data class HomeActions(
     val openToken: (String) -> Unit,
     val manageTokens: () -> Unit,
     val staking: () -> Unit = {},
+    val nfts: () -> Unit = {},
 )
 
 /** A disabled action tile's opacity. */

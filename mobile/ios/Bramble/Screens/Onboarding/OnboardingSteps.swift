@@ -144,6 +144,7 @@ struct PassphraseStep: View {
     let submit: (String) async throws -> Void
     @State private var passphrase = ""
     @State private var confirmation = ""
+    @State private var submitting = false
     @FocusState private var focus: Field?
 
     private enum Field { case passphrase, confirmation }
@@ -180,8 +181,11 @@ struct PassphraseStep: View {
                 PassphraseMeter(strength: strength, status: meterStatus(strength, matches: matches), ready: matches)
             }
         } cta: {
-            PillButton(path == .recover ? "Find your accounts" : "Continue", busy: store.busy) {
+            PillButton(path == .recover ? "Find your accounts" : "Continue", busy: store.busy || submitting) {
+                guard !submitting else { return }
+                submitting = true
                 Task {
+                    defer { submitting = false }
                     do {
                         try await submit(passphrase)
                         passphrase = ""

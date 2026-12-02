@@ -211,6 +211,11 @@ private fun FlowScreen(
                 .AllowancesScreen(store, viewActivity = arguments.showActivity, back = pop)
         }
 
+        Flow.NFTS -> {
+            org.bramble.wallet.nft
+                .NftGalleryScreen(store, arguments.showActivity, pop)
+        }
+
         Flow.STAKING -> {
             org.bramble.wallet.staking
                 .StakingScreen(store, viewActivity = arguments.showActivity, back = pop)
@@ -317,6 +322,7 @@ private fun DockScreen(
                     openToken = openToken,
                     manageTokens = { push(Flow.TOKENS) },
                     staking = { push(Flow.STAKING) },
+                    nfts = { push(Flow.NFTS) },
                 ),
             )
         }

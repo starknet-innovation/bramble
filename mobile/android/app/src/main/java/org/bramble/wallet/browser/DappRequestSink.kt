@@ -115,6 +115,7 @@ class DappRequestSink(
     var cards by mutableStateOf(emptyList<Card>())
         private set
     internal val decisions = DappDecisions(session, core, rpc, now, ::finish, ::reload, signer = signer)
+    internal val nftWatch = NftWatchDecision(session, core, endpoints, now, ::finish, ::reload)
     internal val invoking: Card? get() = decisions.invoking
 
     /**

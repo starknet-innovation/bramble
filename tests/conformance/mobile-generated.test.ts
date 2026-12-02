@@ -38,6 +38,7 @@ import {
 } from "../../scripts/mobile-send-copy";
 import { renderStrk20Invoke, STRK20_INVOKE_PATH } from "../../scripts/mobile-strk20-invoke";
 import { renderStrk20Jobs, STRK20_JOBS_PATH } from "../../scripts/mobile-strk20-jobs";
+import { renderStrk20Multisig, STRK20_MULTISIG_PATH } from "../../scripts/mobile-strk20-multisig";
 import {
   computeStrk20Primitives,
   STRK20_PRIMITIVES_PATH,
@@ -250,6 +251,10 @@ describe("mobile privacy parity", () => {
   test("the committed STRK20 relay vectors are what the extension sends today", async () => {
     expect(await readFile(STRK20_RELAY_PATH, "utf8")).toBe(await renderStrk20Relay());
   });
+
+  test("the committed STRK20 multisig relay rounds are what the extension's background does today", async () => {
+    expect(await readFile(STRK20_MULTISIG_PATH, "utf8")).toBe(await renderStrk20Multisig());
+  }, 120_000);
 
   test("the privacy copy tables are rendered from the committed fixture", async () => {
     const { copy } = JSON.parse(await readFile(PRIVACY_FIXTURE_PATHS.copy, "utf8")) as {

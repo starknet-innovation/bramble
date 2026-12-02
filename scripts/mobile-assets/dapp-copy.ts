@@ -29,6 +29,8 @@ const DAPP_MOBILE_ONLY = {
   reviewFee: "Review fee",
   checkingFee: "Checking network fee…",
   closeRequest: "Close",
+  watchNftClaim721: "Site reports ERC-721",
+  watchNftClaim1155: "Site reports ERC-1155",
 } as const;
 
 const camel = (key: string): string =>
@@ -66,6 +68,9 @@ const dappCopy = (): Readonly<Record<string, string>> => {
     watchAction: details["detail.watch.action"],
     watchAlreadyTracked: details["detail.watch.alreadyTracked"],
     watchTitle: details["detail.watch.title"],
+    watchNftAction: details["detail.watch.nftAction"],
+    watchNftTitle: details["detail.watch.nftTitle"],
+    watchNftTokenId: details["detail.watch.tokenId"],
   };
 };
 

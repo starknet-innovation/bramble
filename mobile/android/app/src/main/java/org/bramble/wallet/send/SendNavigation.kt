@@ -1,5 +1,7 @@
 package org.bramble.wallet.send
 
+import org.bramble.core.StepReply
+import org.bramble.core.TransferPlan
 import org.bramble.wallet.send.SendFlowModel.Stage
 
 // Moving between the stages of [SendFlowModel] without running the plan, split from
@@ -37,3 +39,16 @@ fun SendFlowModel.back() {
 
 /** Lock, backgrounding, dismissal. The core keeps the pending record of any sent write. */
 fun SendFlowModel.close() = dropPlan()
+
+/** Takes the core's prepared plan through the existing estimate, confirmation and receipt. */
+internal suspend fun SendFlowModel.startReview(
+    plan: TransferPlan,
+    nft: Boolean = false,
+) {
+    nftSend = nft
+    hooks.track(plan)
+    val fresh = SendDriver(plan, network, transport, account)
+    driver = fresh
+    stage = Stage.REVIEWING
+    settle { fresh.run(StepReply.Start) }
+}

@@ -58,7 +58,7 @@ final class LedgerConnectModel {
     private let connector: (UUID) async throws -> any LedgerExchanging
     private let place: ([LedgerKey], AccountFamily) throws -> [LedgerCandidate]
     private let describe: @Sendable (String) async -> LedgerActivity
-    private let existing: Set<String>
+    private var existing: Set<String>
     private let osGate: LedgerOsCheck.Run
     /// The Ledgers that passed the OS gate this session, shared with the signer.
     private let verified: LedgerOsVerified
@@ -105,7 +105,16 @@ final class LedgerConnectModel {
 
     /// The picker's groups for this route.
     var groups: [LedgerGroup] {
-        LedgerGroup.groups(rows, route: route)
+        LedgerGroup.groups(rows)
+    }
+
+    /// Update the picker after a batch saved some accounts before a refusal.
+    func markHeld(_ addresses: Set<String>) {
+        existing.formUnion(addresses.map(Self.canonical))
+        for index in rows.indices where existing.contains(Self.canonical(rows[index].id)) {
+            rows[index].existing = true
+            selected.remove(rows[index].id)
+        }
     }
 
     func toggle(_ row: LedgerRow) {
