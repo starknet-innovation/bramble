@@ -168,8 +168,8 @@ jobs:
         run: bun install --frozen-lockfile
       - run: bun run check:coverage
 
-  # The required status check (main-development and release-development
-  # rulesets). It must run even when a gate fails: a job skipped because a
+  # The required status check (the `main` ruleset). It must run even when a
+  # gate fails: a job skipped because a
   # dependency failed reports "skipped", and GitHub counts a skipped required
   # check as passing, which would let a red PR merge.
   fast-checks:

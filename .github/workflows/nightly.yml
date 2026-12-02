@@ -183,7 +183,7 @@ jobs:
       # Only the live step sees the testnet seed, in an owner-only temp file it removes.
       # The runner redacts seeds and derived keys, uploads nothing, and records no tape.
       # Only a configuration boolean leaves the seed check. A missing secret
-      # is reported as "Not run" with a promotion warning. Other skips fail.
+      # is reported as "Not run" with a release warning. Other skips fail.
       - name: Sepolia seeds configured
         id: sepolia_seeds
         env:

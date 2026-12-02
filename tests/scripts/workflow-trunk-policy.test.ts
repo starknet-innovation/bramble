@@ -104,6 +104,20 @@ const cases = [
     failure: "fast-checks is a required gate and must never report a skip",
   },
   {
+    name: "rejects a fast-checks aggregator that ignores gate results",
+    workflow: "ci.yml",
+    search: '          test "$TESTS_RESULT" = success\n',
+    replacement: "",
+    failure: "fast-checks is a required gate and must never report a skip",
+  },
+  {
+    name: "rejects a fast gate allowed to fail",
+    workflow: "ci.yml",
+    search: "      - run: bun run check:coverage\n",
+    replacement: "      - run: bun run check:coverage\n        continue-on-error: true\n",
+    failure: "fast-checks is a required gate and must never report a skip",
+  },
+  {
     name: "rejects a fast gate that can skip",
     workflow: "ci.yml",
     search: "  fast-tests:\n",
