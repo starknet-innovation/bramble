@@ -19,10 +19,11 @@ It complements — does not replace — the other docs:
   branch, and it is **always releasable**.
 - Do your work on a **short-lived branch** cut from the latest `main` and open a
   PR **straight into `main`**. Keep it small; merge it within a day or two.
-- Anyone can create a branch, push to it and open a PR without approval. A PR
-  merges into `main` only after **one review**: an approval from a code owner who
-  did not push last (see [Review](#review)). PRs are **squash-merged**, and the
-  author may merge once the checks are green and the approval is in.
+- Anyone can create a branch, push to it and open a PR without approval.
+  Members of the **`wallet-merge-team`** may merge their own PR into `main`
+  once the checks are green, with no review. Everyone else needs **one
+  review**: an approval from a code owner who did not push last (see
+  [Review](#review)). PRs are **squash-merged**.
 - Unfinished user-facing work must not be reachable by users: leave it unwired
   or put it behind a feature flag.
 - A release is a **version-bump PR merged into `main`, then a `vX.Y.Z` tag** on
@@ -137,19 +138,32 @@ The pull-request template captures these as fields and checkboxes.
 
 ### Review
 
-Merging into `main` is how code reaches the product, so every PR needs **one
-approval** from a code owner before it merges. CODEOWNERS auto-requests
-reviewers. The approval must come from someone other than the PR's last
-pusher, and a new push dismisses it. Take extra care with security-sensitive
-areas: signing and key handling, the vault and storage migrations, the
-background, content script and provider, value-moving features (transactions,
-multisig, privacy), and `.github/workflows` or `scripts/`.
+Merging into `main` is how code reaches the product. Who may merge without a
+review is decided by one GitHub team:
+
+- **`wallet-merge-team` members** are trusted to merge their own PRs. The
+  `main-review` ruleset lets them bypass the approval requirement, for pull
+  requests only: they still open a PR. The required checks sit in a separate
+  ruleset with no bypass, so they still have to pass.
+  Membership of that team is the list; it is not repeated here.
+- **Everyone else** needs **one approval** from a code owner before the PR
+  merges. The approval must come from someone other than the PR's last pusher,
+  and a new push dismisses it.
+
+CODEOWNERS still auto-requests reviewers on every PR. A team member who skips
+review owns the outcome: pull-request CI does not run E2E, and code on `main`
+later runs in the scheduled jobs that hold the mainnet hot-wallet key and the
+Sepolia seeds. So ask for a review anyway when the change touches a
+security-sensitive area: signing and key handling, the vault and storage
+migrations, the background, content script and provider, value-moving features
+(transactions, multisig, privacy), and `.github/workflows` or `scripts/`.
 
 ### Merging
 
 - Merge with **squash** once `pr-guards`, `fast-checks`, and
   `release-validation` are green and the branch is up to date with `main`.
-- The author may merge their own PR once it has the approval above. Coding
+- The author may merge their own PR: a `wallet-merge-team` member once the
+  checks are green, anyone else once it also has the approval above. Coding
   agents never merge (see `AGENTS.md`).
 - Delete the head branch after merging (automatic when the repository setting
   is on).
@@ -320,26 +334,69 @@ A `release/*` branch still open when this model lands is wound down once:
 ## Branch protection & repository security settings
 
 CI, CODEOWNERS, templates, and the workflow-security policy in
-`bun run check:files` live in the repository. Merge enforcement lives in the
-GitHub ruleset for `main`, which repository administrators must keep aligned
+`bun run check:files` live in the repository. Merge enforcement lives in two
+GitHub rulesets for `main`, which repository administrators must keep aligned
 with this baseline. **When this model was adopted, admins had to update the
-live ruleset to match** (drop any `release/*` ruleset, and delete the
-`ACTIVE_RELEASE_BRANCH` repository variable, which nothing reads any more). The
-`main` approval rules stay as they were.
+live rulesets to match** (drop any `release/*` ruleset, and delete the
+`ACTIVE_RELEASE_BRANCH` repository variable, which nothing reads any more).
 
-### `main` — ruleset
+### `main` — rulesets
 
-- **Require a pull request before merging.**
+A bypass actor bypasses every rule in its ruleset, so the checks, the review
+requirement and the review of the most sensitive paths live in three separate
+rulesets. Only `main-review` has a bypass list. Putting the checks in the same
+ruleset would let the trusted team merge on red checks.
+
+**`main-development` — applies to everyone, no bypass actors.**
+
 - **Require status checks to pass:** `pr-guards`, `fast-checks`, and
   `release-validation`, and **require branches to be up to date**. A job
   skipped by a [job-level conditional reports success][skipped-job], so a fork
   PR or a documentation-only PR that skips `release-validation` stays mergeable.
+- **Block force-pushes and deletions** of `main`.
+- **Empty bypass list.** Nobody merges on a red or pending required check.
+
+**`main-review` — the review requirement, bypassable by the trusted team.**
+
+- **Require a pull request before merging.**
 - **Required approvals: 1**, with **Code Owner review** and **approval of the
-  most recent push** required, and stale approvals dismissed on push.
-- **Block force-pushes and deletions** of `main`, and configure **no bypass
-  actors**.
+  most recent push** required, stale approvals dismissed on push, and
+  conversations resolved.
+- **Bypass list: the `wallet-merge-team` team only, in "For pull requests
+  only" mode.** Its members can merge a PR without the approval, by ticking the
+  bypass box in the merge dialog; the mode does not let them push to `main`
+  directly. Add or remove a trusted developer by changing the team's
+  membership, not the ruleset. No other bypass actor.
+
+**`main-sensitive-paths` — a second person on the CI and mainnet-key code, no
+bypass actors.**
+
+- **Required reviewer: one approval from a `wallet-merge-team` member** for any
+  PR that changes `.github/workflows/**` or `scripts/mainnet-e2e-workflow-*`.
+  GitHub does not count the author's own approval, so a second team member has
+  to read the change. Stale approvals are dismissed on push.
+- **Empty bypass list.** The trusted team's bypass on `main-review` does not
+  reach this ruleset, so nobody merges a change to those paths alone.
+- The required reviewer is a team because a ruleset cannot name CODEOWNERS for
+  a subset of paths. A code owner outside the team can review, but that
+  approval does not satisfy this rule.
+
 - **Require signed commits** if it is the org norm (`CONTRIBUTING.md` asks for
   signed commits).
+
+The bypass applies to whoever merges, whoever wrote the PR. A team member can
+merge an outside contributor's or an agent's PR without an approval, so do not
+merge someone else's PR unreviewed.
+
+The mainnet E2E workflow pin (`scripts/mainnet-e2e-workflow-pin.ts`) is only a
+second-person control when someone else reads the new hash, and the `v0.9.1`
+audit finding `MCW-V091-009` was closed on the basis that the ruleset had no
+bypass actors. `main-sensitive-paths` keeps that second reader for the
+workflows and the pin scripts. It does not cover the rest of the code the
+mainnet job runs (the test suites and the wallet itself): a team member's
+change there can still reach `main` unreviewed, and for it the environment
+approval in `docs/MAINNET_E2E_CI.md` is the only enforced check before the code
+holds the hot-wallet key.
 
 ### Claude Approvals
 
@@ -347,7 +404,7 @@ live ruleset to match** (drop any `release/*` ruleset, and delete the
 people (the author and one more), and Claude only comments. It is in observe
 mode, so its `Claude Approvals` check reports what it would decide and blocks
 nothing. Making it merge-blocking takes deleting the `mode: observe` line and
-adding `Claude Approvals` as a required check on the `main` ruleset, with the
+adding `Claude Approvals` as a required check on the `main-development` ruleset, with the
 Claude app as its source.
 
 The policy file is judged by the copy on `main`, so a change to it takes effect
