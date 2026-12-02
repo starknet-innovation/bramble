@@ -10,6 +10,8 @@
  * (`MultisigIntentReview`) and are shown verbatim.
  */
 // Not a package export: the English catalog, read here only to pin the mobile copy to it.
+import { multisigSetupMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/multisig-setup";
+import { multisigSignerMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/multisig-signers";
 import { reviewStepsMultisigMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-steps-multisig";
 import { HEADER, sorted } from "./shared";
 
@@ -71,6 +73,85 @@ export const renderKotlinMultisigCopy = (): string =>
     "/** The extension's multisig intent-card copy (`review-steps-multisig.ts`); placeholders are filled by the app. */",
     "object MultisigCopy {",
     ...sorted(multisigCopy()).map(
+      ([key, value]) => `    const val ${key} = ${quoted(value).replaceAll("$", "\\$")}`,
+    ),
+    "}",
+    "",
+  ].join("\n");
+
+// --- Create flow (`multisig-deploy-view.ts`, `multisig-participant.ts`) ---------------------------
+// Kept apart from the intent-card table above so the two grow without touching each other.
+
+/** Repository-relative path of the iOS multisig create-flow copy table. */
+export const MULTISIG_SETUP_COPY_SWIFT_PATH =
+  "mobile/ios/Bramble/Screens/Multisig/MultisigSetupCopy.generated.swift";
+/** Repository-relative path of the Android multisig create-flow copy table. */
+export const MULTISIG_SETUP_COPY_KOTLIN_PATH =
+  "mobile/android/app/src/main/java/org/bramble/wallet/coordination/MultisigSetupCopy.generated.kt";
+
+const SETUP_PREFIXES = [
+  "multisig.deploy.",
+  "multisig.deployed.",
+  "multisig.fund.",
+  "multisig.participant.",
+  "multisig.step.",
+  "review.multisig.deploy.",
+] as const;
+const SETUP_SINGLES = [
+  "multisig.add.subtitle",
+  "multisig.signers.addParticipant",
+  "multisig.signers.copyKey",
+] as const;
+
+// `multisig.participant.familyAccount` → `participantFamilyAccount`;
+// `review.multisig.deploy.maxFee` → `reviewDeployMaxFee`.
+const setupName = (key: string): string =>
+  key
+    .replace("multisig.", "")
+    .split(".")
+    .map((part, index) => (index === 0 ? part : `${part[0]?.toUpperCase() ?? ""}${part.slice(1)}`))
+    .join("");
+
+/** The create flow's English strings (participants, approval, fund, deploy), keyed by name. */
+const multisigSetupCopy = (): Readonly<Record<string, string>> =>
+  Object.fromEntries(
+    Object.entries({
+      ...multisigSetupMessages.en,
+      ...multisigSignerMessages.en,
+      ...reviewStepsMultisigMessages.en,
+    })
+      .filter(
+        ([key]) =>
+          SETUP_PREFIXES.some((prefix) => key.startsWith(prefix)) ||
+          (SETUP_SINGLES as readonly string[]).includes(key),
+      )
+      .map(([key, value]) => [setupName(key), value]),
+  );
+
+/** `MultisigSetupCopy.generated.swift`. */
+export const renderSwiftMultisigSetupCopy = (): string =>
+  [
+    `// ${HEADER}`,
+    "",
+    "/// The extension's multisig create-flow copy (`multisig-setup.ts`, `multisig-signers.ts`,",
+    "/// `review-steps-multisig.ts`); placeholders are filled by the app.",
+    "enum MultisigSetupCopy {",
+    ...sorted(multisigSetupCopy()).map(
+      ([key, value]) => `    static let ${key} = ${quoted(value)}`,
+    ),
+    "}",
+    "",
+  ].join("\n");
+
+/** `MultisigSetupCopy.generated.kt`. */
+export const renderKotlinMultisigSetupCopy = (): string =>
+  [
+    `// ${HEADER}`,
+    "package org.bramble.wallet.coordination",
+    "",
+    "/** The extension's multisig create-flow copy; placeholders are filled by the app. */",
+    "object MultisigSetupCopy {",
+    ...sorted(multisigSetupCopy()).map(
       ([key, value]) => `    const val ${key} = ${quoted(value).replaceAll("$", "\\$")}`,
     ),
     "}",
