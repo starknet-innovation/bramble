@@ -21,29 +21,35 @@ struct SendFlowView: View {
     @State private var model: SendFlowModel?
 
     var body: some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: BrambleMetrics.Send.stageGap) {
-                if let model {
-                    FlowHeader(title: model.title, network: store.networkLabel) { back(model) }
-                    SendStageView(model: model, manageTokens: manageTokens, done: { dismiss() }, viewActivity: {
-                        if let leaveForActivity { return leaveForActivity() }
-                        store.tab = .activity
-                        dismiss()
-                    })
+        ScrollViewReader { scroll in
+            ScrollView {
+                VStack(alignment: .leading, spacing: BrambleMetrics.Send.stageGap) {
+                    if let model {
+                        FlowHeader(title: model.title, network: store.networkLabel) { back(model) }
+                            .id(ScrollAnchor.header)
+                        SendStageView(model: model, manageTokens: manageTokens, done: { dismiss() }, viewActivity: {
+                            if let leaveForActivity { return leaveForActivity() }
+                            store.tab = .activity
+                            dismiss()
+                        })
+                    }
+                    #if DEBUG
+                    if FixtureTransport.requested() != nil {
+                        // UI tests read this to prove the fixture node received no write.
+                        Text("rpc-fixture-writes-\(FixtureTransport.writes.value)")
+                            .font(.system(size: 1))
+                            .opacity(FixtureProbe.opacity)
+                            .accessibilityIdentifier("rpc-fixture-writes")
+                    }
+                    #endif
                 }
-                #if DEBUG
-                if FixtureTransport.requested() != nil {
-                    // UI tests read this to prove the fixture node received no write.
-                    Text("rpc-fixture-writes-\(FixtureTransport.writes.value)")
-                        .font(.system(size: 1))
-                        .opacity(FixtureProbe.opacity)
-                        .accessibilityIdentifier("rpc-fixture-writes")
-                }
-                #endif
+                .padding(BrambleMetrics.Screen.shellPadding)
             }
-            .padding(BrambleMetrics.Screen.shellPadding)
+            .scrollDismissesKeyboard(.interactively)
+            .onChange(of: model?.stage) { _, stage in
+                if stage == .review { scroll.scrollTo(ScrollAnchor.header, anchor: .top) }
+            }
         }
-        .scrollDismissesKeyboard(.interactively)
         .onAppear { if model == nil { model = prepared ?? store.makeSendModel(token: token) } }
         .onDisappear { model?.close() }
         .onChange(of: model?.toast) { _, toast in
@@ -51,6 +57,8 @@ struct SendFlowView: View {
             if toast.success { store.notify(toast.message) } else { store.toast = toast.message }
         }
     }
+
+    private enum ScrollAnchor { case header }
 
     #if DEBUG
     /// The fixture write counter is present for UI tests but effectively invisible.

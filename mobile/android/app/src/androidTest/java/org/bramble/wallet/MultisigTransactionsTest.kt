@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.runBlocking
 import org.bramble.core.AccountFamily
 import org.bramble.core.ArgentMultisigConfig
+import org.bramble.core.ConfigChange
 import org.bramble.core.IntentState
 import org.bramble.core.MultisigIntent
 import org.bramble.core.MultisigProposalRequest
@@ -20,15 +21,20 @@ import org.bramble.core.argentSignerGuid
 import org.bramble.core.supportedNetworks
 import org.bramble.wallet.coordination.ChainPost
 import org.bramble.wallet.coordination.IntentAction
+import org.bramble.wallet.coordination.IntentCardText
+import org.bramble.wallet.coordination.MultisigCopy
 import org.bramble.wallet.coordination.MultisigTxText
+import org.bramble.wallet.coordination.SignatureFragment
 import org.bramble.wallet.coordination.readAuthority
 import org.bramble.wallet.coordination.readState
 import org.bramble.wallet.coordination.runPlan
 import org.bramble.wallet.coordination.settleSubmitted
+import org.bramble.wallet.coordination.snapshotClassHash
 import org.bramble.wallet.security.DeviceClock
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -180,14 +186,120 @@ class MultisigTransactionsTest {
             val read = intentRead(id)
             assertThrows(Exception::class.java) { core.signMultisigIntent(id, signer(1), read) }
             assertEquals(StaleReason.NONCE, stored(id).staleReason)
-            assertEquals(IntentAction.NONE, MultisigTxText.action(stored(id), true, true, fresh = true).first)
+            assertEquals(IntentAction.UPDATE_FEE, MultisigTxText.action(stored(id), true, true, fresh = true).first)
             assertEquals(MultisigTxStep.Failed(MultisigTxFailure.RESEND_UNCONFIRMED), propose())
             assertEquals(MultisigTxStep.Proposed::class, propose(confirmResend = true)::class)
             assertEquals("proposing never writes", 0, node.writes.get())
         }
 
+    private suspend fun ready(): MultisigIntent {
+        var intent = stored((propose() as MultisigTxStep.Proposed).intentId)
+        val cosigners = proposal.getJSONArray("cosignerAccountIndexes")
+        for (i in 0 until cosigners.length()) {
+            intent = core.signMultisigIntent(intent.id, signer(cosigners.getInt(i)), intentRead(intent.id))
+        }
+        return intent
+    }
+
+    private suspend fun repropose(staleId: String): MultisigTxStep {
+        val read = readAuthority(address, network, node)
+        val request = MultisigProposalRequest.Repropose(staleId)
+        val plan = core.proposeMultisigTransaction(read, request, TokenPreferences(null), false)
+        return runPlan(network, node) { plan.advance(it) }
+    }
+
+    /** A fee-refused intent is proposed again once (#990); its stale card then continues that version. */
+    @Test
+    fun feeRefusedIsUpdatedOnce() =
+        runBlocking {
+            val intent = ready()
+            node.refuseFee = true
+            val submission = core.submitMultisigIntent(intent.id, intentRead(intent.id))
+            val refused = runPlan(network, node) { submission.advance(it) }
+            assertEquals(MultisigTxStep.Failed(MultisigTxFailure.FEE_EXPIRED), refused)
+            val stale = stored(intent.id)
+            assertEquals(StaleReason.FEE, stale.staleReason)
+            assertNull(core.multisigFeeReplacement(stale.id))
+            assertEquals(IntentAction.UPDATE_FEE, MultisigTxText.action(stale, false, true, fresh = true).first)
+            node.refuseFee = false
+            node.gasBump = GAS_BUMP
+            val updatedId = (repropose(stale.id) as MultisigTxStep.Proposed).intentId
+            val updated = stored(updatedId)
+            assertEquals(stale.calls, updated.calls)
+            assertEquals(stale.nonce, updated.nonce)
+            assertEquals(updatedId, core.multisigFeeReplacement(stale.id)?.id)
+            assertEquals(
+                MultisigCopy.actionContinueFeeUpdated,
+                IntentCardText.updateFeeLabel(stale, hasReplacement = true),
+            )
+            assertEquals("only the refused submission was posted", 1, node.writes.get())
+        }
+
+    @Test
+    fun deletedIntentIsGone() =
+        runBlocking {
+            val id = (propose() as MultisigTxStep.Proposed).intentId
+            core.removeMultisigIntent(id)
+            assertTrue(core.multisigIntents(multisigId).isEmpty())
+            assertThrows(Exception::class.java) { core.removeMultisigIntent(id) }
+        }
+
+    /** The extension's own signatures (its ready package), pasted one at a time, verified by the core. */
+    @Test
+    fun pastedSignatureCountsOnce() =
+        runBlocking {
+            val id = (propose() as MultisigTxStep.Proposed).intentId
+            val readyPackage = proposal.getString("readyPackage")
+            val signatures = JSONObject(readyPackage).getJSONObject("intent").getJSONArray("signatures")
+            val fragments = (0 until signatures.length()).map { SignatureFragment.parse(signatures.getString(it))!! }
+            assertNull(SignatureFragment.parse("""{"publicKey":"0x1","r":"0x2"}"""))
+            assertNull(SignatureFragment.parse("""{"publicKey":"0x1","r":"0x2","s":"0x3","x":"0x4"}"""))
+            assertNull(SignatureFragment.parse("""{"publicKey":"0x1","r":2,"s":"0x3"}"""))
+            assertNull(SignatureFragment.parse("""{"publicKey":"0x1","r":"0x2","s":"0x3"}x"""))
+            val first = fragments[0]
+            val before = intentRead(id)
+            assertThrows(Exception::class.java) {
+                core.importMultisigSignature(id, first.publicKey, first.s, first.r, before)
+            }
+            var intent = core.importMultisigSignature(id, first.publicKey, first.r, first.s, intentRead(id))
+            assertEquals(1, intent.signedPublicKeys.size)
+            val again = intentRead(id)
+            assertThrows(Exception::class.java) {
+                core.importMultisigSignature(id, first.publicKey, first.r, first.s, again)
+            }
+            val second = fragments[1]
+            intent = core.importMultisigSignature(id, second.publicKey, second.r, second.s, intentRead(id))
+            assertEquals(IntentState.READY, intent.state)
+            assertEquals(readyPackage, intent.`package`)
+        }
+
+    /** A signer change carries its decoded change (wallet-core #172) and the snapshot's class hash. */
+    @Test
+    fun signerChangeIsDecoded() =
+        runBlocking {
+            val signers = net.getJSONArray("signers")
+            val added =
+                (0 until signers.length())
+                    .map(signers::getJSONObject)
+                    .first { it.getInt("accountIndex") == 3 }
+                    .getString("publicKey")
+            val read = readAuthority(address, network, node)
+            val request = MultisigProposalRequest.ChangeSigners(ConfigChange.AddSigners(listOf(added), 2u))
+            val plan = core.proposeMultisigTransaction(read, request, TokenPreferences(null), false)
+            val id = (runPlan(network, node) { plan.advance(it) } as MultisigTxStep.Proposed).intentId
+            val intent = stored(id)
+            val next = intent.nextConfig!!
+            assertEquals(4, next.signerPublicKeys.size)
+            assertEquals("Threshold · 2 of 3 before → 2 of 4 after", IntentCardText.changeThreshold(intent, 3, next))
+            assertEquals(listOf(added), IntentCardText.changeLines(intent.change!!).map { it.key })
+            assertEquals(account.getString("classHash"), snapshotClassHash(intent))
+        }
+
     private companion object {
         const val NOW_MS: ULong = 1_790_000_000_000u
+
+        /** More L2 gas in the estimate, so a fee update freezes other bounds (another hash). */
+        const val GAS_BUMP = 0x1000
     }
 }
 
@@ -213,6 +325,12 @@ private class MultisigNode(
     @Volatile var nonce = "0x5"
 
     @Volatile var landed = false
+
+    /** The node refuses the next writes' signed fee, as a sequencer does once gas prices rose. */
+    @Volatile var refuseFee = false
+
+    /** Added to the recorded estimate's L2 gas consumed. */
+    @Volatile var gasBump = 0
     val writes = AtomicInteger()
 
     private fun recorded(
@@ -243,6 +361,11 @@ private class MultisigNode(
         val id = request.getLong("id")
         val selector =
             request.optJSONObject("params")?.optJSONObject("request")?.optString("entry_point_selector") ?: ""
+        if (request.getString("method") == "starknet_addInvokeTransaction" && refuseFee) {
+            check(write)
+            writes.incrementAndGet()
+            return """{"jsonrpc":"2.0","id":$id,"error":$FEE_REFUSED}"""
+        }
         val result = answer(request.getString("method"), selector, write)
         return result?.let { JSONObject(mapOf("jsonrpc" to "2.0", "id" to id, "result" to it)).toString() }
             ?: """{"jsonrpc":"2.0","id":$id,"error":$NOT_FOUND}"""
@@ -260,11 +383,20 @@ private class MultisigNode(
             "starknet_getClassHashAt" -> classHash
             "starknet_call" -> callResult(selector)
             "starknet_getNonce" -> nonce
-            "starknet_estimateFee" -> estimate
+            "starknet_estimateFee" -> bumped()
             "starknet_getTransactionStatus" -> ACCEPTED.takeIf { landed }
             "starknet_addInvokeTransaction" -> accepted.also { check(write) }.also { writes.incrementAndGet() }
             else -> null
         }
+
+    private fun bumped(): Any {
+        val rows = (estimate as? JSONArray)?.takeIf { gasBump != 0 } ?: return estimate
+        val copy = JSONArray(rows.toString())
+        val row = copy.getJSONObject(0)
+        val consumed = row.getString("l2_gas_consumed").removePrefix("0x").toLong(16)
+        row.put("l2_gas_consumed", "0x" + (consumed + gasBump).toString(16))
+        return copy
+    }
 
     private fun callResult(selector: String): JSONArray =
         if (selector.startsWith("0x1753")) {
@@ -276,6 +408,11 @@ private class MultisigNode(
     private companion object {
         /** `TXN_HASH_NOT_FOUND`, the answer to every hash lookup. */
         const val NOT_FOUND = """{"code":29,"message":"Transaction hash not found"}"""
+
+        /** A sequencer's refusal of a signed fee below the current gas price. */
+        const val FEE_REFUSED =
+            """{"code":55,"message":"Account validation failed","data":"Max L2 gas price (0x1) is """ +
+                """lower than the actual gas price: 0x2"}"""
 
         /** A landed transaction's status. */
         val ACCEPTED = JSONObject(mapOf("finality_status" to "ACCEPTED_ON_L2", "execution_status" to "SUCCEEDED"))

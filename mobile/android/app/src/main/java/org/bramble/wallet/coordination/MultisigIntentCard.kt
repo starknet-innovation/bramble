@@ -65,6 +65,7 @@ import org.bramble.wallet.ui.shortAddress
 internal fun IntentCard(
     store: WalletStore,
     intent: MultisigIntent,
+    removed: () -> Unit,
     changed: (MultisigIntent) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
@@ -75,32 +76,32 @@ internal fun IntentCard(
     var reviewed by remember { mutableStateOf(false) }
     // The multisig's stored intents, read with the review, to tell a fee-updated version apart.
     var siblings by remember { mutableStateOf(emptyList<MultisigIntent>()) }
+    // A stale intent's fee-updated version already stored (`multisigFeeReplacement`).
+    var replacement by remember { mutableStateOf<MultisigIntent?>(null) }
     LaunchedEffect(intent) {
         reviewed = false
         val read = store.coordination.review(intent, store.portfolio.preferences)
         val stored = store.coordination.storedIntents(intent.multisigId)
+        val updated = if (intent.state == IntentState.STALE) storedReplacement(store, intent) else null
         // A newer intent cancelled this read; its own effect lands instead.
         ensureActive()
         review = read
         siblings = stored
+        replacement = updated
         reviewed = true
     }
-    val run = { body: suspend () -> String ->
+    // An action that hands back a newer intent itself skips the reread of this (stale) id.
+    val handedBack = remember { BooleanArray(1) }
+    val hand: (MultisigIntent) -> Unit = { changed(it).also { handedBack[0] = true } }
+    val run = { body: suspend () -> String? ->
         // Busy before the coroutine starts, so a second tap in the same frame cannot submit twice.
         busy = true
+        handedBack[0] = false
         scope.launch {
-            runCatching { body() }
-                .onSuccess {
-                    result = it
-                    failed = false
-                }.onFailure {
-                    result = (it as? MultisigTxException)?.message ?: describeRefusal(it)
-                    failed = true
-                }
-            store.coordination
-                .intents(intent.multisigId)
-                .firstOrNull { it.id == intent.id }
-                ?.let(changed)
+            val outcome = runCatching { body() }
+            failed = outcome.isFailure
+            result = outcome.getOrElse { (it as? MultisigTxException)?.message ?: describeRefusal(it) }
+            if (!handedBack[0]) rereadIntent(store, intent, changed)
             busy = false
         }
     }
@@ -108,10 +109,36 @@ internal fun IntentCard(
     if (reviewed && isOpen(intent)) RisksPanel(MultisigTxText.risks(review))
     IntentCost(intent)
     val fresh = if (reviewed) review?.hasFreshAuthority == true else null
-    IntentActions(store, intent, busy, fresh) { body -> run(body) }
+    val facts = CardFacts(fresh, replacement != null, isFeeReplacement(intent, siblings))
+    val calls = CardCalls(hand) { body -> run(body) }
+    IntentActions(store, intent, busy, facts, calls)
+    if (intent.state == IntentState.COLLECTING && fresh == true) {
+        PasteSignature(store, intent, busy, calls) {
+            result = MultisigCopy.intentsInvalidSignature
+            failed = true
+        }
+    }
     StatusLine(result, if (failed) StatusTone.DANGER else StatusTone.POSITIVE)
-    IntentTechnical(store, intent)
+    IntentTechnical(store, intent, busy) {
+        run {
+            store.coordination.remove(intent)
+            store.showNotice(MultisigCopy.intentsDeleted)
+            removed()
+            MultisigCopy.intentsDeleted
+        }
+    }
 }
+
+/**
+ * What the card's review read says beside the intent: whether the chain's signers still match
+ * ([fresh], null while reading), whether a stale intent has a fee-updated version stored, and
+ * whether this intent is one.
+ */
+private data class CardFacts(
+    val fresh: Boolean?,
+    val hasReplacement: Boolean,
+    val isReplacement: Boolean,
+)
 
 /** The summary panel under its label, with each call's summary, and the hash once it was sent. */
 @Composable
@@ -170,27 +197,37 @@ private fun IntentActions(
     store: WalletStore,
     intent: MultisigIntent,
     busy: Boolean,
-    fresh: Boolean?,
-    run: (suspend () -> String) -> Unit,
+    facts: CardFacts,
+    calls: CardCalls,
 ) {
+    val (changed, run) = calls
     var signer by remember { mutableStateOf<String?>(null) }
     val open = LocalMultisigOpen.current
     val available = availableSigners(intent, store.records)
-    val chosen = available.firstOrNull { it.id == signer }?.id ?: available.firstOrNull()?.id
+    val chosen = available.firstOrNull { it.id == signer } ?: available.firstOrNull()
     val (action, note) =
         MultisigTxText.action(
             intent,
             available.isNotEmpty(),
             holdsSigner(intent, store.records),
-            fresh,
+            facts.fresh,
+            facts.hasReplacement,
+            facts.isReplacement,
         )
     note?.let { Caption(it) }
-    if (action == IntentAction.SIGN && available.size > 1) SignerChoice(available, chosen) { signer = it }
+    if (action == IntentAction.SIGN && available.size > 1) SignerChoice(available, chosen?.id) { signer = it }
     val submit = { run { MultisigTxText.submitted(store.coordination.submit(intent)) } }
     when (action) {
         IntentAction.SIGN -> {
             PillButton(MultisigTxText.SIGN, busy = busy, enabled = chosen != null) {
-                chosen?.let { id -> run { MultisigTxText.signed(store.coordination.sign(intent, id)) } }
+                chosen?.let { account ->
+                    run {
+                        store.coordination
+                            .signWith(intent, account)
+                            ?.also(changed)
+                            ?.let(MultisigTxText::signed)
+                    }
+                }
             }
         }
 
@@ -198,8 +235,8 @@ private fun IntentActions(
             PillButton(MultisigTxText.SUBMIT, busy = busy, onClick = submit)
         }
 
-        IntentAction.RETRY_UNCHANGED_FEE -> {
-            PillButton(MultisigTxText.TRY_UNCHANGED_FEE, kind = PillKind.SECONDARY, busy = busy, onClick = submit)
+        IntentAction.UPDATE_FEE -> {
+            UpdateFeeButtons(store, intent, busy, facts.hasReplacement, calls)
         }
 
         IntentAction.REVIEW_SIGNERS -> {
@@ -249,14 +286,23 @@ private fun CopyPackage(
 private fun IntentTechnical(
     store: WalletStore,
     intent: MultisigIntent,
+    busy: Boolean,
+    delete: () -> Unit,
 ) {
     val skin = LocalSkin.current
     var open by remember { mutableStateOf(false) }
+    var confirmingDelete by remember(intent.id) { mutableStateOf(false) }
     Disclosure(MultisigTxText.TECHNICAL, open, { open = !open }) {
         Fact(MultisigTxText.HASH, shortAddress(intent.transactionHash))
         Row {
             Fact(MultisigCopy.technicalSender, shortAddress(intent.sender), Modifier.weight(1f))
             CopyButton(store, intent.sender, MultisigCopy.technicalCopySender)
+        }
+        snapshotClassHash(intent)?.let { classHash ->
+            Row {
+                Fact(MultisigCopy.technicalClassHash, shortAddress(classHash), Modifier.weight(1f))
+                CopyButton(store, classHash, MultisigCopy.technicalCopyClassHash)
+            }
         }
         chainId(store, intent)?.let { Fact(MultisigCopy.technicalChainId, it) }
         Fact(MultisigTxText.NONCE, intent.nonce)
@@ -269,6 +315,21 @@ private fun IntentTechnical(
             )
             Caption("Contract · ${call.contractAddress}")
             Caption("Calldata · ${call.calldata.joinToString(" ").ifEmpty { "none" }}")
+        }
+        val change = intent.change
+        val next = intent.nextConfig
+        if (change != null && next != null) {
+            val current =
+                store.coordination.multisigs
+                    .firstOrNull { it.id == intent.multisigId }
+                    ?.signerPublicKeys
+                    .orEmpty()
+            SignerChangeSection(store, intent, change, next, current)
+        }
+        if (intent.state != IntentState.SUBMITTED) {
+            DeleteIntentButton(confirmingDelete, busy) {
+                if (confirmingDelete) delete() else confirmingDelete = true
+            }
         }
     }
 }

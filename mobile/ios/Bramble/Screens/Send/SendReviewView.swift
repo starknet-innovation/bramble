@@ -23,11 +23,11 @@ struct SendReceipt: View {
         let metrics = BrambleMetrics.Send.self
         VStack(spacing: 0) {
             ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
-                HStack(spacing: metrics.receiptGap) {
+                SendLabelValue(spacing: metrics.receiptGap) {
                     Text(row.label)
                         .brambleText(BrambleTypeScale.label.sized(metrics.receiptLabelSize))
                         .foregroundStyle(skin.muted)
-                    Spacer(minLength: 0)
+                } value: {
                     Text(row.value)
                         .brambleText(
                             row.mono ? BrambleTypeScale.mono.sized(metrics.receiptCodeSize) : BrambleTypeScale.body,
@@ -35,7 +35,6 @@ struct SendReceipt: View {
                             mono: row.mono
                         )
                         .foregroundStyle(row.mono ? skin.muted : skin.text)
-                        .lineLimit(1)
                 }
                 .frame(minHeight: metrics.receiptRowHeight)
                 .overlay(alignment: .top) {
@@ -46,6 +45,30 @@ struct SendReceipt: View {
         }
         .padding(metrics.receiptPadding)
         .background(skin.panel, in: RoundedRectangle(cornerRadius: metrics.receiptRadius, style: .continuous))
+    }
+}
+
+/// Gives long values and large text the full panel width when they no longer fit beside a label.
+private struct SendLabelValue<Label: View, Value: View>: View {
+    let spacing: CGFloat
+    @ViewBuilder let label: () -> Label
+    @ViewBuilder let value: () -> Value
+
+    var body: some View {
+        ViewThatFits(in: .horizontal) {
+            HStack(spacing: spacing) {
+                label()
+                Spacer(minLength: 0)
+                value()
+            }
+            VStack(alignment: .leading, spacing: BrambleMetrics.Send.rowCopyGap) {
+                label()
+                value()
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }
 
@@ -81,7 +104,7 @@ struct SendReviewView: View {
                     )
                 }
                 StatusLine(text: model.reviewBlock, tone: .danger)
-                PillButton(SendCopy.confirmLabel, icon: .check) { Task { await model.confirm() } }
+                PillButton(SendCopy.confirmLabel, icon: .check, wrapsTitle: true) { Task { await model.confirm() } }
                     .disabled(!review.canConfirm)
             }
         }
@@ -100,11 +123,11 @@ struct SendReviewFacts: View {
         VStack(spacing: 0) {
             ForEach(Array(facts.enumerated()), id: \.offset) { index, fact in
                 VStack(alignment: .trailing, spacing: BrambleMetrics.Send.rowCopyGap) {
-                    HStack(spacing: metrics.factGap) {
+                    SendLabelValue(spacing: metrics.factGap) {
                         Text(fact.label)
                             .brambleText(BrambleTypeScale.label.sized(metrics.factLabelSize))
                             .foregroundStyle(skin.muted)
-                        Spacer(minLength: 0)
+                    } value: {
                         value(fact)
                     }
                     .frame(minHeight: metrics.factHeight)
@@ -136,7 +159,6 @@ struct SendReviewFacts: View {
                 Text(fact.value)
                     .brambleText(BrambleTypeScale.body, weight: BrambleWeight.semibold)
                     .monospacedDigit()
-                    .lineLimit(1)
             }
             HStack(spacing: BrambleMetrics.Send.rowCopyGap) {
                 // The amount's line is prose (the fiat estimate); the others are addresses.
@@ -147,8 +169,6 @@ struct SendReviewFacts: View {
                         mono: code
                     )
                     .foregroundStyle(skin.muted)
-                    // A name-resolved recipient's full address wraps rather than truncates.
-                    .lineLimit(fact.source == nil ? 1 : nil)
                     .multilineTextAlignment(.trailing)
                 if let copy = fact.copy {
                     CopyButton(value: copy, label: SendCopy.copyRecipient)
@@ -180,6 +200,8 @@ private struct AddressReveal: View {
             Text(reveal.label)
                 .brambleText(BrambleTypeScale.caption)
                 .foregroundStyle(skin.muted)
+                .frame(maxWidth: .infinity, minHeight: BrambleHit.minimum, alignment: .leading)
+                .contentShape(Rectangle())
         }
         .tint(skin.muted)
     }

@@ -18,7 +18,7 @@ extension WalletStore {
             account: account,
             accounts: visibleRecords,
             balances: balances,
-            transport: rpc.transport,
+            transport: sendTransport(accountId: account.id),
             trackedTokens: portfolio.preferences.trustedTokenAddresses(network: networkInfo.network),
             openingToken: token,
             pricing: (portfolio.prices, portfolio.currency),
@@ -40,6 +40,16 @@ extension WalletStore {
         if let amount { model.amount = amount }
         model.completesDeployment = true
         return model
+    }
+
+    private func sendTransport(accountId: String) -> RpcTransport {
+        #if DEBUG
+        if let fixture = rpc.transport as? FixtureTransport,
+           let simulated = FixtureSendTransport(base: fixture, core: core, accountId: accountId) {
+            return simulated
+        }
+        #endif
+        return rpc.transport
     }
 
     /// The standalone Deploy account flow for the active account (the core refuses a class it does

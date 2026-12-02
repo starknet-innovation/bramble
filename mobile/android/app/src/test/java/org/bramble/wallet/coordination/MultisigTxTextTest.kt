@@ -1,5 +1,7 @@
 package org.bramble.wallet.coordination
 
+import org.bramble.core.ArgentMultisigConfig
+import org.bramble.core.ConfigChange
 import org.bramble.core.IntentState
 import org.bramble.core.MultisigIntent
 import org.bramble.core.MultisigIntentReview
@@ -71,7 +73,9 @@ class MultisigTxTextTest {
     fun staleNeverSigns() {
         val moved = intent(IntentState.STALE, 1, StaleReason.NONCE)
         val (action, note) = MultisigTxText.action(moved, canSign = true, holdsSigner = true, fresh = true)
-        assertEquals(IntentAction.NONE, action)
+        assertEquals(IntentAction.UPDATE_FEE, action)
+        assertEquals(MultisigCopy.actionCreateCurrent, IntentCardText.updateFeeLabel(moved, hasReplacement = false))
+        assertFalse(IntentCardText.offersRetry(moved))
         assertEquals(
             "This may already have been sent by another signer. " +
                 "This version is out of date — create a new transaction to continue.",
@@ -80,8 +84,15 @@ class MultisigTxTextTest {
         assertEquals("Out of date · needs review · 1 of 2", MultisigTxText.status(moved))
         val refused = intent(IntentState.STALE, 2, StaleReason.FEE)
         val (retry, lead) = MultisigTxText.action(refused, canSign = true, holdsSigner = true, fresh = true)
-        assertEquals(IntentAction.RETRY_UNCHANGED_FEE, retry)
-        assertTrue(lead!!.startsWith("The network refused this version"))
+        assertEquals(IntentAction.UPDATE_FEE, retry)
+        assertTrue(IntentCardText.offersRetry(refused))
+        assertEquals(MultisigCopy.actionUpdateFee, IntentCardText.updateFeeLabel(refused, hasReplacement = false))
+        assertEquals(
+            "The network refused this version: the fee rose above what was signed. Update the network fee and " +
+                "collect 2 fresh approvals. You can retry this version with its existing 2 approvals if network " +
+                "fees fall.",
+            lead,
+        )
         assertTrue(isOpen(refused))
         assertFalse(isOpen(intent(IntentState.SUBMITTED, 2)))
     }
@@ -133,6 +144,51 @@ class MultisigTxTextTest {
         assertEquals(MultisigCopy.staleLabel, intentKicker(stale, all))
         assertEquals(null, intentKicker(retry, listOf(retry)))
         assertEquals("a new nonce is a new action", null, intentKicker(retry.copy(nonce = "0x6"), all))
+    }
+
+    /** A stale card continues the fee-updated version once one is stored; that version starts its approvals again. */
+    @Test
+    fun aStoredFeeUpdateIsContinued() {
+        val refused = intent(IntentState.STALE, 2, StaleReason.FEE)
+        val (_, note) = MultisigTxText.action(refused, true, true, fresh = true, hasReplacement = true)
+        assertEquals(
+            MultisigCopy.actionContinueFeeUpdated,
+            IntentCardText.updateFeeLabel(refused, hasReplacement = true),
+        )
+        assertTrue(note!!.startsWith(MultisigCopy.staleFeeRefused + " Continue the fee-updated transaction"))
+        val updated = intent(IntentState.COLLECTING, 0)
+        val (sign, replaced) = MultisigTxText.action(updated, true, true, fresh = true, isReplacement = true)
+        assertEquals(IntentAction.SIGN, sign)
+        assertEquals(
+            "The network fee was updated, which created a different transaction hash. Approvals from the previous " +
+                "attempt cannot authorize this version. 0 of 2 fresh approvals collected.",
+            replaced,
+        )
+        val proof = intent(IntentState.STALE, 1, StaleReason.PROOF)
+        assertTrue(
+            MultisigTxText.action(proof, true, true, fresh = true).second!!.startsWith(MultisigCopy.staleProofExpired),
+        )
+    }
+
+    /** The decoded signer change, in the extension's lines. */
+    @Test
+    fun signerChangeReadsAsExtension() {
+        val next = ArgentMultisigConfig(threshold = 2u, signerPublicKeys = listOf("0xa", "0xb", "0xc", "0xd"))
+        assertEquals(
+            "Threshold · 2 of 3 before → 2 of 4 after",
+            IntentCardText.changeThreshold(intent(IntentState.COLLECTING, 0), 3, next),
+        )
+        assertEquals("Resulting threshold · 2 of 4", IntentCardText.resultingThreshold(next))
+        val key = "0x68c3b6ddef0000000000000000000000000000000000000000000000000abcdef"
+        val add = IntentCardText.changeLines(ConfigChange.AddSigners(listOf(key), 2u)).single()
+        assertEquals("Add 0x68c3b6dd…abcdef", add.text)
+        assertEquals(key, add.key)
+        assertEquals(MultisigCopy.changeCopyAdd, add.copyLabel)
+        assertEquals(emptyList<ChangeLine>(), IntentCardText.changeLines(ConfigChange.ChangeThreshold(1u)))
+        assertEquals(
+            listOf("Remove 0x2", "Add 0x1"),
+            IntentCardText.changeLines(ConfigChange.ReplaceSigner("0x1", "0x2")).map { it.text },
+        )
     }
 
     @Test
