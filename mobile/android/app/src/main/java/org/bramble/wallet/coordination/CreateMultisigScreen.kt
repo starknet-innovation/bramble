@@ -96,6 +96,11 @@ private class MultisigDraft {
         funding = model
     }
 
+    /** System Back: out of the funding Send to Fund, else out of the picker. */
+    fun back() {
+        if (funding != null) closeFunding() else picking = false
+    }
+
     /** Back to Fund, which checks funding again. */
     fun closeFunding() {
         funding = null
@@ -139,13 +144,7 @@ internal fun CreateMultisigScreen(
     val showActivity = LocalShowActivity.current
     // System Back matches the on-screen back: out of the funding Send to Fund, out of the picker
     // to Participants, rather than popping the whole flow and losing the draft and quote.
-    BackHandler(enabled = draft.funding != null || draft.picking) {
-        if (draft.funding != null) {
-            draft.funding = null
-        } else {
-            draft.picking = false
-        }
-    }
+    BackHandler(enabled = draft.funding != null || draft.picking, onBack = draft::back)
     draft.funding?.let { funding ->
         // As `bindTransferExits`: the receipt's "Deploy Multisignature Account" and leaving Send
         // return to Fund; "View activity" leaves the flow for the Activity tab.
