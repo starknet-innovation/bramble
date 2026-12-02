@@ -1,4 +1,5 @@
 #if DEBUG
+import BrambleCore
 import Foundation
 
 /// A canned privacy service and pool node for UI tests, selected with
@@ -12,9 +13,15 @@ import Foundation
 /// `strk20_proof_session.rs` scripts it). Reads it does not model go to the send fixture node
 /// (`FixtureTransport`, `ready`), so a review can quote its fee offline.
 ///
-/// Scenarios: `registered` (0.5 ETH private), `unregistered`, `service-failed` (HTTP 500), and
-/// `offline` (every request fails; used whenever only `-uiTestOfflineFixtures` is given).
-struct FixturePrivacyTransport: PrivacyTransport, RpcTransport {
+/// It answers a private send or unshield (`Strk20SpendSession`) too: the pool keys (this account's
+/// real one, `ownPoolKey`, so the core takes it as registered; any other address as registered
+/// elsewhere), the private STRK note that pays the pool fee, and the paymaster's quote and execute.
+/// Its price reads go unanswered, so the review falls back to the fee in STRK.
+///
+/// Scenarios: `registered` (0.5 ETH and 20 STRK private), `foreign` (registered under a key that
+/// is not this account's), `unregistered`, `service-failed` (HTTP 500), and `offline` (every
+/// request fails; used whenever only `-uiTestOfflineFixtures` is given).
+struct FixturePrivacyTransport: PrivacyTransport, RpcTransport, PortfolioTransport {
     /// HTTP statuses the canned service answers with.
     private static let statusOK = 200
     private static let statusServerError = 500
@@ -46,11 +53,24 @@ struct FixturePrivacyTransport: PrivacyTransport, RpcTransport {
 
     private static let sender = "0x3fa78c2861131190760b151f3ee110f473940eca3fec8cc423ecc307b5241a3"
     private static let eth = "0x49d36570d4e46f48e99674bd3fcc84644ddd6b96f7c741b1562b82f9e004dc7"
+    private static let strk = "0x4718f5a0fc34cc1af16a1cdee98ffb20c31f5cd61d6ab07201858f4287c938d"
+    /// The published parity phrase's first Mainnet account and its STRK20 public key in the pool,
+    /// derived once with wallet-core's `testing::strk20_viewing_public_key` (v0.12.0).
+    private static let ownAccount = "0x208361e3911b1d93a704400b88e7e53a89171fce64dbb48f8479e4f44b398d9"
+    private static let ownPoolKey = "0x486e390c5f5acfc53d256ea63b101dcf165af422bdc56bb5ea829ee1507a459"
+    /// The pool fee the fixture reads (6 STRK), which the relay's fee withdrawal equals.
+    private static let poolFee = "0x53444835ec580000"
+
+    /// A spend's price read: unanswered, never on the network.
+    func perform(_: HttpRequest) -> HttpOutcome {
+        HttpOutcome(status: 0, retryAfter: nil, body: nil, timedOut: false)
+    }
 
     func post(_ body: Data, to url: URL) throws -> (status: Int, body: Data) {
         if scenario == "offline" { throw URLError(.notConnectedToInternet) }
         if scenario == "service-failed" { return (Self.statusServerError, Data("internal".utf8)) }
         if url.path.hasSuffix("/prover") { return (Self.statusOK, try Self.proved(request: body)) }
+        if url.path.hasSuffix("/paymaster") { return (Self.statusOK, try Self.relayed(request: body)) }
         let reply: [String: Any]
         if url.path.hasSuffix("/v1/sync/outgoing_state") {
             reply = [
@@ -60,7 +80,7 @@ struct FixturePrivacyTransport: PrivacyTransport, RpcTransport {
         } else if url.path.hasSuffix("/v1/sync/preflight_check") {
             reply = [
                 "block_ref": "0x1",
-                "sender_registered": scenario == "registered",
+                "sender_registered": scenario == "registered" || scenario == "foreign",
                 "channel_exists": false,
                 "subchannel_exists": false
             ]
@@ -69,10 +89,15 @@ struct FixturePrivacyTransport: PrivacyTransport, RpcTransport {
                 "sender_addr": Self.sender, "token": Self.eth, "index": 0, "note_id": "0x1",
                 "amount": "500000000000000000", "salt": "1", "block_number": Self.noteBlockNumber
             ]
+            var strkNote = note
+            strkNote["token"] = Self.strk
+            strkNote["index"] = 1
+            strkNote["note_id"] = "0x2"
+            strkNote["amount"] = "20000000000000000000"
             reply = [
                 "block_ref": "0x1",
                 "channels": [["channel_key": "0x77", "sender_addr": Self.sender]],
-                "subchannels": [], "notes": [note],
+                "subchannels": [], "notes": [note, strkNote],
                 "cursor": ["channel_discovery_complete": true]
             ]
         }
@@ -90,7 +115,7 @@ struct FixturePrivacyTransport: PrivacyTransport, RpcTransport {
 
         case "starknet_call":
             let params = request["params"] as? [String: Any] ?? [:]
-            reply["result"] = Self.call(params, registered: scenario == "registered")
+            reply["result"] = Self.call(params, scenario: scenario)
 
         case "starknet_blockNumber":
             reply["result"] = Self.tip
@@ -131,14 +156,43 @@ struct FixturePrivacyTransport: PrivacyTransport, RpcTransport {
         felt.lowercased().dropFirst("0x".count).drop { $0 == "0" }
     }
 
-    /// A `starknet_call`: the pool's registration key (zero until registered) and fee, or a
-    /// token's public balance.
-    private static func call(_ params: [String: Any], registered: Bool) -> [String] {
+    /// A `starknet_call`: the pool's registration key (zero until registered; this account's own
+    /// key when `registered`) and fee, or a token's public balance.
+    private static func call(_ params: [String: Any], scenario: String) -> [String] {
         let request = params["request"] as? [String: Any] ?? [:]
         guard isPool(params) else { return publicBalance }
         let calldata = request["calldata"] as? [String] ?? []
-        if calldata.isEmpty { return ["0x53444835ec580000"] }
-        return [registered ? "0x7" : "0x0"]
+        guard let address = calldata.first else { return [poolFee] }
+        switch scenario {
+        case "registered":
+            return [digits(address) == digits(ownAccount) ? ownPoolKey : "0x456"]
+
+        case "foreign":
+            return ["0x7"]
+
+        default:
+            return ["0x0"]
+        }
+    }
+
+    /// The paymaster: a quote whose fee withdrawal is the pool fee in STRK, or an execute's hash.
+    private static func relayed(request body: Data) throws -> Data {
+        let request = try JSONSerialization.jsonObject(with: body) as? [String: Any] ?? [:]
+        let params = request["params"] as? [String: Any] ?? [:]
+        let result: [String: Any] = if request["method"] as? String == "paymaster_executeTransaction" {
+            ["transaction_hash": "0xabc"]
+        } else {
+            [
+                "type": "apply_action",
+                "parameters": params["parameters"] ?? [:],
+                "fee": [
+                    "estimated_fee_in_strk": "0x1", "gas_token_price_in_strk": "0x2", "suggested_max_fee_in_strk": "0x3"
+                ],
+                "fee_action": ["amount": poolFee, "recipient": "0x789", "token": strk, "type": "withdraw"]
+            ]
+        }
+        let reply: [String: Any] = ["jsonrpc": "2.0", "id": request["id"] ?? 0, "result": result]
+        return try JSONSerialization.data(withJSONObject: reply)
     }
 
     /// Poseidon of the one pool message (pool, zero address, payload length, payload), which the

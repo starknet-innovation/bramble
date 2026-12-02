@@ -2,18 +2,28 @@ package org.bramble.wallet.privacy
 
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import org.bramble.core.HttpMethod
+import org.bramble.core.HttpRequest
 import org.bramble.core.NetworkId
+import org.bramble.core.PrivacyPurpose
 import org.bramble.core.PrivacyReply
+import org.bramble.core.PrivacyStep
 import org.bramble.core.StepReply
 import org.bramble.core.Strk20Progress
 import org.bramble.core.Strk20ProofException
 import org.bramble.core.Strk20ProofPurpose
 import org.bramble.core.Strk20ProofSessionInterface
 import org.bramble.core.Strk20ProofStep
+import org.bramble.core.Strk20SpendSessionInterface
+import org.bramble.core.Strk20SpendStep
+import org.bramble.core.maxPrivacyResponseBytes
 import org.bramble.core.privacyDiscoveryUrl
+import org.bramble.wallet.portfolio.BoundedHttp
+import org.bramble.wallet.portfolio.PortfolioTransport
 import org.bramble.wallet.send.RpcEndpoint
 import java.net.URI
 
@@ -25,8 +35,9 @@ import java.net.URI
 typealias Strk20Post = suspend (url: String, body: ByteArray, timeoutMs: Int, maxBytes: Int) -> Pair<Int, ByteArray>
 
 /**
- * Relays one core `Strk20ProofSession` (registration or shield) until it hands back its review,
- * twin of the iOS `Strk20ProofDriver`. The core decides every step, URL and body; this host only
+ * Relays one core `Strk20ProofSession` (registration or shield) until it hands back its review, or
+ * a `Strk20SpendSession` (private send, unshield) through its review and relay ([spend]), twin of
+ * the iOS `Strk20ProofDriver`. The core decides every step, URL and body; this host only
  * moves bytes, under the same viewing-key terms as [PrivacyDriver] (docs/privacy.md §1.1): a
  * `Post` body is sent unread and unlogged, never redirected, and zeroed when the exchange ends.
  *
@@ -42,6 +53,7 @@ class Strk20ProofDriver(
     private val clock: () -> ULong,
     private val privacy: Strk20Post = ::privacyHttpsPost,
     private val gateway: String? = privacyDiscoveryUrl(network)?.let(::strk20Gateway),
+    private val http: PortfolioTransport = BoundedHttp,
 ) {
     /**
      * Runs [session] to `Review` or `ShieldReview`. Throws the core's refusal; cancellation or
@@ -62,36 +74,159 @@ class Strk20ProofDriver(
                     shown = it
                     onProgress(it)
                 }
-                reply =
-                    when (step) {
-                        is Strk20ProofStep.Post -> {
-                            post(step)
-                        }
-
-                        is Strk20ProofStep.Rpc -> {
-                            rpc(step.id, step.body, step.purpose == Strk20ProofPurpose.CHAIN_ID, step.deadlineMs)
-                        }
-
-                        is Strk20ProofStep.Wait -> {
-                            delay(step.delayMs.toLong())
-                            PrivacyReply.WaitElapsed(clock())
-                        }
-
-                        is Strk20ProofStep.Review, is Strk20ProofStep.ShieldReview -> {
-                            reviewed = true
-                            return step
-                        }
-
-                        // Multisig and sponsored outcomes have no screen here: fail closed.
-                        is Strk20ProofStep.Held, is Strk20ProofStep.CallSetProved,
-                        is Strk20ProofStep.SponsoredShieldReview,
-                        -> {
-                            throw Strk20ProofException.Refused()
-                        }
-                    }
+                reply = answer(step) ?: run {
+                    reviewed = true
+                    return step
+                }
             }
         } finally {
             if (!reviewed) session.cancel()
+        }
+    }
+
+    /**
+     * Relays a private send or unshield ([Strk20SpendSessionInterface]) from [first] until it
+     * needs the person (`Review`) or ends (`Submitted`, `OutcomeUnknown`). Relay bodies go only
+     * inside the gateway, like a proof body, and are zeroed; `RelayExecute` is posted once, never
+     * retried, and under `NonCancellable`, so its reply always goes back to the core, which settles
+     * it (the caller keeps this run alive past the screen, [Strk20Spend.submit]). Any throw cancels
+     * the session; if that abandons a dispatched write, the result is `OutcomeUnknown`.
+     */
+    suspend fun spend(
+        session: Strk20SpendSessionInterface,
+        first: Strk20SpendStep,
+    ): Strk20SpendStep {
+        var step = first
+        // The loop only leaves by returning a terminal step or by a throw, caught here.
+        val failure =
+            runCatching {
+                while (true) {
+                    val reply =
+                        when (val current = step) {
+                            is Strk20SpendStep.Review, is Strk20SpendStep.Submitted, Strk20SpendStep.OutcomeUnknown -> {
+                                return current
+                            }
+
+                            is Strk20SpendStep.Proof -> {
+                                kotlin.coroutines.coroutineContext.ensureActive()
+                                answer(current.step) ?: throw Strk20ProofException.Refused()
+                            }
+
+                            is Strk20SpendStep.BalanceRead -> {
+                                kotlin.coroutines.coroutineContext.ensureActive()
+                                answer(current.step, current.deadlineMs)
+                            }
+
+                            is Strk20SpendStep.Price -> {
+                                kotlin.coroutines.coroutineContext.ensureActive()
+                                get(current.id, current.url, current.deadlineMs, current.maxResponseBytes)
+                            }
+
+                            is Strk20SpendStep.RelayQuote -> {
+                                kotlin.coroutines.coroutineContext.ensureActive()
+                                post(
+                                    current.id,
+                                    current.url,
+                                    current.body,
+                                    current.deadlineMs,
+                                    current.maxResponseBytes,
+                                )
+                            }
+
+                            is Strk20SpendStep.RelayExecute -> {
+                                // Handed off: never abandoned on cancel, so the core gets its reply.
+                                withContext(NonCancellable) {
+                                    post(
+                                        current.id,
+                                        current.url,
+                                        current.body,
+                                        current.deadlineMs,
+                                        current.maxResponseBytes,
+                                    )
+                                }
+                            }
+                        }
+                    step = withContext(Dispatchers.Default + NonCancellable) { session.advance(reply) }
+                }
+            }.exceptionOrNull()
+        // A cancel that abandons a dispatched relay write is an unknown outcome, never a refusal.
+        if (session.cancel() && failure !is CancellationException) return Strk20SpendStep.OutcomeUnknown
+        throw checkNotNull(failure)
+    }
+
+    /** The reply to one proof step; null for a review, which is the caller's. */
+    private suspend fun answer(step: Strk20ProofStep): PrivacyReply? =
+        when (step) {
+            is Strk20ProofStep.Post -> {
+                if (step.purpose == Strk20ProofPurpose.SPONSOR_QUOTE) {
+                    // Sponsored shield has no review yet: never ask the sponsor. A transport
+                    // failure keeps the core on the self-paid route.
+                    step.body.fill(0)
+                    PrivacyReply.TransportFailure(step.id, clock())
+                } else {
+                    post(step.id, step.url, step.body, step.deadlineMs, step.maxResponseBytes)
+                }
+            }
+
+            is Strk20ProofStep.Rpc -> {
+                rpc(
+                    step.id,
+                    step.body,
+                    step.purpose == Strk20ProofPurpose.CHAIN_ID,
+                    step.deadlineMs,
+                )
+            }
+
+            is Strk20ProofStep.Wait -> {
+                wait(step.delayMs.toLong())
+            }
+
+            is Strk20ProofStep.Review, is Strk20ProofStep.ShieldReview -> {
+                null
+            }
+
+            // Multisig and sponsored outcomes have no screen here: fail closed.
+            is Strk20ProofStep.Held, is Strk20ProofStep.CallSetProved, is Strk20ProofStep.SponsoredShieldReview -> {
+                throw Strk20ProofException.Refused()
+            }
+        }
+
+    /** The reply to one step of the spend's private-balance read, under the read's deadline. */
+    private suspend fun answer(
+        step: PrivacyStep,
+        deadline: ULong,
+    ): PrivacyReply =
+        when (step) {
+            is PrivacyStep.Post -> post(step.id, step.url, step.body, deadline, maxPrivacyResponseBytes())
+
+            is PrivacyStep.Rpc -> rpc(step.id, step.body, step.purpose == PrivacyPurpose.CHAIN_ID, deadline)
+
+            is PrivacyStep.Wait -> wait(step.delayMs.toLong())
+
+            // The session never hands a finished read to the host.
+            is PrivacyStep.Finished, is PrivacyStep.Failed -> throw Strk20ProofException.Refused()
+        }
+
+    private suspend fun wait(delayMs: Long): PrivacyReply {
+        delay(delayMs)
+        return PrivacyReply.WaitElapsed(clock())
+    }
+
+    /** The independent price GET the core asked for (no secret in it), bounded like a portfolio read. */
+    private suspend fun get(
+        id: ULong,
+        url: String,
+        deadline: ULong,
+        maxBytes: ULong,
+    ): PrivacyReply {
+        val left = remaining(deadline)
+        if (left == 0uL) return PrivacyReply.TransportFailure(id, clock())
+        val outcome = http.perform(HttpRequest(HttpMethod.GET, url, emptyList(), null, maxBytes, left))
+        val body = outcome.body
+        return if (outcome.status == 0.toUShort() || body == null) {
+            PrivacyReply.TransportFailure(id, clock())
+        } else {
+            PrivacyReply.Http(id, outcome.status, body, clock())
         }
     }
 
@@ -107,23 +242,28 @@ class Strk20ProofDriver(
             endpoint.exchange(id, body, bindsChain = false, write = false)
         }
 
-    private suspend fun post(step: Strk20ProofStep.Post): PrivacyReply =
+    private suspend fun post(
+        id: ULong,
+        url: String,
+        body: ByteArray,
+        deadline: ULong,
+        maxBytes: ULong,
+    ): PrivacyReply =
         try {
-            val left = remaining(step.deadlineMs)
-            // Sponsored shield has no review yet: never ask the sponsor. A transport failure
-            // keeps the core on the self-paid route.
-            if (left == 0uL || step.purpose == Strk20ProofPurpose.SPONSOR_QUOTE || !strk20Allowed(step.url, gateway)) {
-                PrivacyReply.TransportFailure(step.id, clock())
+            val left = remaining(deadline)
+            if (left == 0uL || !strk20Allowed(url, gateway)) {
+                PrivacyReply.TransportFailure(id, clock())
             } else {
                 val timeout = left.coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
+                val bound = maxBytes.coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
                 runCatching {
-                    val (status, body) = privacy(step.url, step.body, timeout, step.maxResponseBytes.toInt())
-                    PrivacyReply.Http(step.id, status.toUShort(), body, clock()) as PrivacyReply
+                    val (status, reply) = privacy(url, body, timeout, bound)
+                    PrivacyReply.Http(id, status.toUShort(), reply, clock()) as PrivacyReply
                 }.onFailure { if (it is CancellationException) throw it }
-                    .getOrElse { PrivacyReply.TransportFailure(step.id, clock()) }
+                    .getOrElse { PrivacyReply.TransportFailure(id, clock()) }
             }
         } finally {
-            step.body.fill(0)
+            body.fill(0)
         }
 
     // ponytail: an RPC read is not cut off at its deadline, only judged late; the core refuses

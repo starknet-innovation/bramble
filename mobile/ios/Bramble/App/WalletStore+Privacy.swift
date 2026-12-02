@@ -68,6 +68,37 @@ extension WalletStore {
         )
     }
 
+    /// A private spend of `tokenAddress` for the active account, opening as an unshield to its
+    /// own public balance; nil while locked or for a token this network does not bundle. The core
+    /// refuses a session from an earlier unlock, so a lock needs no tracking here.
+    func makeSpend(tokenAddress: String) -> Strk20Spend? {
+        let info = networkInfo
+        guard let account = activeRecord,
+              let token = info.tokens.first(where: { $0.address.lowercased() == tokenAddress.lowercased() })
+        else { return nil }
+        let core = core
+        return Strk20Spend(
+            network: info,
+            accountAddress: account.address,
+            token: token,
+            destination: .publicBalance,
+            transports: PrivacyTransports.launch(rpc: rpc.transport),
+            prepare: { amount, recipient, destination in
+                destination == .publicBalance
+                    ? try core.prepareStrk20Unshield(
+                        accountId: account.id, tokenAddress: token.address, amount: amount, recipient: recipient
+                    )
+                    : try core.prepareStrk20PrivateSend(
+                        accountId: account.id, tokenAddress: token.address, amount: amount, recipient: recipient
+                    )
+            },
+            spent: { [weak self] in
+                await self?.refreshPrivacy()
+                await self?.refreshBalances()
+            }
+        )
+    }
+
     var shieldTileState: ShieldTile {
         shieldTile(
             network: network,

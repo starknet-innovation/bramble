@@ -292,14 +292,14 @@ private fun maturityRaw(error: Strk20MaturityException): String =
         }
     }
 
-private fun sendRaw(error: SendException): String? =
+internal fun sendRaw(error: SendException): String? =
     when (error) {
         is SendException.InvalidAmount -> amountCopy(error.reason)
         is SendException.Locked -> WALLET_LOCKED
         else -> null
     }
 
-private fun amountCopy(reason: SendAmountError): String =
+internal fun amountCopy(reason: SendAmountError): String =
     when (reason) {
         SendAmountError.NOT_POSITIVE -> SendCopy.amountGate
         SendAmountError.TOO_MANY_DECIMALS -> SendCopy.amountTooManyDecimals

@@ -10,6 +10,8 @@ enum PrivacyJourneyScreen: Equatable {
     case activate
     /// A self-paid shield, when the build offers it.
     case shield
+    /// A private send or unshield from a token screen's Unshield, when the build offers it.
+    case spend
 }
 
 /// `startJourney` / `continueJourney`, decided by the core's `privacyEntry`: the host only reads
@@ -22,10 +24,19 @@ final class PrivacyJourney {
     private(set) var screen: PrivacyJourneyScreen = .preparing
     private(set) var activation: Strk20Activation?
     private(set) var shield: Strk20Shield?
+    private(set) var spend: Strk20Spend?
 
     func start(_ store: WalletStore) async {
         let token = store.shieldToken
         store.shieldToken = nil
+        if let spendToken = store.spendToken {
+            store.spendToken = nil
+            if PrivacyWrites.capabilities.canUnshield, let opened = store.makeSpend(tokenAddress: spendToken) {
+                spend = opened
+                screen = .spend
+                return
+            }
+        }
         screen = .preparing
         var deployment = store.deployment
         var afterRead = false
@@ -116,7 +127,7 @@ struct PrivacyJourneyView: View {
             VStack(spacing: BrambleMetrics.Screen.gap) {
                 FlowHeader(
                     title: PrivacyCopy.headerJourney,
-                    subtitle: "STRK",
+                    subtitle: journey.spend?.token.symbol ?? "STRK",
                     network: store.networkLabel
                 ) { dismiss() }
                 switch journey.screen {
@@ -131,6 +142,11 @@ struct PrivacyJourneyView: View {
                         Strk20ShieldView(model: shield, leave: { dismiss() }, viewActivity: viewActivity)
                     }
 
+                case .spend:
+                    if let spend = journey.spend {
+                        Strk20SpendView(model: spend, leave: { dismiss() }, viewActivity: viewActivity)
+                    }
+
                 case .activate:
                     if let activation = journey.activation {
                         ActivationView(model: activation, leave: { dismiss() }, viewActivity: viewActivity)
@@ -139,10 +155,13 @@ struct PrivacyJourneyView: View {
             }
             .padding(BrambleMetrics.Screen.shellPadding)
         }
+        // A confirmed spend settles on its own; the sheet stays put while it does.
+        .interactiveDismissDisabled(journey.spend?.stage == .working)
         .task(id: attempt) { await journey.start(store) }
         .onDisappear {
             journey.activation?.close()
             journey.shield?.close()
+            journey.spend?.close()
         }
     }
 
@@ -230,10 +249,8 @@ struct TokenPrivacySection: View {
                 HStack(spacing: BrambleSpace.sm) {
                     PillButton(labels.first ?? PrivacyCopy.detailShield, icon: .shield, action: shieldThis)
                     .disabled(!PrivacyWrites.capabilities.canShield)
-                    PillButton(labels.last ?? PrivacyCopy.detailUnshield, kind: .secondary) {
-                        // No action: unshielding is not built on mobile, so the capability keeps this disabled.
-                    }
-                    .disabled(!PrivacyWrites.capabilities.canUnshield)
+                    PillButton(labels.last ?? PrivacyCopy.detailUnshield, kind: .secondary, action: unshieldThis)
+                        .disabled(!PrivacyWrites.capabilities.canUnshield)
                 }
                 if !PrivacyWrites.capabilities.canUnshield { unsupported }
             }
@@ -243,6 +260,12 @@ struct TokenPrivacySection: View {
     /// "Not available in the mobile app yet", under an action the build does not offer.
     private var unsupported: some View {
         Text(PrivacyCopy.unsupportedTitle).brambleText(BrambleTypeScale.label).foregroundStyle(skin.muted)
+    }
+
+    /// Opens the journey on a private spend of this token (Unshield, switchable to a private send).
+    private func unshieldThis() {
+        store.spendToken = tokenAddress
+        journey()
     }
 
     /// Opens the journey on this token's shield.

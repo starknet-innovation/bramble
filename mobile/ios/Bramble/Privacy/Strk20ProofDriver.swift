@@ -1,7 +1,8 @@
 import BrambleCore
 import Foundation
 
-/// Relays one `Strk20ProofSession` (registration or shield) until it hands back its review. The
+/// Relays one `Strk20ProofSession` (registration or shield) until it hands back its review, or a
+/// `Strk20SpendSession` (private send, unshield) through its review and relay (`spend`). The
 /// core decides every step, URL and body; this host only moves bytes, as `PrivacyDriver` does for
 /// the read, under the same viewing-key terms (docs/privacy.md §1.1): a `Post` body is sent
 /// unread and unlogged, never redirected, and wiped as soon as the exchange ends.
@@ -16,10 +17,18 @@ actor Strk20ProofDriver {
     private let privacy: PrivacyTransport
     private let clock: HostClock
     private let gateway: String?
+    private let http: PortfolioTransport
 
-    init(endpoint: RpcEndpoint, network: NetworkId, privacy: PrivacyTransport, clock: HostClock = DeviceClock()) {
+    init(
+        endpoint: RpcEndpoint,
+        network: NetworkId,
+        privacy: PrivacyTransport,
+        http: PortfolioTransport = BoundedHttp.shared,
+        clock: HostClock = DeviceClock()
+    ) {
         self.endpoint = endpoint
         self.privacy = privacy
+        self.http = http
         self.clock = clock
         gateway = privacyDiscoveryUrl(network: network).flatMap(Self.gateway)
     }
@@ -40,35 +49,125 @@ actor Strk20ProofDriver {
                     shown = progress
                     await onProgress(progress)
                 }
-                switch step {
-                case let .post(id, _, body, .sponsorQuote, _, _):
-                    // Sponsored shield has no review yet: never ask the sponsor. A transport
-                    // failure keeps the core on the self-paid route.
-                    PrivacyDriver.wipe(body)
-                    reply = .transportFailure(id: id, nowMs: clock.monotonicMs())
-
-                case let .post(id, url, body, _, deadlineMs, maxResponseBytes):
-                    reply = await post(id: id, url: url, body: body, deadline: deadlineMs, maxBytes: maxResponseBytes)
-
-                case let .rpc(id, body, purpose, deadlineMs, _):
-                    reply = await rpc(id: id, body: body, bindsChain: purpose == .chainId, deadline: deadlineMs)
-
-                case let .wait(delayMs):
-                    try await Task.sleep(for: .milliseconds(Int(clamping: delayMs)))
-                    reply = .waitElapsed(nowMs: clock.monotonicMs())
-
-                case .review, .shieldReview:
-                    return step
-
-                case .held, .callSetProved, .sponsoredShieldReview:
-                    // Multisig and sponsored outcomes have no screen here: fail closed.
-                    throw Strk20ProofError.Refused
-                }
+                guard let next = try await answer(step) else { return step }
+                reply = next
             }
         } catch {
             session.cancel()
             throw error
         }
+    }
+
+    /// Relays a private send or unshield (`Strk20SpendSession`) from `first` until it needs the
+    /// person (`review`) or ends (`submitted`, `outcomeUnknown`). Relay bodies go only inside the
+    /// gateway, like a proof body, and are wiped; `relayExecute` is posted once and never retried,
+    /// and any failure of it is the core's unknown outcome. Cancellation stops the loop only before
+    /// that write: the execute post runs in its own task and its reply always goes back to the core.
+    /// A throw cancels the session; if that abandons a dispatched write, the result is
+    /// `outcomeUnknown`, never a refusal.
+    func spend(_ session: Strk20SpendSessionProtocol, from first: Strk20SpendStep) async throws -> Strk20SpendStep {
+        var step = first
+        do {
+            while true {
+                let reply: PrivacyReply
+                switch step {
+                case .review, .submitted, .outcomeUnknown:
+                    return step
+
+                case let .proof(proof):
+                    try Task.checkCancellation()
+                    guard let next = try await answer(proof) else { throw Strk20ProofError.Refused }
+                    reply = next
+
+                case let .balanceRead(read, deadlineMs):
+                    try Task.checkCancellation()
+                    reply = try await answer(read, deadline: deadlineMs)
+
+                case let .price(id, url, deadlineMs, maxResponseBytes):
+                    try Task.checkCancellation()
+                    reply = await get(id: id, url: url, deadline: deadlineMs, maxBytes: maxResponseBytes)
+
+                case let .relayQuote(id, url, body, deadlineMs, maxResponseBytes):
+                    try Task.checkCancellation()
+                    reply = await post(id: id, url: url, body: body, deadline: deadlineMs, maxBytes: maxResponseBytes)
+
+                case let .relayExecute(id, url, body, deadlineMs, maxResponseBytes):
+                    // Handed off: an unstructured task does not inherit cancellation, so the write
+                    // is never aborted and its reply always reaches the core, which settles it.
+                    reply = await Task {
+                        await self.post(id: id, url: url, body: body, deadline: deadlineMs, maxBytes: maxResponseBytes)
+                    }.value
+                }
+                step = try session.advance(reply: reply)
+            }
+        } catch {
+            // A cancel that abandons a dispatched relay write is an unknown outcome, never a refusal.
+            if session.cancel() { return .outcomeUnknown }
+            throw error
+        }
+    }
+
+    /// The reply to one proof step; nil for a review, which is the caller's.
+    private func answer(_ step: Strk20ProofStep) async throws -> PrivacyReply? {
+        switch step {
+        case let .post(id, _, body, .sponsorQuote, _, _):
+            // Sponsored shield has no review yet: never ask the sponsor. A transport failure
+            // keeps the core on the self-paid route.
+            PrivacyDriver.wipe(body)
+            return .transportFailure(id: id, nowMs: clock.monotonicMs())
+
+        case let .post(id, url, body, _, deadlineMs, maxResponseBytes):
+            return await post(id: id, url: url, body: body, deadline: deadlineMs, maxBytes: maxResponseBytes)
+
+        case let .rpc(id, body, purpose, deadlineMs, _):
+            return await rpc(id: id, body: body, bindsChain: purpose == .chainId, deadline: deadlineMs)
+
+        case let .wait(delayMs):
+            return try await wait(delayMs)
+
+        case .review, .shieldReview:
+            return nil
+
+        case .held, .callSetProved, .sponsoredShieldReview:
+            // Multisig and sponsored outcomes have no screen here: fail closed.
+            throw Strk20ProofError.Refused
+        }
+    }
+
+    /// The reply to one step of the spend's private-balance read, under the read's deadline.
+    private func answer(_ step: PrivacyStep, deadline: UInt64) async throws -> PrivacyReply {
+        switch step {
+        case let .post(id, url, body, _):
+            await post(id: id, url: url, body: body, deadline: deadline, maxBytes: maxPrivacyResponseBytes())
+
+        case let .rpc(id, body, purpose):
+            await rpc(id: id, body: body, bindsChain: purpose == .chainId, deadline: deadline)
+
+        case let .wait(delayMs):
+            try await wait(UInt64(delayMs))
+
+        case .finished, .failed:
+            // The session never hands a finished read to the host.
+            throw Strk20ProofError.Refused
+        }
+    }
+
+    private func wait(_ delayMs: UInt64) async throws -> PrivacyReply {
+        try await Task.sleep(for: .milliseconds(Int(clamping: delayMs)))
+        return .waitElapsed(nowMs: clock.monotonicMs())
+    }
+
+    /// The independent price GET the core asked for (no secret in it), bounded like a portfolio read.
+    private func get(id: UInt64, url: String, deadline: UInt64, maxBytes: UInt64) async -> PrivacyReply {
+        let left = remaining(deadline)
+        guard left > 0 else { return .transportFailure(id: id, nowMs: clock.monotonicMs()) }
+        let outcome = await http.perform(HttpRequest(
+            method: .get, url: url, headers: [], body: nil, maxBodyBytes: maxBytes, deadlineMs: left
+        ))
+        guard outcome.status != 0, let body = outcome.body else {
+            return .transportFailure(id: id, nowMs: clock.monotonicMs())
+        }
+        return .http(id: id, status: outcome.status, body: body, nowMs: clock.monotonicMs())
     }
 
     /// One shield-plan check read, on the flow's endpoint.

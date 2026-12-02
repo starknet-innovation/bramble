@@ -45,10 +45,10 @@ class Strk20ProofDriverTest {
     }
 
     @Test
-    fun debugSwitchOpensTwoWrites() {
+    fun debugSwitchOpensEveryWrite() {
         val core = PrivacyCapabilities(false, false, false, false)
         assertEquals(core, PrivacyWrites.withOverride(core, false))
-        assertEquals(PrivacyCapabilities(true, true, false, false), PrivacyWrites.withOverride(core, true))
+        assertEquals(PrivacyCapabilities(true, true, true, true), PrivacyWrites.withOverride(core, true))
     }
 
     @Test
