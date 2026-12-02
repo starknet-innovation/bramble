@@ -47,7 +47,9 @@ bun run test:e2e
 bun run package:extension
 ```
 
-CI runs the same gates. Do not merge around them.
+CI runs the same gates, with one exception: pull-request CI does not run `bun run test:e2e`.
+You run it locally and tick the box in the PR's Checks section; CI runs it again on the push
+to `main` and nightly. Do not merge around a failing gate.
 
 The unit-test coverage floor (`bun run check:coverage`, 95% of functions and lines)
 sits only a fraction of a point above the current figure. Bun reports the average of

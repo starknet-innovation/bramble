@@ -54,9 +54,19 @@ bun run verify:sepolia:deploys # live Sepolia first deploy of each account type 
   `bun run check:lint`, `bun run test:e2e:build` (build + extension E2E). Always finish with the
   full `bun run check`.
 - `bun run format` (Biome) fixes formatting/lint; Biome owns style, don't hand-format.
-- CI (`.github/workflows/ci.yml`) runs exactly the gates above plus `test:e2e`,
-  `package:extension`, and the Gecko pair `package:extension:firefox` + `check:firefox`.
-  Do not merge around a failing gate.
+- CI (`.github/workflows/ci.yml`) is scoped to the PR and kept fast; `DEVELOPMENT.md` has the
+  full table. Do not merge around a failing gate.
+  - Every PR: the fast gates (lint, standards, types, every test with the coverage floor).
+  - Same-repository PRs that can affect the extension: vendoring, `check:vendored`, `build`,
+    `package:extension`, the Gecko pair `package:extension:firefox` + `check:firefox`, and
+    `check:audit`. A PR that only touches `*.md`, `docs/`, `apps/ui-lab` or `apps/website`
+    skips this job.
+  - **Pull-request CI does not run `test:e2e`.** You run it; see "Before you open a PR".
+  - Every push to `main`, and the nightly: the full `bun run check` and `test:e2e`.
+- `bun run check:vendored` is the part of `check` that needs the vendored artifacts: the Krusty,
+  Argent, Privacy and Ledger pin checks plus the test suites that skip themselves without them.
+  A new `skipIf(` suite must be added to it (`tests/scripts/check-vendored-scope.test.ts` fails
+  otherwise).
 - The two Firefox gates cover different halves and neither replaces the other. `check:firefox`
   wraps the validator addons.mozilla.org runs at submission, so it fails on anything AMO calls an
   ERROR — but AMO warnings (a missing `data_collection_permissions`, a stray `sidePanel`
@@ -78,6 +88,21 @@ Trunk-based: `main` is the only long-lived branch and is always releasable. Full
   explicitly asks for that specific action. Merging and tagging are the developer's call.
 - For signing, vault, background, provider, privacy, or workflow changes, say in the PR
   that a human review is recommended before merge.
+
+## Before you open a PR
+
+CI trusts the author for the slow half. These are yours to run, and to report truthfully:
+
+- Run `bun run check`. Finish with the full command, not only the narrower loops.
+- Run `bun run test:e2e:build` (build + extension E2E) whenever the change can affect the
+  extension: anything under `apps/extension`, `packages`, `tests/e2e`, the build or packaging
+  scripts, or dependencies. No CI job runs E2E before merge, so a skipped local run means the
+  first run is on `main`.
+- Report it in the PR's Checks section. Tick `bun run test:e2e passes` only after a passing run
+  on the commit you pushed; re-run after any later change to code. If you did not run it, leave
+  the box unticked and say why (a docs-only change, or an offline sandbox without the vendored
+  outputs). Never tick a box for a command you did not run.
+- A failing E2E is a failing gate: fix it before asking for review, do not retry until it passes.
 
 ## Layout
 

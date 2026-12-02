@@ -4,7 +4,7 @@ name: CI
 # long-lived branch: every change is a short-lived branch with a PR into
 # `main`, and releases are tags cut from `main` (release.yml).
 #
-# Triggers on every PR into `main` and on push to `main`. Three jobs:
+# Triggers on every PR into `main` and on push to `main`. Four jobs:
 #
 #   - pr-guards          ADVISORY branch-name and linked-issue checks. It never
 #                        fails on naming; it exists so the required check
@@ -17,12 +17,23 @@ name: CI
 #                        The gates run as three parallel jobs (fast-static,
 #                        fast-types, fast-tests); `fast-checks` is the single
 #                        required status that passes only when all three do.
-#   - release-validation the FULL heavy pipeline (verify contracts/SDKs, build,
-#                        package, E2E, dependency audit, Firefox validation) on
-#                        every same-repository PR into `main` and on every push
-#                        to `main`. Fork PRs skip it (the self-hosted runner
-#                        never executes fork code); their merge commit is
-#                        validated by the push run on `main`.
+#   - changes            reads the PR's changed-file list (no checkout) and
+#                        reports whether the PR can affect the extension. A PR
+#                        that only touches documentation or the standalone
+#                        apps skips release-validation.
+#   - release-validation the heavy pipeline on the self-hosted runner (verify
+#                        contracts/SDKs, build, package, E2E, dependency audit,
+#                        Firefox validation). A push to `main` runs all of it,
+#                        including the full `bun run check`. A same-repository
+#                        PR runs the same steps with two exceptions. `bun run
+#                        check` is replaced by `check:vendored`: the fast gates
+#                        already ran everything else in `check` on this commit.
+#                        And the Playwright E2E suite does not run: the author
+#                        runs `bun run test:e2e` locally and reports the result
+#                        in the PR (AGENTS.md, "Before you open a PR"). Fork
+#                        PRs skip it (the self-hosted runner never executes
+#                        fork code); their merge commit is validated by the
+#                        push run on `main`.
 #
 # The scheduled tier (full suite + live Sepolia + audit against the current
 # `main` commit) lives in nightly.yml.
@@ -88,6 +99,12 @@ jobs:
             //    serves (`#N` or `Closes/Fixes/Resolves #N`).
             if (!/#\d+\b/.test(text)) {
               warn("Linked-issue (advisory): no `#N` issue reference in the title or body. Link the issue this PR serves (`Closes #N`).");
+            }
+
+            // 3. Local-E2E advisory. Pull-request CI does not run the Playwright
+            //    suite; the author runs it and ticks the template's box.
+            if (!/- \[x\] `bun run test:e2e` passes/i.test(pr.body || "")) {
+              warn("Local E2E (advisory): the `bun run test:e2e` passes box is not ticked. CI does not run E2E on pull requests: run it locally and tick the box, or say in the PR why it does not apply.");
             }
 
             const s = core.summary.addHeading("PR advisories", 3);
@@ -189,22 +206,76 @@ jobs:
           test "$TYPES_RESULT" = success
           test "$TESTS_RESULT" = success
 
-  # FULL release-validation suite — the complete heavy pipeline, on every
-  # same-repository PR into `main` and on every push to `main` (the post-merge
-  # validation of exactly what landed, including fork PRs' merge commits).
+  # Decides whether a PR can affect the extension. It reads the changed-file
+  # list from the API and never checks out or runs PR code, so it is safe on a
+  # fork PR. `heavy` is "false" only when every changed path (and, for a
+  # rename, the path it came from) is documentation or a standalone app that
+  # the extension build, package or E2E does not read; those apps keep their own
+  # gates (check:workspaces, ui-lab). Terminal is not exempt: only
+  # release-validation builds it and terminal-ci is not required. Anything else,
+  # an empty list, or a list at the API's 3000-file cap reports "true".
+  # release-validation skips only on the literal "false", so if this job fails,
+  # is skipped (a push) or reports nothing, the heavy pipeline still runs.
+  changes:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      heavy: ${{ steps.scope.outputs.heavy }}
+    steps:
+      - id: scope
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const LIGHT_PATHS = [/\.md$/, /^docs\//, /^apps\/(ui-lab|website)\//];
+            const FILE_LIST_CAP = 3000;
+            const isLight = (path) => LIGHT_PATHS.some((pattern) => pattern.test(path));
+            const files = await github.paginate(github.rest.pulls.listFiles, {
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              pull_number: context.payload.pull_request.number,
+              per_page: 100,
+            });
+            const light =
+              files.length > 0 &&
+              files.length < FILE_LIST_CAP &&
+              files.every((f) => isLight(f.filename) && isLight(f.previous_filename ?? f.filename));
+            core.setOutput("heavy", light ? "false" : "true");
+            core.summary.addRaw(
+              light
+                ? "Only documentation or standalone-app paths changed: release-validation is skipped."
+                : "This PR can affect the extension: release-validation runs.",
+              true,
+            );
+            await core.summary.write();
+
+  # The heavy pipeline, on every push to `main` (the post-merge validation of
+  # exactly what landed, including fork PRs' merge commits) and on every
+  # same-repository PR into `main` that can affect the extension (see `changes`).
   # A PR head from a fork never reaches the self-hosted runner: the fork guard
   # below admits only PRs whose head lives in this repository. Dependabot PRs
   # also stay off it: they propose unreviewed dependency code, so, like fork
   # PRs, they are validated by the post-merge push run. A push to
   # `main` is trusted (it is the merged result of a PR that passed CI).
+  #
+  # `!cancelled()` makes the condition evaluate when `changes` was skipped or
+  # failed; without a status function a job whose dependency did not succeed is
+  # skipped, and a skipped required check counts as passing. The timeout is
+  # several times a normal run, so a hung E2E cannot hold the runner for hours.
   release-validation:
+    needs: changes
     if: >-
+      !cancelled() &&
       (github.event_name == 'push' ||
       (github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]'))
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      needs.changes.outputs.heavy != 'false'))
     runs-on:
       - codebuild-gha-runner-mc-wallet-${{ github.run_id }}-${{ github.run_attempt }}
+    timeout-minutes: 45
     steps:
       # No later step talks to GitHub, so the token is not left in .git/config
       # while dependency and vendoring code runs (supply audit F3).
@@ -226,15 +297,28 @@ jobs:
       # Terminal shares the root lockfile but remains a standalone dapp; verify
       # its production bundle before the extension release pipeline.
       - run: bun run --filter @bramble/terminal build
+      # E2E runs on pushes to `main` (and nightly), not on pull requests: the
+      # PR author runs it locally and reports the result in the PR, so the
+      # browser is only needed on a push.
       - run: bun run test:e2e:install
+        if: github.event_name == 'push'
       - run: bun run check:files
       - run: bun run vendor:argent
       - run: bun run vendor:privacy
-      # `check` runs every repository and package test once, through
-      # check:coverage, so the coverage floor is enforced here too.
+      # On a PR the fast gates have already run lint, types, standards and
+      # every test on this commit, so only what needs the vendored artifacts
+      # runs here: the Krusty, Argent, Privacy and Ledger pin checks and the
+      # test suites the fast tier skips without those artifacts.
+      - name: Vendored-artifact gates (pull requests)
+        if: github.event_name == 'pull_request'
+        run: bun run check:vendored
+      # On a push to `main`, `check` runs every gate and every repository and
+      # package test once, through check:coverage, against what landed.
       - run: bun run check
+        if: github.event_name == 'push'
       - run: bun run build
       - run: bun run test:e2e
+        if: github.event_name == 'push'
       - run: bun run package:extension
       - run: bun run package:extension:firefox
       # Mozilla's own validator, the one addons.mozilla.org runs at submission.

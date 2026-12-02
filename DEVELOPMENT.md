@@ -181,15 +181,26 @@ Trigger: every **`pull_request` into `main`**, and every **`push` to `main`**
   (`fast-static`, `fast-types`, `fast-tests`); `fast-checks` is the required
   status that passes only when all three do. No vendor toolchain, build or E2E,
   so feedback is fast.
-- **`release-validation`** — the **full heavy pipeline** on the self-hosted
-  CodeBuild runner: `vendor:argent`, `vendor:privacy`, `bun run check` (whose
-  tests run once, with the coverage floor), `build`, `test:e2e`,
+- **`changes`** — reads the PR's changed-file list (no checkout). When every
+  changed path is documentation (`*.md`, `docs/**`) or a standalone app
+  (`apps/ui-lab`, `apps/website`), `release-validation` is
+  skipped: none of those reach the extension build, package or E2E. A Terminal
+  change still runs it, because its production build is checked only there. If this job
+  fails or reports nothing, `release-validation` runs.
+- **`release-validation`** — the **heavy pipeline** on the self-hosted
+  CodeBuild runner: `vendor:argent`, `vendor:privacy`, `build`,
   `package:extension`, the Firefox package and AMO validation (`check:firefox`),
-  the `apps/terminal` typecheck and build, and the dependency audit
-  (`check:audit`). It runs on every **same-repository** PR into `main` and again
-  on every **push to `main`**, so the merged commit is validated too. **Fork PRs
-  skip it** before merge — a fork cannot reach the self-hosted runner — and are
-  covered by the post-merge run.
+  the `apps/terminal` build, and the dependency audit (`check:audit`). On a
+  **push to `main`** it also runs the full `bun run check` (every gate and every
+  test, with the coverage floor) and the Playwright E2E suite (`test:e2e`), so
+  the merged commit is validated in full. On
+  a **same-repository PR** it runs `check:vendored` instead: the fast gates have
+  already run the rest of `check` on that commit, so only the Krusty, Argent,
+  Privacy and Ledger pin checks and the test suites that need the vendored
+  artifacts are left. **Pull requests do not run E2E in CI**: the author runs
+  `bun run test:e2e` locally and ticks the box in the PR's Checks section, and
+  `pr-guards` warns when the box is not ticked. **Fork PRs skip it** before merge — a fork cannot reach
+  the self-hosted runner — and are covered by the post-merge run.
 
 If a vendor step cannot complete (missing access or toolchain drift) it writes
 the reason to the run summary and **fails** — it never fakes success. The
@@ -244,12 +255,13 @@ set. It is not a merge gate. Setup is in
 
 | Check | `fast-checks` (every PR) | `release-validation` (same-repo PRs + push to `main`) | Nightly (`main`) |
 | --- | :---: | :---: | :---: |
-| Lint, typecheck, file/config + manifest standards, import/cycle, unit/conformance tests, coverage | ✅ | ✅ | |
+| Lint, typecheck, file/config + manifest standards, import/cycle, unit/conformance tests, coverage | ✅ | ✅ (push only) | |
+| Vendored pin checks and vendor-gated tests (`check:vendored`) | | ✅ | |
 | Branch-name / linked-issue warnings (`pr-guards`) | ✅ (advisory) | | |
 | Verify Krusty package, vendor Argent/Privacy, extension build, package | | ✅ | ✅ (build) |
 | Firefox package + AMO validation | | ✅ | |
 | Firefox build + smoke (`test:firefox:smoke`) | | | ✅ |
-| Full E2E (Playwright) | | ✅ | ✅ |
+| Full E2E (Playwright); on PRs the author runs it locally | | ✅ (push only) | ✅ |
 | Dependency audit (`bun audit`) | | ✅ | ✅ (live DB) |
 | Live Sepolia import, sends, deploys | | | ✅ |
 | Perf / regression | | | ⚠️ placeholder (no suite exists yet) |
@@ -321,7 +333,7 @@ live ruleset to match** (drop any `release/*` ruleset, and delete the
 - **Require status checks to pass:** `pr-guards`, `fast-checks`, and
   `release-validation`, and **require branches to be up to date**. A job
   skipped by a [job-level conditional reports success][skipped-job], so a fork
-  PR that skips `release-validation` stays mergeable.
+  PR or a documentation-only PR that skips `release-validation` stays mergeable.
 - **Required approvals: 1**, with **Code Owner review** and **approval of the
   most recent push** required, and stale approvals dismissed on push.
 - **Block force-pushes and deletions** of `main`, and configure **no bypass
