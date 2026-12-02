@@ -15,10 +15,11 @@ import { CHAIN_ID, NETWORK, provider, tokenBalance } from "./matrix-lib";
 if (NETWORK !== "sepolia") throw new Error("set BRAMBLE_DATASET_NETWORK=sepolia");
 
 const STRK = 10n ** 18n;
-// Measured 2026-11-20: the deploy run sends 1 STRK to each of five accounts at
-// once and takes about 2 STRK a night; a send costs about 0.05 STRK.
-const BANK_FLOOR = 6n * STRK;
-const BANK_PER_NIGHT = 2n * STRK;
+// The deploy run sends 2 STRK to each of five accounts at once. Its deploys were
+// quoted at 0.65–0.90 STRK each on 2026-12-02, so it takes about 3.5 STRK a
+// night; a send costs about 0.05 STRK (measured 2026-11-20).
+const BANK_FLOOR = 11n * STRK;
+const BANK_PER_NIGHT = (7n * STRK) / 2n;
 const SENDER_FLOOR = STRK / 5n;
 const WARN_NIGHTS = 7n;
 
