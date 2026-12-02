@@ -20,6 +20,7 @@ import {
   readRemoveIntentInput,
   readRemoveMultisigInput,
 } from "./multisig-inputs";
+import { readRenameMultisigInput } from "./multisig-name";
 import { resolveArgentDeployment } from "./multisig-operation-recovery";
 import { forgetStrk20KeysForRemovedMultisig } from "./multisig-strk20-key-ops";
 
@@ -201,6 +202,30 @@ const removeMultisig = async (
   return keys === "locked" ? { error: "wallet locked" } : { ok: true };
 };
 
+const renameMultisig = async (
+  deps: MultisigOpsDeps,
+  message: unknown,
+): Promise<RuntimeResponse> => {
+  const input = readRenameMultisigInput(message);
+  if (!input) return { error: "invalid Argent multisig rename request" };
+  const authorized = captureSessionAuthorization(deps.session);
+  const context = await contextFor(
+    deps,
+    await activeAccountContext(deps.wallet, deps.session, deps.preferencesStore),
+    input.multisigId,
+  );
+  if ("error" in context || !authorized.isCurrent()) {
+    return "error" in context ? context : { error: "wallet locked" };
+  }
+  const result = await deps.multisigStore.renameMultisig(
+    context.record.id,
+    input.name,
+    authorized.isCurrent,
+  );
+  if (result === "stored") return { ok: true };
+  return { error: result === "unauthorized" ? "wallet locked" : "Argent multisig not found" };
+};
+
 const multisigBalances = async (
   deps: MultisigOpsDeps,
   message: unknown,
@@ -251,6 +276,7 @@ const HANDLERS: Readonly<Record<string, AccountHandler>> = {
   "wallet.multisigBalances": multisigBalances,
   "wallet.removeArgentMultisigIntent": removeIntent,
   "wallet.removeMultisig": removeMultisig,
+  "wallet.renameMultisig": renameMultisig,
 };
 
 /**

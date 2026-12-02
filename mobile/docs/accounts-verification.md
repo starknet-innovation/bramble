@@ -1,7 +1,74 @@
-# Accounts — threat model, verification, and scope
+# Accounts — storage, threat model, verification, and scope
 
-Continues [accounts.md](accounts.md) (sections 1-5: the parity target, behaviour, the UniFFI
-surface, single-sourced data, and storage). Section numbers carry on from there.
+Continues [accounts.md](accounts.md) (sections 1-4: the parity target, behaviour, the UniFFI
+surface, and single-sourced data). Section numbers carry on from there.
+
+## 5. Storage and migration
+
+> **Superseded by wallet-core `v0.4.0` (M14, 2026-11-19).** The migration chain and its tests
+> are gone: the payload is the extension's v13 schema inside the DEK container, and an earlier
+> vault fails closed as `Storage` once its passphrase is proven; the wallet is removed and
+> imported again. wallet-core's `crates/bramble-core/src/vault_v13.rs` is the current
+> description; this section is the design history.
+
+The records payload is sealed inside vault-security's DEK container (`container.rs`). The vault
+has **one** version number, carried by the container's `version` and, bound to it, by the
+payload's `version`: a container of one version never opens a payload of another.
+
+```json
+{ "version": 3, "mnemonic": "…", "mnemonicPassphrase": null, "recoveryPending": false,
+  "accounts": [{ "id": "SN_MAIN:0x…", "network": "SN_MAIN", "family": "openzeppelin",
+                 "classHash": "0x…", "accountIndex": 0, "deploymentSalt": null,
+                 "address": "0x…", "publicKey": "0x…" }],
+  "activeAccountId": "SN_MAIN:0x…",
+  "labels": { "SN_MAIN:0x…": "Savings" },
+  "groups": [{ "id": "long-term", "name": "Long term", "icon": "piggyBank", "accountIds": [] }] }
+```
+
+### 5.1 The migration chain (`migrations.rs`)
+
+One chain covers every vault either branch ever wrote: v1 (original envelope) → v2
+(vault-security's container, or the accounts branch's records envelope) → v3 (records in the DEK
+container). Exactly one adjacent step per version; the table, the layout rules and the tests are
+in [accounts-verification.md §11](accounts-verification.md#11-the-merged-vault-migration-chain).
+
+### 5.2 Payload rules
+
+**One `activeAccountId`, as the extension keeps.** The extension's network switch (§1) answers
+"which account on this network" by keeping, picking or projecting, so a second selection state
+per network would only disagree with it. The host calls `ensure_network_account(network)` on
+unlock and on every network switch. `importedKeys` is added with Phase B, not before, so
+`deny_unknown_fields` keeps refusing it.
+
+- `deny_unknown_fields` stays, and every field is validated on open. An `id` must equal
+  `network:canonical(address)`. The salt is present exactly for Argent and Braavos. The class must
+  be a deployment class of its family. Labels must pass `is_account_label`. Group invariants come
+  from `groups.ts`: one group per account, unique ids, known icon.
+- **On unlock, the core re-derives every phrase record and compares it with the stored
+  address/public key.** A mismatch is `Storage("vault payload is invalid")` and fails closed, so
+  a stored address is never trusted blindly.
+- Caps: 40 per restore (extension). `MAX_ACCOUNT_RECORDS = 128` across networks is mobile policy,
+  bounding vault size and unlock work. Labels and groups are capped at the record cap.
+- `recoveryPending` ⇔ `accounts` is empty. `activeAccountId` names a stored record whenever
+  accounts exist.
+- **Decision (labels in the vault):** the extension keeps labels and groups in plain preferences.
+  Mobile seals them. UserDefaults/SharedPreferences are backed up, and a name next to an address
+  is privacy-sensitive. The drawer is only reachable when the wallet is unlocked, so nothing is
+  lost. Label changes re-seal under the session's DEK, so no password prompt is needed.
+- Create writes OZ index 0 on the selected network. Import writes `accounts: []`,
+  `recoveryPending: true`. `accounts()` on a pending vault returns `[]`, and the host routes to
+  discovery. Switching network afterwards projects the active account (§1), so no network is
+  ever left empty.
+- **Session.** The records live in vault-security's session (`wallet.rs`); there is one lock
+  mechanism, `lock_epoch`, which also voids the discovery scan (dropped with the session) and any
+  transfer plan. Idle-window renewal follows vault-security's rule: derivation, discovery,
+  restore and signing renew; reads, selection, labels and groups are passive, as preference
+  writes are in the extension.
+- The selected network stays in UserDefaults (non-secret, already there).
+
+Sections 6-11 (threat model, parity fixtures, test plan, delivery phases, what is out of scope
+or blocked on krusty-kms, and the merged migration chain) continue in
+[accounts-verification.md](accounts-verification.md).
 
 ## 6. Threat model
 

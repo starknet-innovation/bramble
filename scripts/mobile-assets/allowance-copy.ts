@@ -25,7 +25,7 @@ export const ALLOWANCE_COPY_KOTLIN_PATH =
  * The mobile revoke screen's receipt rows. The extension reviews a revoke inline in its row, so it
  * has no such labels; they are written once here, apart, so the drift test can enumerate them.
  */
-export const ALLOWANCE_MOBILE_ONLY = {
+const ALLOWANCE_MOBILE_ONLY = {
   amountRow: "Allowance",
   spenderRow: "Spender",
   tokenRow: "Token",
@@ -35,7 +35,7 @@ export const ALLOWANCE_MOBILE_ONLY = {
 const RENAMED: Readonly<Record<string, string>> = { none: "noneFound", of: "ofContract" };
 
 /** Every string the allowance screens show, keyed by its camelCase name. */
-export const allowanceCopy = (): Readonly<Record<string, string>> => ({
+const allowanceCopy = (): Readonly<Record<string, string>> => ({
   ...Object.fromEntries(
     Object.entries(portfolioMessages.en)
       .filter(([key]) => key.startsWith("portfolio.allowance."))

@@ -1,5 +1,4 @@
 import BrambleCore
-import Foundation
 
 /// Which accounts a Ledger flow reads (`onboard-session.ts`): Add account's "Ledger account" reads
 /// Bramble's scheme, "Ready or Braavos Ledger account" reads Ready's, and first-run setup reads both.

@@ -1,6 +1,7 @@
 /** Focused side-panel task screens opened from the wallet dock. */
 
 import { escapeHtml } from "@bramble/core/html";
+import type { ArgentMultisigRecord } from "@bramble/multisig/repository";
 import { withDefaultGroups } from "@bramble/settings/groups";
 import type { DisplayCurrency, WalletPreferences } from "@bramble/settings/preferences";
 import type { ClassHashVerification } from "@bramble/starknet/class-hash-verify";
@@ -329,6 +330,7 @@ export const accountFlow = (
   status: WalletStatus,
   preferences: WalletPreferences | null,
   expandedGroupId: string | null = null,
+  multisigs: readonly ArgentMultisigRecord[] = [],
 ): string => {
   const groups = withDefaultGroups(preferences?.groups ?? []);
   // The screen reads top to bottom: name the accounts, then file them. Both
@@ -338,7 +340,7 @@ export const accountFlow = (
     flowHeader(t("shell.accounts.title"), status) +
     flowScreen(
       "account",
-      accountNamesSection(status, preferences, groups) +
+      accountNamesSection(status, preferences, groups, multisigs) +
         hiddenAccountsSection(status, preferences) +
         groupsSection(groups, status.accounts, preferences, expandedGroupId, status.networks),
     )
@@ -413,7 +415,12 @@ export const simpleFlowScreen = (
     case "advanced-network":
       return advancedNetworkFlow(ctx.status, ctx.preferences);
     case "account":
-      return accountFlow(ctx.status, ctx.preferences, ctx.expandedGroupId);
+      return accountFlow(
+        ctx.status,
+        ctx.preferences,
+        ctx.expandedGroupId,
+        (ctx.multisigs ?? []).map((view) => view.record),
+      );
     case "import-key":
       return importKeyFlow(ctx.status);
     case "import-phrase":

@@ -1,7 +1,11 @@
 /**
  * Reviewed DEPLOY_ACCOUNT orchestration for stable Argent Multisig 0.2.
  */
-import { type ArgentMultisigRecord, argentMultisigOperationId } from "@bramble/multisig/repository";
+import {
+  type ArgentMultisigRecord,
+  argentMultisigOperationId,
+  type MultisigStoreWriteResult,
+} from "@bramble/multisig/repository";
 import { ARGENT_MULTISIG_CONTRACT, argentSignerGuid } from "@bramble/starknet/account-contracts";
 import { IndeterminateRpcWriteError } from "@bramble/starknet/provider";
 import { resolveFeeAffordability } from "@bramble/transactions/fee-funds";
@@ -117,12 +121,28 @@ const hashedDeploymentFailed = async (
   return deployed === false;
 };
 
+// Submitting replays the cached review, whose name is the setup form's. An
+// existing record keeps its stored name, so a rename in Account names made
+// after the review survives the deployment. Only when enrich refuses (no such
+// record, or one the store rejects) does the upsert run, re-validating it and
+// adding a missing record with the review's name.
+const storeSubmittedRecord = async (
+  deps: MultisigOpsDeps,
+  record: DeployableArgentRecord,
+  isAuthorized: () => boolean,
+): Promise<MultisigStoreWriteResult> => {
+  const enriched = await deps.multisigStore.enrichMultisig(record, isAuthorized);
+  return enriched === "invalid"
+    ? deps.multisigStore.upsertMultisig(record, isAuthorized)
+    : enriched;
+};
+
 const claimDeployment = async (
   deps: MultisigOpsDeps,
   record: DeployableArgentRecord,
   isAuthorized: () => boolean,
 ): Promise<RuntimeResponse | string> => {
-  const stored = await deps.multisigStore.upsertMultisig(record, isAuthorized);
+  const stored = await storeSubmittedRecord(deps, record, isAuthorized);
   if (stored === "unauthorized") return { error: "wallet locked" };
   if (stored !== "stored") {
     return { error: `Argent multisig registry ${stored}` };

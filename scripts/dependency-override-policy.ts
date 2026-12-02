@@ -26,6 +26,7 @@ const REVIEWED_OVERRIDES = {
   "source-map-js": "1.2.2",
   undici: "7.30.1",
   vite: "8.3.3",
+  ws: "8.23.0",
   zod: "4.6.6",
 } as const;
 

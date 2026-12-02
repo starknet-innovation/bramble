@@ -87,11 +87,6 @@ final class LedgerBleDriver {
         return size
     }
 
-    /// Ends the link; later exchanges fail as `.disconnected`.
-    func close() {
-        link.close()
-    }
-
     private static func run(_ exchange: LedgerBleExchange, over link: any LedgerLink) async throws -> LedgerExchange {
         for frame in exchange.frames() { try await link.write(frame.bytes) }
         while true {
@@ -124,5 +119,16 @@ final class LedgerBleDriver {
 
     private static func failure(_ error: Error) -> TransportFailure {
         (error as? LedgerLinkError) == .disconnected ? .disconnected : .other
+    }
+}
+
+extension LedgerBleDriver: LedgerExchanging {
+    func send(_ apdu: Data) async -> LedgerExchange {
+        await exchange(apdu)
+    }
+
+    /// Ends the link; later exchanges fail as `.disconnected`.
+    func close() {
+        link.close()
     }
 }

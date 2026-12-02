@@ -13,6 +13,7 @@
  * remembering to list it.
  */
 import { describe, expect, test } from "bun:test";
+import { existsSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import {
   dynamicExecutionFailures,
@@ -38,8 +39,6 @@ const vendorScriptPaths = async (): Promise<readonly string[]> => {
 
 const readJson = async (path: string): Promise<unknown> =>
   JSON.parse(await readFile(path, "utf8")) as unknown;
-
-const exists = async (path: string): Promise<boolean> => Bun.file(path).exists();
 
 describe("dynamic package execution", () => {
   const rejected = [
@@ -230,44 +229,44 @@ describe("vendored privacy SDK build inputs", () => {
   // vendor:privacy`. They are the live half of the rules above: the pure checks
   // hold everywhere, and here they are pointed at the real upstream manifest
   // and lockfile the release build uses.
-  test("the upstream browser build script is one this repository refuses to run", async () => {
-    if (!(await exists(`${PRIVACY_SDK}/package.json`))) {
-      return;
-    }
-    const manifest = (await readJson(`${PRIVACY_SDK}/package.json`)) as {
-      readonly scripts?: Readonly<Record<string, unknown>>;
-    };
+  test.skipIf(!existsSync(`${PRIVACY_SDK}/package.json`))(
+    "the upstream browser build script is one this repository refuses to run",
+    async () => {
+      const manifest = (await readJson(`${PRIVACY_SDK}/package.json`)) as {
+        readonly scripts?: Readonly<Record<string, unknown>>;
+      };
 
-    expect(
-      packageScriptFailures({
-        origin: `${PRIVACY_SDK}/package.json`,
-        scripts: manifest.scripts ?? {},
-        target: "build:browser",
-      }).length,
-    ).toBeGreaterThan(0);
-  });
+      expect(
+        packageScriptFailures({
+          origin: `${PRIVACY_SDK}/package.json`,
+          scripts: manifest.scripts ?? {},
+          target: "build:browser",
+        }).length,
+      ).toBeGreaterThan(0);
+    },
+  );
 
-  test("the build tools the vendoring step runs are locked with integrity", async () => {
-    if (!(await exists(`${PRIVACY_SDK}/package-lock.json`))) {
-      return;
-    }
-    const packages: { readonly name: string; readonly version: string }[] = [];
-    for (const name of privacyBuildPackages(process.platform, process.arch)) {
-      const manifest = Bun.file(`${PRIVACY_SDK}/node_modules/${name}/package.json`);
-      if (!(await manifest.exists())) {
-        continue;
+  test.skipIf(!existsSync(`${PRIVACY_SDK}/package-lock.json`))(
+    "the build tools the vendoring step runs are locked with integrity",
+    async () => {
+      const packages: { readonly name: string; readonly version: string }[] = [];
+      for (const name of privacyBuildPackages(process.platform, process.arch)) {
+        const manifest = Bun.file(`${PRIVACY_SDK}/node_modules/${name}/package.json`);
+        if (!(await manifest.exists())) {
+          continue;
+        }
+        const parsed = JSON.parse(await manifest.text()) as { readonly version?: unknown };
+        expect(typeof parsed.version).toBe("string");
+        packages.push({ name, version: String(parsed.version) });
       }
-      const parsed = JSON.parse(await manifest.text()) as { readonly version?: unknown };
-      expect(typeof parsed.version).toBe("string");
-      packages.push({ name, version: String(parsed.version) });
-    }
 
-    expect(
-      lockedPackageFailures({
-        lock: await readJson(`${PRIVACY_SDK}/package-lock.json`),
-        lockPath: `${PRIVACY_SDK}/package-lock.json`,
-        packages,
-      }),
-    ).toEqual([]);
-  });
+      expect(
+        lockedPackageFailures({
+          lock: await readJson(`${PRIVACY_SDK}/package-lock.json`),
+          lockPath: `${PRIVACY_SDK}/package-lock.json`,
+          packages,
+        }),
+      ).toEqual([]);
+    },
+  );
 });

@@ -37,7 +37,7 @@ const camel = (key: string): string =>
  * `readFailed`: the extension's `STAKING_UNREADABLE`, which the apps show when the core throws
  * something that is not a refusal, so a failed read never reads as "no stakes".
  */
-export const stakingCopy = (): Readonly<Record<string, string>> => ({
+const stakingCopy = (): Readonly<Record<string, string>> => ({
   ...Object.fromEntries(
     Object.entries({ ...swapStakingMessages.en, ...reviewStepsSwapMessages.en })
       .filter(([key]) => key.startsWith("staking.") || key.startsWith("review.staking."))

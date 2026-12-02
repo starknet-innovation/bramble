@@ -492,8 +492,7 @@ Moved to [nostr-multisig-status.md](nostr-multisig-status.md) with the implement
   camera scanning; biometric re-auth (vault-security — coordination reuses the core's session checks, so it
   inherits back-off when that lands).
 - **Overlap to watch:** a contacts or address book may also appear in the transactions workstream.
-  `contacts.rs` uses the extension's `AddressBookEntry` shape exactly so the two merge
-  mechanically. Whichever lands second adopts the first.
+  `contacts.rs` uses the extension's `AddressBookEntry` shape exactly so the two merge mechanically.
 
 ## 11. Implementation status
 

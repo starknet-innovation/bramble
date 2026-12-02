@@ -61,7 +61,7 @@ const camel = (key: string): string =>
     .join("");
 
 /** The intent card's English strings, keyed by camelCase name. */
-export const multisigCopy = (): Readonly<Record<string, string>> =>
+const multisigCopy = (): Readonly<Record<string, string>> =>
   Object.fromEntries(
     Object.entries({ ...reviewStepsMultisigMessages.en, ...multisigMessages.en })
       .filter(

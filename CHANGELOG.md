@@ -4,14 +4,60 @@ All notable changes to Bramble are documented here. The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project
 adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
-Sections are maintained on the active `release/vX.Y` branch during release prep
+Sections are filled in the `chore/release-vX.Y.Z` pull request into `main`
 (`bun run changelog`) and consumed as the GitHub Release notes when the release
 is cut. Older entries are kept in [CHANGELOG_ARCHIVE_0.10.md](CHANGELOG_ARCHIVE_0.10.md) (v0.10.5), [CHANGELOG_ARCHIVE_0.9.md](CHANGELOG_ARCHIVE_0.9.md) (v0.9.0–v0.10.4) and [CHANGELOG_ARCHIVE.md](CHANGELOG_ARCHIVE.md) (before v0.9.0).
 See DEVELOPMENT.md and RELEASING.md.
 
 ## [Unreleased]
 
-## [0.10.11] - Unreleased
+## [0.10.12] - Unreleased
+
+A security and fixes release: lookalike spenders are refused, the review
+shows addresses in hex, dapps switching to the network you're already on
+no longer ask, and each release can be installed from verifiable GitHub
+Release zips.
+
+### Added
+- Each release publishes the Chrome and Firefox zips on GitHub with build
+  attestations, and those bytes can't be replaced once published. Check a
+  download with `sha256sum -c`, `gh release verify-asset` and `gh attestation
+  verify`, then load it unpacked; the README and user guide have the steps.
+  A zip install doesn't update itself and is a separate wallet from the store
+  install (#1031).
+- starknet-react 5 dapps now list Bramble among injected wallets (#1065).
+- Rename a multisig after setup in Settings → Manage accounts → Account
+  names. The name stays on this device; clearing it shows "Multisig
+  account" again (#1093).
+
+### Changed
+- A dapp asking to switch to the network the wallet is already on gets an
+  answer without a prompt, so sites that switch before every transaction no
+  longer ask twice. A multisig keeps the prompt (#1041, #1046).
+- The review and activity show calldata recipients, spenders and contract
+  addresses in hex, not long decimal numbers (#1037).
+- The README starts with the one-command build for Firefox add-on reviewers
+  (#1081, #1082).
+
+### Fixed
+- On Firefox, an animated NFT no longer shows a play control that opened an
+  empty frame, and an NFT whose only art is an animation shows "Art
+  unavailable" (#1071).
+- Gasless transactions are no longer refused when a dapp names a call by its
+  selector instead of its function name (#1039).
+
+### Security
+- An approval whose spender mimics one of your accounts or contacts is
+  refused, the same way a lookalike recipient already was. This covers
+  token and NFT approvals from dapps, outside execution and multisig.
+  Revoking such an approval still works (#1038, #1067).
+- In a multisig private (STRK20) transaction, the shared viewing key is
+  redacted and restored only in its own slot, so a co-owner can't get it
+  shown as a recipient or published on chain (#1073, #1080).
+- A service URL ending in an empty `#` is refused. A custom RPC saved that
+  way by an earlier version falls back to the built-in one (#1036).
+
+## [0.10.11] - 2026-11-24
 
 A Krusty upgrade that fixes Ready restores, Simplified Chinese, padded
 addresses everywhere, a Forgot password? guide, remote kill switches,

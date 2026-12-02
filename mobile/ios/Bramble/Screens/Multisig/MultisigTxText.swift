@@ -29,7 +29,6 @@ enum MultisigTxText {
     static let gone = "This transaction is no longer available."
     static let sign = "Sign reviewed transaction"
     static let submit = "Submit transaction"
-    static let tryUnchangedFee = "Try unchanged fee again"
     static let copyPackage = "Copy transaction package"
     static let signerSelect = "Signer in this wallet"
     static let signatures = "Signatures"

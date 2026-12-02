@@ -247,6 +247,7 @@ object FriendlyErrorCopy {
             "remove ready multisig failed" to "Couldn't remove that multisig. Try again.",
             "remove ready multisig intent failed" to "Couldn't delete that transaction. Try again.",
             "remove token failed" to "Couldn't remove that token. Try again.",
+            "rename multisig failed" to "Couldn't save that change. Try again.",
             "request rejected" to "That request was rejected.",
             "resolve multisig signer account failed" to "Couldn't resolve that signer account. Try again.",
             "retry the fee estimate before approving this transaction" to "Estimate the fee again before approving.",

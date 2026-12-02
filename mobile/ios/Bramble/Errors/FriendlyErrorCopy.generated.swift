@@ -243,6 +243,7 @@ enum FriendlyErrorCopy {
         "remove ready multisig failed": "Couldn't remove that multisig. Try again.",
         "remove ready multisig intent failed": "Couldn't delete that transaction. Try again.",
         "remove token failed": "Couldn't remove that token. Try again.",
+        "rename multisig failed": "Couldn't save that change. Try again.",
         "request rejected": "That request was rejected.",
         "resolve multisig signer account failed": "Couldn't resolve that signer account. Try again.",
         "retry the fee estimate before approving this transaction": "Estimate the fee again before approving.",

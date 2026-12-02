@@ -12,12 +12,6 @@ protocol LedgerExchanging: AnyObject {
     func close()
 }
 
-extension LedgerBleDriver: LedgerExchanging {
-    func send(_ apdu: Data) async -> LedgerExchange {
-        await exchange(apdu)
-    }
-}
-
 /// Connect a Ledger and pick its accounts (the extension's `onboard-session.ts`): wait for
 /// Bluetooth, list Ledgers, connect to the one chosen, run the device OS gate (`LedgerOsCheck`),
 /// read a page of keys at each of the route's

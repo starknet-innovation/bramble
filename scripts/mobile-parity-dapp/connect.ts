@@ -166,7 +166,7 @@ const REQUEST_ID = "00000000-0000-4000-8000-000000000001";
 const pageAnswer = (method: ProviderMethod, reply: unknown) => toProviderPayload(reply, method);
 
 /** The stub wallet the handler reads; a case may wrap it (see {@link createBackground}). */
-export type StubWallet = ReturnType<typeof createWallet>;
+type StubWallet = ReturnType<typeof createWallet>;
 
 /** How one background is set up: the vault's accounts and grant, and the session's lock. */
 export type BackgroundSetup = {
