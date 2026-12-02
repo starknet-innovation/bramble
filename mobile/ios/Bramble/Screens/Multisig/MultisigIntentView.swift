@@ -106,6 +106,8 @@ struct IntentCard: View {
         }
         .task(id: intent) {
             reviewed = false
+            // An armed delete belongs to the intent it was pressed on, not the one shown next.
+            confirmingDelete = false
             let read = await store.coordination.review(intent)
             let stored = await store.coordination.storedIntents(of: intent.multisigId)
             let updated = intent.state == .stale ? try? await store.coordination.feeReplacement(for: intent) : nil

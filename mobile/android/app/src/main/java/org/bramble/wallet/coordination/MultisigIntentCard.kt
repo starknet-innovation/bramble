@@ -90,17 +90,27 @@ internal fun IntentCard(
         replacement = updated
         reviewed = true
     }
+    // Whether an action handed the card a newer intent itself; a reread of this closure's own
+    // (possibly stale) id must not overwrite it, for example after "Update network fee".
+    val handedBack = remember { BooleanArray(1) }
+    val hand: (MultisigIntent) -> Unit = {
+        handedBack[0] = true
+        changed(it)
+    }
     val run = { body: suspend () -> String? ->
         // Busy before the coroutine starts, so a second tap in the same frame cannot submit twice.
         busy = true
+        handedBack[0] = false
         scope.launch {
             val outcome = runCatching { body() }
             failed = outcome.isFailure
             result = outcome.getOrElse { (it as? MultisigTxException)?.message ?: describeRefusal(it) }
-            store.coordination
-                .intents(intent.multisigId)
-                .firstOrNull { it.id == intent.id }
-                ?.let(changed)
+            if (!handedBack[0]) {
+                store.coordination
+                    .intents(intent.multisigId)
+                    .firstOrNull { it.id == intent.id }
+                    ?.let(changed)
+            }
             busy = false
         }
     }
@@ -109,7 +119,7 @@ internal fun IntentCard(
     IntentCost(intent)
     val fresh = if (reviewed) review?.hasFreshAuthority == true else null
     val facts = CardFacts(fresh, replacement != null, isFeeReplacement(intent, siblings))
-    val calls = CardCalls(changed) { body -> run(body) }
+    val calls = CardCalls(hand) { body -> run(body) }
     IntentActions(store, intent, busy, facts, calls)
     if (intent.state == IntentState.COLLECTING && fresh == true) {
         PasteSignature(store, intent, busy, calls) {
@@ -290,7 +300,7 @@ private fun IntentTechnical(
 ) {
     val skin = LocalSkin.current
     var open by remember { mutableStateOf(false) }
-    var confirmingDelete by remember { mutableStateOf(false) }
+    var confirmingDelete by remember(intent.id) { mutableStateOf(false) }
     Disclosure(MultisigTxText.TECHNICAL, open, { open = !open }) {
         Fact(MultisigTxText.HASH, shortAddress(intent.transactionHash))
         Row {
