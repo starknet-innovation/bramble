@@ -142,8 +142,9 @@ Merging into `main` is how code reaches the product. Who may merge without a
 review is decided by one GitHub team:
 
 - **`wallet-merge-team` members** are trusted to merge their own PRs. The
-  `main` ruleset lets them bypass the approval requirement, for pull requests
-  only: they still open a PR, and the required checks still have to pass.
+  `main-review` ruleset lets them bypass the approval requirement, for pull
+  requests only: they still open a PR. The required checks sit in a separate
+  ruleset with no bypass, so they still have to pass.
   Membership of that team is the list; it is not repeated here.
 - **Everyone else** needs **one approval** from a code owner before the PR
   merges. The approval must come from someone other than the PR's last pusher,
@@ -333,26 +334,39 @@ A `release/*` branch still open when this model lands is wound down once:
 ## Branch protection & repository security settings
 
 CI, CODEOWNERS, templates, and the workflow-security policy in
-`bun run check:files` live in the repository. Merge enforcement lives in the
-GitHub ruleset for `main`, which repository administrators must keep aligned
+`bun run check:files` live in the repository. Merge enforcement lives in two
+GitHub rulesets for `main`, which repository administrators must keep aligned
 with this baseline. **When this model was adopted, admins had to update the
-live ruleset to match** (drop any `release/*` ruleset, and delete the
+live rulesets to match** (drop any `release/*` ruleset, and delete the
 `ACTIVE_RELEASE_BRANCH` repository variable, which nothing reads any more).
 
-### `main` — ruleset
+### `main` — rulesets
 
-- **Require a pull request before merging.**
+A bypass actor bypasses every rule in its ruleset, so the checks and the review
+requirement live in separate rulesets. Only the review one has a bypass list.
+Putting both in one ruleset would let the trusted team merge on red checks.
+
+**`main-development` — applies to everyone, no bypass actors.**
+
 - **Require status checks to pass:** `pr-guards`, `fast-checks`, and
   `release-validation`, and **require branches to be up to date**. A job
   skipped by a [job-level conditional reports success][skipped-job], so a fork
   PR or a documentation-only PR that skips `release-validation` stays mergeable.
-- **Required approvals: 1**, with **Code Owner review** and **approval of the
-  most recent push** required, and stale approvals dismissed on push.
-- **Bypass list: the `wallet-merge-team` team only, in "For pull requests
-  only" mode.** Its members can merge a PR without the approval; the mode does
-  not let them push to `main` directly. Add or remove a trusted developer by
-  changing the team's membership, not the ruleset. No other bypass actor.
 - **Block force-pushes and deletions** of `main`.
+- **Empty bypass list.** Nobody merges on a red or pending required check.
+
+**`main-review` — the review requirement, bypassable by the trusted team.**
+
+- **Require a pull request before merging.**
+- **Required approvals: 1**, with **Code Owner review** and **approval of the
+  most recent push** required, stale approvals dismissed on push, and
+  conversations resolved.
+- **Bypass list: the `wallet-merge-team` team only, in "For pull requests
+  only" mode.** Its members can merge a PR without the approval, by ticking the
+  bypass box in the merge dialog; the mode does not let them push to `main`
+  directly. Add or remove a trusted developer by changing the team's
+  membership, not the ruleset. No other bypass actor.
+
 - **Require signed commits** if it is the org norm (`CONTRIBUTING.md` asks for
   signed commits).
 
@@ -362,7 +376,7 @@ live ruleset to match** (drop any `release/*` ruleset, and delete the
 people (the author and one more), and Claude only comments. It is in observe
 mode, so its `Claude Approvals` check reports what it would decide and blocks
 nothing. Making it merge-blocking takes deleting the `mode: observe` line and
-adding `Claude Approvals` as a required check on the `main` ruleset, with the
+adding `Claude Approvals` as a required check on the `main-development` ruleset, with the
 Claude app as its source.
 
 The policy file is judged by the copy on `main`, so a change to it takes effect
