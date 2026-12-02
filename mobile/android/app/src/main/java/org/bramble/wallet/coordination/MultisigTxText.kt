@@ -5,12 +5,15 @@ import org.bramble.core.IntentState
 import org.bramble.core.MultisigIntent
 import org.bramble.core.MultisigIntentReview
 import org.bramble.core.MultisigTxFailure
-import org.bramble.core.StaleReason
 import org.bramble.core.argentSignerGuid
 import org.bramble.wallet.send.SendCopy
 
-/** The one action an intent card offers. */
-internal enum class IntentAction { SIGN, SUBMIT, RETRY_UNCHANGED_FEE, COPY_PACKAGE, REVIEW_SIGNERS, NONE }
+/**
+ * The one action an intent card offers. [UPDATE_FEE] is a stale card's: proposing its calls again at
+ * the current fee under [IntentCardText.updateFeeLabel], with the unchanged-fee retry beside it when
+ * [IntentCardText.offersRetry].
+ */
+internal enum class IntentAction { SIGN, SUBMIT, UPDATE_FEE, COPY_PACKAGE, REVIEW_SIGNERS, NONE }
 
 /**
  * The extension's words for multisig transactions (`i18n/messages/multisig*.ts`,
@@ -68,8 +71,8 @@ internal object MultisigTxText {
     const val REVIEW_THRESHOLD = "Review threshold change"
     const val CHANGE_READY = "Signer change ready for multisig review"
     const val FAILURE_DEFAULT = SendCopy.failureDefault
-    private const val FEE_REFUSED = "The network refused this version: the fee rose above what was signed."
-    private const val MAY_HAVE_BEEN_SENT = "This may already have been sent by another signer."
+    private const val FEE_REFUSED = MultisigCopy.staleFeeRefused
+    private const val MAY_HAVE_BEEN_SENT = MultisigCopy.staleMayHaveBeenSent
 
     fun signatureCount(intent: MultisigIntent): String = "${intent.signedPublicKeys.size} of ${intent.threshold}"
 
@@ -83,7 +86,8 @@ internal object MultisigTxText {
         total: Int,
     ): String = "Currently $threshold of $total"
 
-    private fun full(intent: MultisigIntent): Boolean = intent.signedPublicKeys.size == intent.threshold.toInt()
+    /** Whether [intent] holds its threshold of signatures. */
+    fun full(intent: MultisigIntent): Boolean = intent.signedPublicKeys.size == intent.threshold.toInt()
 
     /** A list row's supporting text (`compactIntentList`): its state, then its signatures. */
     fun status(intent: MultisigIntent): String {
@@ -98,30 +102,38 @@ internal object MultisigTxText {
     }
 
     /**
-     * `intentAction`: what the intent card offers and the note beside it. Mobile proposes a fresh
-     * transaction from the composer rather than re-pricing a stale one, so a stale card says it is
-     * out of date and, when fully signed, offers the unchanged-fee retry only. [fresh] is the card's
+     * `intentAction`: what the intent card offers and the note beside it. [fresh] is the card's
      * review (`MultisigIntentReview.hasFreshAuthority`): false, or a review that could not be read,
      * offers nothing to sign or submit, only the current signers, as the extension's card; null
-     * (still reading) offers nothing yet.
+     * (still reading) offers nothing yet. A stale card offers [IntentAction.UPDATE_FEE] ("Update
+     * network fee", "Continue fee-updated transaction" once [hasReplacement], "Create current
+     * transaction" short of the threshold). [isReplacement] (a fee-updated version of a stale one)
+     * says its approvals start again.
      */
     fun action(
         intent: MultisigIntent,
         canSign: Boolean,
         holdsSigner: Boolean,
         fresh: Boolean?,
-    ): Pair<IntentAction, String?> =
-        if (isOpen(intent) && fresh != true) {
-            if (fresh ==
-                false
-            ) {
+        hasReplacement: Boolean = false,
+        isReplacement: Boolean = false,
+    ): Pair<IntentAction, String?> {
+        val open = isOpen(intent) && fresh != true
+        return when {
+            open && fresh == false -> {
                 IntentAction.REVIEW_SIGNERS to MultisigCopy.noteSignersChanged
-            } else {
+            }
+
+            open -> {
                 IntentAction.NONE to null
             }
-        } else {
-            stateAction(intent, canSign, holdsSigner)
+
+            else -> {
+                val (action, note) = stateAction(intent, canSign, holdsSigner, hasReplacement)
+                action to if (isReplacement) IntentCardText.replacementNote(intent) else note
+            }
         }
+    }
 
     /**
      * The card's risk panel (`reviewPanel`): the core's flags, then, unless the chain's signers
@@ -136,6 +148,7 @@ internal object MultisigTxText {
         intent: MultisigIntent,
         canSign: Boolean,
         holdsSigner: Boolean,
+        hasReplacement: Boolean,
     ): Pair<IntentAction, String?> =
         when (intent.state) {
             IntentState.READY -> {
@@ -143,11 +156,7 @@ internal object MultisigTxText {
             }
 
             IntentState.STALE -> {
-                // Only a fee refusal at an unmoved nonce reads as refused; anything else may have been
-                // sent by a co-signer (audit M3). Neither sentence says nothing was sent.
-                val lead = if (intent.staleReason == StaleReason.FEE) FEE_REFUSED else MAY_HAVE_BEEN_SENT
-                val note = "$lead This version is out of date — create a new transaction to continue."
-                (if (full(intent)) IntentAction.RETRY_UNCHANGED_FEE else IntentAction.NONE) to note
+                IntentAction.UPDATE_FEE to IntentCardText.staleNote(intent, hasReplacement)
             }
 
             IntentState.COLLECTING -> {
@@ -234,7 +243,7 @@ internal fun intentKicker(
  * already froze (`sameAction`). The core stores calls, nonce and signer GUIDs canonical, so
  * plain equality is the extension's felt comparison.
  */
-private fun isFeeReplacement(
+internal fun isFeeReplacement(
     intent: MultisigIntent,
     among: List<MultisigIntent>,
 ): Boolean =

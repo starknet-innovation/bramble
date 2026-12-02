@@ -1,7 +1,9 @@
 # Multisig transactions on mobile (M18)
 
 Status: implemented on `mobile/m18-multisig-tx` (2026-11-25), on wallet-core `v0.10.0` (X1,
-wallet-core #111, its settle, #115, and sync import, #167). Scope: propose, co-sign, submit and change signers for a
+wallet-core #111, its settle, #115, and sync import, #167). The card's fee update, delete, pasted
+signature, decoded signer change and Ledger co-signing (#990) landed on
+`mobile/multisig-intent-actions` (2026-12-02), on `v0.12.0`. Scope: propose, co-sign, submit and change signers for a
 saved, deployed Argent (Ready) Multisig 0.2 account, plus importing a co-signer's package. Setup,
 deployment and the relay are `nostr-multisig.md`.
 
@@ -22,10 +24,17 @@ built in app code.
 | Import | `MultisigStateRead::new(network, address)`, then `import_multisig_intent(package, state, tokens)` | `importIntent` |
 | Sync | `coordination_sync_open(plan, tokens)`, then `coordination_sync_import(plan, read)` after driving each `CoordinationSyncStep::Read` until `Done` | `sync` |
 | Card review | `MultisigAuthorityRead` of `MultisigIntent.sender`, then `multisig_intent_review(intent_id, tokens, read)` → `MultisigIntentReview` (wallet-core #146, `v0.9.0`) | `review` |
+| Update network fee | `multisig_fee_replacement(intent_id)`, else `propose_multisig_transaction` with `MultisigProposalRequest::Repropose { intent_id }` | `updatedIntent`, `feeReplacement` |
+| Delete | `remove_multisig_intent(intent_id)` | `remove` |
+| Paste a signature | `multisig_intent_read`, then `import_multisig_signature(intent_id, public_key, r, s, state)` | `importSignature`, `SignatureFragment` |
+| Ledger co-sign | `multisig_intent_read`, then `sign_multisig_intent_on_device(intent_id, signer_account_id, state)` → `MultisigDeviceSigning` (`start`, `reply`, `transport_failure`, `retry`) | `signOnDevice`, `MultisigDeviceDriver.run` / `runDeviceSigning` |
 
 iOS: `App/CoordinationStore+Transactions.swift`, `Screens/Multisig/MultisigProposeView.swift`
-(composer, signers, import), `MultisigIntentView.swift` (the card), `MultisigTxText.swift` (copy).
-Android: `coordination/MultisigTransactions.kt`, `MultisigTxScreens.kt`, `MultisigIntentCard.kt`, `MultisigTxText.kt`.
+(composer, signers, import), `MultisigIntentView.swift` (the card), `SignerChangeSection.swift`
+(signer change, pasted signature), `MultisigTxText.swift` (copy).
+Android: `coordination/MultisigTransactions.kt`, `MultisigIntentActions.kt` (update fee, delete,
+paste, Ledger), `MultisigTxScreens.kt`, `MultisigIntentCard.kt`, `MultisigIntentSections.kt`,
+`MultisigTxText.kt`, `IntentCardText.kt` (stale notes, signer change).
 
 Every chain read is fresh and runs over each bundled endpoint in turn until one answers
 (`ChainReads.multisig` / `readState`). A plan's steps go through `RpcEndpoint`, the endpoint binding
@@ -53,8 +62,10 @@ Copy is the extension's (`i18n/messages/multisig*.ts`, `review-steps-multisig.ts
   from the core's review, the risk panel (Send's "Risk and recovery": the core's flags, in its
   words), "Cost" ("Maximum network fee" from `FeeAmount.display`, then "Signatures"), one action,
   "Copy transaction package" while collecting or ready, and "Technical details" (hash, sender with
-  "Copy sender", chain ID, nonce, call count, each call's entrypoint, contract and calldata; iOS
-  shows the hash and sender whole, Android shortened). The chain ID is the multisig network's
+  "Copy sender", class hash with "Copy class hash" (the intent's own `configSnapshot.classHash`,
+  read from the package the core wrote), chain ID, nonce, call count, each call's entrypoint,
+  contract and calldata, the signer change when there is one, then "Delete saved transaction";
+  iOS shows the hash and sender whole, Android shortened). The chain ID is the multisig network's
   (`supportedNetworks`), which the core verifies every endpoint against before it freezes an
   intent. The review is read when the card shows and whenever the intent changes, against a fresh
   authority read of the sender. Until it says the chain's signers still match
@@ -65,23 +76,52 @@ Copy is the extension's (`i18n/messages/multisig*.ts`, `review-steps-multisig.ts
   current signers", which opens the multisig's Signers screen, as the extension's card. The card's
   sentences are generated from the extension (`MultisigCopy.generated.*`,
   `scripts/mobile-assets/multisig-copy.ts`).
-- **Not yet ported.** The extension's signer-change review (threshold and signers before and
-  after, the exact additions and removals) and the class hash row: the core does not expose a
-  stored intent's config snapshot or decoded change.
+- **Signer change.** For an intent whose one call changes the signers, the core decodes the
+  change against the multisig's stored configuration (`MultisigIntent.change` / `nextConfig`,
+  wallet-core #172; `None` once that configuration is no longer the intent's snapshot). The
+  technical details then show "Signer authority change": "Threshold · t of n before → t' of n'
+  after", "Current signers" (the record's stored keys), "Exact change" ("Add <key>" / "Remove
+  <key>", shortened as the extension shortens them, each key copied whole; a replacement removes,
+  then adds), "Resulting threshold" and "Resulting signers". The extension's bold repeat of the
+  summary is left out: the card's heading already says it.
+- **Update network fee.** A stale card's primary action, as the extension's: "Update network fee"
+  when fully signed, "Create current transaction" when not, and "Continue fee-updated transaction"
+  once `multisig_fee_replacement` finds a stored version. Pressing it opens that version in the
+  card, else proposes the stale intent's own stored calls again (`Repropose`; the app names the
+  intent, never its calls) and opens the new one ("Fee updated. Ready to review."). A fully signed
+  stale card keeps "Try unchanged fee again" beside it. The fee-updated version's note reads
+  "The network fee was updated, which created a different transaction hash. Approvals from the
+  previous attempt cannot authorize this version. s of n fresh approvals collected."
+- **Delete.** "Delete saved transaction" in the technical details, on every card but a submitted
+  one; the first press turns it into "Confirm delete" (hint "Tap again to delete"), the second
+  deletes, leaves the card and says "Saved transaction deleted". The core refuses while the
+  intent's submission is under way and keeps the intent out of later syncs.
+- **Paste a signature.** While collecting and the signers match: "Add a co-signer signature",
+  "Signature fragment" (`{"publicKey","r","s"}`, exactly those keys, each a string, else "That
+  signature isn't valid"), "Verify and add signature". The core checks each felt, the signer's
+  membership and the signature over the frozen hash; its refusals read through `describeRefusal`.
+  Success: "Signature verified and imported".
+- **Ledger co-signer.** When the chosen signer is a Ledger record, "Sign reviewed transaction"
+  signs on the device through the "Confirm on your Ledger" sheet every Ledger signature uses
+  (iOS `LedgerSigner.shared`, Android `LedgerSigner.shared`): the core builds every APDU, the
+  sheet shows the hash the sign APDU carries, and the core verifies the device's signature before
+  it stores it. A cancel on the sheet signs nothing and leaves no message.
 
 ## 3. Guards (all the core's; the apps only show them)
 
 - **Stale intent.** A sign or submit whose read finds the signer set or the nonce moved is refused
   and the intent stored stale. A stale card offers no signing. It reads "The network refused this
   version: the fee rose above what was signed." for a fee refusal and "This may already have been
-  sent by another signer." otherwise, followed by "This version is out of date — create a new
-  transaction to continue." A fully signed stale intent offers "Try unchanged fee again", which
-  is the extension's retry of the same version. Mobile does not re-price a stale intent ("Update
-  network fee"), because the composer proposes a fresh one.
+  sent by another signer." otherwise ("This private transaction expired. …" for a proof), then the
+  extension's note for its action ("Update the network fee and collect n fresh approvals. You can
+  retry this version with its existing n approvals if network fees fall.", or "This version is out
+  of date — create a new transaction to continue." short of the threshold). A fully signed stale
+  intent offers "Try unchanged fee again", the extension's retry of the same version, beside
+  "Update network fee", which re-prices it (§2).
 - **Resend.** A proposal whose calls match a stale version is refused as `AlreadySent` ("This
   transaction was already sent.") or `ResendUnconfirmed` ("This may already have been sent by
   another signer. Press again to send it anyway."). The control that proposed it then reads "Send
-  anyway" and proposes again with `confirm_resend`.
+  anyway" and proposes again with `confirm_resend`; the stale card's fee update does the same.
 - **Submitted once.** An intent with a broadcast hash is refused if submitted again. One
   submission of an intent runs at a time (the core's claim).
 
@@ -109,9 +149,10 @@ failed read leaves the intent submitted, and the next list reads it again.
 
 ## 5. Not in M18
 
-- Advanced contract calls, replace-signer, and re-pricing a stale version.
-- Decoding a signer change on the card (threshold before and after, resulting signers). `v0.10.0`
-  exports a stored intent's review (`multisigIntentReview`); the apps do not adopt it yet.
+- Advanced contract calls and proposing replace-signer (a decoded replace-signer intent imported
+  from a co-signer still shows its change).
+- The extension's settled stale outcomes ("Propose again" for a rejected or reverted version): the
+  core's `MultisigIntent` carries no stale outcome.
 
 ## 6. Tests
 
@@ -127,9 +168,26 @@ failed read leaves the intent submitted, and the next list reads it again.
   the sender is the multisig, the transfer's call is summarised, Sign is offered while the signers
   match and withdrawn with the signers-changed sentence once the fake node's threshold moves, and
   a transfer to the multisig itself raises the core's self-transfer flag in the panel.
+- iOS `MultisigIntentActionsTests.swift` (the same fixture): a fee-refused submission leaves the
+  intent stale with the fee note, `Repropose` proposes its stored calls at the same nonce once,
+  `multisig_fee_replacement` then names that version and the stale card continues it; only a
+  stale intent is proposed again; a deleted intent is gone; the extension's own ready-package
+  signatures pasted one by one verify, count once and end in the extension's ready package byte
+  for byte, while a tampered or malformed fragment is refused; an add-signer proposal decodes
+  its change, its lines and the class hash. Android `androidTest/MultisigTransactionsTest.kt`
+  repeats these. The fixture already holds every byte these cases need, so its generator is
+  unchanged.
+- iOS `MultisigLedgerSignTests.swift`: a Ledger-only wallet (LedgerW account 0 from the Speculos
+  transcripts) co-signs a 1-of-2 intent through `LedgerSigner`; the sheet shows the intent's hash
+  and signer, the core refuses the transcript's signature over another hash and stores nothing,
+  a refusal parks and Try again asks for the same hash, and cancel signs nothing. Android
+  `test/.../DeviceSigningDriverTest.kt` holds the relay's steps. A real device signature is the
+  product owner's hardware pass.
 - Android `test/.../MultisigTxTextTest.kt` holds the card's action, note and status for each state,
-  the signers-changed rule and panel, plus the failure copy.
+  the signers-changed rule and panel, the fee-update labels and notes, the signer-change lines,
+  plus the failure copy.
 - iOS `BrambleUITests/MultisigTransactionsFlowTests.swift` proposes and signs on the stub 1-of-1
   `0x123` (`-BrambleStubNetwork`, which now also answers the nonce, the recorded fee estimate, and
   "hash not found"), sees the intent ready in Transactions, and has a garbage package refused.
-  Nothing is submitted.
+  `testPasteRefusedAndDeleteAfterConfirm` has a non-signature fragment refused, sees the class
+  hash row, and deletes the intent on the second press. Nothing is submitted.

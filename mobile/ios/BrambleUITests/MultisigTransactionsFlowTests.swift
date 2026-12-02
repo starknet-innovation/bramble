@@ -21,7 +21,9 @@ final class MultisigTransactionsFlowTests: XCTestCase {
         add(attachment)
     }
 
-    func testProposeSignAndImport() throws {
+    /// Onboards the published phrase, adds the stub's `0x123`, and proposes a transfer of 1 to
+    /// `0x1234`: the card shows, collecting.
+    private func proposed() throws -> XCUIApplication {
         try UITest.refuseRealPhrase()
         let app = XCUIApplication()
         app.launchArguments = [
@@ -46,6 +48,12 @@ final class MultisigTransactionsFlowTests: XCTestCase {
         UITest.type("0x1234", into: field("To", in: app))
         UITest.type("1", into: field("Amount to send", in: app))
         UITest.tap(app.buttons["Review transaction"])
+        XCTAssertTrue(app.buttons["Sign reviewed transaction"].waitForExistence(timeout: 20))
+        return app
+    }
+
+    func testProposeSignAndImport() throws {
+        let app = try proposed()
         UITest.tap(app.buttons["Sign reviewed transaction"])
         expect("Exact transaction signed (1/1)", in: app)
         XCTAssertTrue(app.buttons["Submit transaction"].waitForExistence(timeout: 10))
@@ -64,5 +72,24 @@ final class MultisigTransactionsFlowTests: XCTestCase {
         UITest.tap(app.buttons["Verify and import"])
         expect("That package isn't a valid transaction. Ask for a fresh copy.", in: app)
         snapshot(app, "multisig-import-refused")
+    }
+
+    /// The card's paste and delete (#990): a pasted fragment that is not a signature is refused
+    /// before the core sees it, the technical details show the frozen class hash, and the intent
+    /// is deleted only on the second press, leaving nothing to sign.
+    func testPasteRefusedAndDeleteAfterConfirm() throws {
+        let app = try proposed()
+        UITest.tap(app.buttons["Add a co-signer signature"])
+        UITest.type("{}", into: field("Signature fragment", in: app))
+        UITest.tap(app.buttons["Verify and add signature"])
+        expect("That signature isn't valid", in: app)
+
+        UITest.tap(app.buttons["Technical details"])
+        expect("Class hash", in: app)
+        UITest.tap(app.buttons["Delete saved transaction"])
+        UITest.tap(app.buttons["Confirm delete"])
+        snapshot(app, "multisig-intent-deleted")
+        UITest.tap(app.buttons["Transactions"])
+        expect("Nothing to sign. Import a transaction to review it here.", in: app)
     }
 }

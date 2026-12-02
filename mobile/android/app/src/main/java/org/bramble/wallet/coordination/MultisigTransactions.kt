@@ -129,7 +129,7 @@ suspend fun CoordinationStore.importIntent(
 }
 
 /** The read a sign or submit takes, made by the core for that intent, over each endpoint. */
-private suspend fun CoordinationStore.intentRead(id: String) =
+internal suspend fun CoordinationStore.intentRead(id: String) =
     readState(network(), chainPost) { core.multisigIntentRead(id, System.currentTimeMillis().toULong()) }
 
 /** How a multisig plan ended when it did not reach its goal; the message is the extension's. */
