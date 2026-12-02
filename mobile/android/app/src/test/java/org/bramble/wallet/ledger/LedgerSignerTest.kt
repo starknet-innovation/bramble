@@ -11,6 +11,7 @@ import org.bramble.core.AccountRecord
 import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
 import org.bramble.core.NoHandle
+import org.bramble.core.SendCancelOutcome
 import org.bramble.core.SendFailure
 import org.bramble.core.SendFailureCode
 import org.bramble.core.SendStep
@@ -328,10 +329,10 @@ class LedgerSignerTest {
                 }
             next = if (restart) 0 else next + 1
             return when {
-                restart -> SendStep.Device(TRANSFER_APDUS[0])
+                restart -> SendStep.Device(TRANSFER_APDUS[0], TRANSFER_HASH, "0x1", 0u)
                 locked -> SendStep.Failed(SendFailure(SendFailureCode.LOCKED, null, null))
                 refused != null -> SendStep.DeviceRetry(refused)
-                next < TRANSFER_APDUS.size -> SendStep.Device(TRANSFER_APDUS[next])
+                next < TRANSFER_APDUS.size -> SendStep.Device(TRANSFER_APDUS[next], TRANSFER_HASH, "0x1", 0u)
                 else -> SendStep.Broadcast(TRANSFER_HASH)
             }
         }
@@ -344,8 +345,9 @@ class LedgerSignerTest {
                 else -> null
             }
 
-        override fun cancel() {
+        override fun cancel(): SendCancelOutcome {
             cancelled = true
+            return SendCancelOutcome.Cancelled
         }
     }
 

@@ -75,7 +75,7 @@ actor SendDriver {
                 try await Task.sleep(for: .milliseconds(Int(delayMs)))
                 reply = .waitElapsed
 
-            case let .device(apdu):
+            case let .device(apdu, _, _, _):
                 let ledger = await deviceSigner()
                 using(ledger)
                 guard let answer = await ledger.exchange(apdu, for: account) else { return cancelled() }

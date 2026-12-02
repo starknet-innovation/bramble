@@ -15,6 +15,7 @@ import org.bramble.core.HttpOutcome
 import org.bramble.core.HttpRequest
 import org.bramble.core.NetworkId
 import org.bramble.core.PriceView
+import org.bramble.core.SendCancelOutcome
 import org.bramble.core.StepReply
 import org.bramble.wallet.ledger.DeviceSigning
 import org.bramble.wallet.portfolio.PortfolioTransport
@@ -97,6 +98,8 @@ class GaslessDriverTest {
             deviceReplies += reply
             return device.removeFirstOrNull() ?: throw GaslessFeeException.NotFound()
         }
+
+        override fun cancel(): SendCancelOutcome = SendCancelOutcome.Inactive
     }
 
     private fun post() = GaslessPost(request, 0u)
@@ -135,12 +138,12 @@ class GaslessDriverTest {
             val apdu = byteArrayOf(0x5a, 0x02)
             val fee =
                 ScriptedFee(
-                    chosen = { GaslessSubmitStep.Device(apdu) },
+                    chosen = { GaslessSubmitStep.Device(apdu, "0x1", "0x1", 0u) },
                     submitSteps = listOf({ GaslessSubmitStep.Submitted(HASH, null) }),
                     deviceSteps =
                         listOf(
                             GaslessSubmitStep.DeviceRetry("rejected-on-device"),
-                            GaslessSubmitStep.Device(apdu),
+                            GaslessSubmitStep.Device(apdu, "0x1", "0x1", 0u),
                             GaslessSubmitStep.Post(post()),
                         ),
                 )

@@ -133,6 +133,7 @@ final class DappRequestSink {
         case .pending:
             pageIds[requestId] = request.id
             reload()
+            if let refused = refuseStrk20(requestId) { return .now(refused) }
             return .held(requestId)
 
         case let .read(network, requests):
@@ -276,6 +277,24 @@ final class DappRequestSink {
     func deny(_ card: Card) -> [Settled] {
         deniedAt[card.origin] = now()
         return finish(session.deny(approvalId: card.id, nowMs: now()))
+    }
+
+    /// STRK20 cards (wallet-core v0.13.0) have no screen yet, so they are declined on arrival and
+    /// never shown, as typed data was before its sheet. Returns this request's answer if refused.
+    private func refuseStrk20(_ requestId: UInt64) -> String? {
+        let settled = cards.filter { Self.isStrk20($0.kind) }
+            .flatMap { finish(session.deny(approvalId: $0.id, nowMs: now())) }
+        return settled.first { $0.requestId == requestId }?.json
+    }
+
+    nonisolated static func isStrk20(_ kind: DappCard) -> Bool {
+        switch kind {
+        case .strk20Register, .strk20Balances, .strk20ShadowCommitment, .strk20Invoke:
+            true
+
+        default:
+            false
+        }
     }
 
     /// Requests whose cards expired, answered as declined. Call it on a timer.

@@ -66,6 +66,21 @@ final class DappRequestSinkTests: XCTestCase {
         XCTAssertEqual(try object(json)["result"] as? [String], [account.address])
     }
 
+    func testAStrk20CardIsDeclinedOnArrival() throws {
+        let (core, account) = try wallet()
+        let sink = DappRequestSink(core: core, http: NoNetwork())
+        _ = try held(sink.answer(request("wallet_requestAccounts"), shown: .mainnet))
+        _ = try sink.approve(XCTUnwrap(sink.cards.first), accountId: account.id)
+
+        // wallet-core v0.13.0 makes a card for this; mobile has no screen for it yet.
+        guard case let .now(json) = sink.answer(request("mc_strk20Register"), shown: .mainnet) else {
+            XCTFail("a STRK20 request is answered at once, never held")
+            return
+        }
+        XCTAssertNotNil(try object(json)["error"])
+        XCTAssertTrue(sink.cards.isEmpty)
+    }
+
     func testDenyingAConnectAnswersUserRefused() throws {
         let (core, _) = try wallet()
         let sink = DappRequestSink(core: core, http: NoNetwork())

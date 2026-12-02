@@ -146,7 +146,12 @@ class DappRequestSink(
             is DappReply.Pending -> {
                 pageIds[requestId] = request.id
                 reload()
-                Answer.Held(requestId)
+                // STRK20 cards (wallet-core v0.13.0) have no screen yet: declined on arrival, never shown.
+                cards
+                    .filter { isStrk20(it.kind) }
+                    .flatMap { finish(session.deny(it.id, now())) }
+                    .firstOrNull { it.requestId == requestId }
+                    ?.let { Answer.Now(it.json) } ?: Answer.Held(requestId)
             }
 
             is DappReply.Read -> {
@@ -396,3 +401,10 @@ private class JsonIndenter {
         out.append('\n').append("  ".repeat(depth))
     }
 }
+
+/** Whether [kind] is one of the STRK20 cards mobile declines on arrival (no screen yet). */
+internal fun isStrk20(kind: DappCard): Boolean =
+    kind is DappCard.Strk20Register ||
+        kind is DappCard.Strk20Balances ||
+        kind is DappCard.Strk20ShadowCommitment ||
+        kind is DappCard.Strk20Invoke

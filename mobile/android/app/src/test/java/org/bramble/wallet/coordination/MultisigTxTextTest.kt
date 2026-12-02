@@ -110,7 +110,13 @@ class MultisigTxTextTest {
                 "Sending to yourself",
                 ReviewText("review.flag.selfTransfer", emptyList()),
             )
-        val fresh = MultisigIntentReview(calls = emptyList(), riskFlags = listOf(flag), hasFreshAuthority = true)
+        val fresh =
+            MultisigIntentReview(
+                calls = emptyList(),
+                riskFlags = listOf(flag),
+                hasFreshAuthority = true,
+                privacy = null,
+            )
         val moved = fresh.copy(hasFreshAuthority = false)
         val collecting = intent(IntentState.COLLECTING, 1)
         assertEquals(listOf("Sending to yourself"), MultisigTxText.risks(fresh))

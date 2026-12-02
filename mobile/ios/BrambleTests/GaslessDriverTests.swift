@@ -2,6 +2,11 @@
 import BrambleCore
 import XCTest
 
+/// A fee-signing device step; the driver reads only its APDU.
+private func deviceStep(_ apdu: Data) -> GaslessSubmitStep {
+    .device(apdu: apdu, signingHash: "0x1", accountAddress: "0x1", ledgerIndex: 0)
+}
+
 /// The host half of a gasless send (`GaslessDriver`): every request the core describes is posted
 /// as described, every reply goes back to the core, and each way the core ends a submission reads
 /// as the journey shows it. No paymaster is reached: the transport and the core object are scripted.
@@ -54,10 +59,10 @@ final class GaslessDriverTests: XCTestCase {
         let transport = ScriptedTransport()
         let apdu = Data([0x5a, 0x02])
         let fee = ScriptedFee(
-            chosen: { .device(apdu: apdu) },
+            chosen: { deviceStep(apdu) },
             submitSteps: [{ .submitted(transactionHash: "0x7a1ce5", explorerUrl: nil) }],
             device: [
-                { .deviceRetry(reason: "rejected-on-device") }, { .device(apdu: apdu) }, { .post(post: Self.post) }
+                { .deviceRetry(reason: "rejected-on-device") }, { deviceStep(apdu) }, { .post(post: Self.post) }
             ]
         )
         let signer = await ScriptedSigner(again: [true])
@@ -203,6 +208,8 @@ private final class ScriptedFee: GaslessFeeProtocol, @unchecked Sendable {
         guard !device.isEmpty else { throw GaslessFeeError.NotFound }
         return try device.removeFirst()()
     }
+
+    func cancel() -> SendCancelOutcome { .inactive }
 }
 
 /// A Ledger that answers every APDU `9000`; `again` answers each refusal in turn.

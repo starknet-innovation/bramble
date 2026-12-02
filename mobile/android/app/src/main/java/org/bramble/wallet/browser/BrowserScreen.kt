@@ -35,6 +35,10 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.bramble.core.DappCard
+import org.bramble.core.DappCard.Strk20Balances
+import org.bramble.core.DappCard.Strk20Invoke
+import org.bramble.core.DappCard.Strk20Register
+import org.bramble.core.DappCard.Strk20ShadowCommitment
 import org.bramble.core.NetworkId
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleField
@@ -176,6 +180,8 @@ private fun CardSheet(
         is DappCard.Invoke -> {
             DappInvokeSheet(store, bridge, card, card.kind, back)
         }
+
+        is Strk20Register, is Strk20Balances, is Strk20ShadowCommitment, is Strk20Invoke -> {} // sink declines
     }
 }
 
