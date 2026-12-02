@@ -5,7 +5,10 @@
  * CI runs on pull requests into `main` and on pushes to `main` only, never
  * re-runs on a title or body edit, and keeps `pr-guards` advisory. The heavy
  * `release-validation` pipeline runs on same-repository PRs and pushes to
- * `main`, never on a fork PR's code on the self-hosted runner.
+ * `main`, never on a fork PR's code on the self-hosted runner. A PR skips it
+ * only when `changes` positively reports that no changed path can affect the
+ * extension, and a PR run may replace `bun run check` only with
+ * `check:vendored`, the part of it the fast gates cannot run.
  */
 import { forbidText, jobBody, requireText } from "./workflow-policy-text";
 
@@ -35,6 +38,7 @@ export const ciFailures = (source: string): string[] => {
   const failures: string[] = [];
   const guards = jobBody(source, "pr-guards");
   const validation = jobBody(source, "release-validation");
+  const changes = jobBody(source, "changes");
   requireText(
     failures,
     source,
@@ -69,12 +73,74 @@ export const ciFailures = (source: string): string[] => {
     failures,
     validation,
     `if: >-
+      !cancelled() &&
       (github.event_name == 'push' ||
       (github.event_name == 'pull_request' &&
       github.event.pull_request.head.repo.full_name == github.repository &&
-      github.event.pull_request.user.login != 'dependabot[bot]'))
+      github.event.pull_request.user.login != 'dependabot[bot]' &&
+      needs.changes.outputs.heavy != 'false'))
 `,
     "release-validation must run only on pushes to main and same-repository, non-Dependabot pull requests",
+  );
+  // A job whose dependency failed or was skipped is itself skipped unless its
+  // condition calls a status function, and a skipped required check passes. So
+  // the skip must need the literal "false" from a `changes` job that ran.
+  requireText(
+    failures,
+    validation,
+    `    needs: changes
+    if: >-
+      !cancelled() &&
+      (github.event_name == 'push' ||
+`,
+    "release-validation must still run when the changes job fails, is skipped or reports nothing",
+  );
+  requireText(
+    failures,
+    changes,
+    `            const LIGHT_PATHS = [/\\.md$/, /^docs\\//, /^apps\\/(terminal|ui-lab|website)\\//];
+`,
+    "changes may exempt only documentation and the standalone apps from release-validation",
+  );
+  requireText(
+    failures,
+    changes,
+    `            const light =
+              files.length > 0 &&
+              files.length < FILE_LIST_CAP &&
+              files.every((f) => isLight(f.filename) && isLight(f.previous_filename ?? f.filename));
+            core.setOutput("heavy", light ? "false" : "true");
+`,
+    "changes must skip release-validation only when every changed path, and every rename source, is exempt",
+  );
+  forbidText(
+    failures,
+    changes,
+    "actions/checkout",
+    "changes must read the file list from the API and never check out pull request code",
+  );
+  requireText(
+    failures,
+    validation,
+    `      - name: Vendored-artifact gates (pull requests)
+        if: github.event_name == 'pull_request'
+        run: bun run check:vendored
+`,
+    "release-validation must run check:vendored on pull requests",
+  );
+  requireText(
+    failures,
+    validation,
+    `      - run: bun run check
+        if: github.event_name == 'push'
+`,
+    "release-validation must run the full check on every push to main",
+  );
+  requireText(
+    failures,
+    validation,
+    "\n    timeout-minutes: 45\n",
+    "release-validation must keep a timeout so a hung run cannot hold the self-hosted runner",
   );
   forbidText(
     failures,

@@ -93,8 +93,8 @@ const cases = [
   {
     name: "rejects release validation on Dependabot pull requests",
     workflow: "ci.yml",
-    search: " &&\n      github.event.pull_request.user.login != 'dependabot[bot]'))\n",
-    replacement: "))\n",
+    search: " &&\n      github.event.pull_request.user.login != 'dependabot[bot]' &&\n",
+    replacement: " &&\n",
     failure:
       "release-validation must run only on pushes to main and same-repository, non-Dependabot pull requests",
   },
@@ -136,9 +136,9 @@ const cases = [
   {
     name: "rejects release validation skipped on pull request edits",
     workflow: "ci.yml",
-    search: "    if: >-\n      (github.event_name == 'push' ||\n",
+    search: "    if: >-\n      !cancelled() &&\n      (github.event_name == 'push' ||\n",
     replacement:
-      "    if: >-\n      github.event.action != 'edited' &&\n      (github.event_name == 'push' ||\n",
+      "    if: >-\n      !cancelled() &&\n      github.event.action != 'edited' &&\n      (github.event_name == 'push' ||\n",
     failure:
       "release-validation must run only on pushes to main and same-repository, non-Dependabot pull requests",
   },
@@ -148,6 +148,68 @@ const cases = [
     search: "        with:\n          persist-credentials: false\n",
     replacement: "",
     failure: "self-hosted release validation must not leave the checkout token in .git/config",
+  },
+  {
+    name: "rejects release validation that skips when the changes job fails",
+    workflow: "ci.yml",
+    search: "    if: >-\n      !cancelled() &&\n      (github.event_name == 'push' ||\n",
+    replacement: "    if: >-\n      (github.event_name == 'push' ||\n",
+    failure:
+      "release-validation must still run when the changes job fails, is skipped or reports nothing",
+  },
+  {
+    name: "rejects release validation that needs a positive signal to run",
+    workflow: "ci.yml",
+    search: "needs.changes.outputs.heavy != 'false'))\n",
+    replacement: "needs.changes.outputs.heavy == 'true'))\n",
+    failure:
+      "release-validation must run only on pushes to main and same-repository, non-Dependabot pull requests",
+  },
+  {
+    name: "rejects exempting extension source from release validation",
+    workflow: "ci.yml",
+    search: "/^apps\\/(terminal|ui-lab|website)\\//];\n",
+    replacement: "/^apps\\//];\n",
+    failure:
+      "changes may exempt only documentation and the standalone apps from release-validation",
+  },
+  {
+    name: "rejects a rename out of an exempt path hiding its source",
+    workflow: "ci.yml",
+    search: "isLight(f.filename) && isLight(f.previous_filename ?? f.filename)",
+    replacement: "isLight(f.filename)",
+    failure:
+      "changes must skip release-validation only when every changed path, and every rename source, is exempt",
+  },
+  {
+    name: "rejects a changes job that checks out pull request code",
+    workflow: "ci.yml",
+    search: "      - id: scope\n",
+    replacement:
+      "      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1\n      - id: scope\n",
+    failure: "changes must read the file list from the API and never check out pull request code",
+  },
+  {
+    name: "rejects pull request validation without the vendored-artifact gates",
+    workflow: "ci.yml",
+    search: "        run: bun run check:vendored\n",
+    replacement: "        run: bun run check:krusty\n",
+    failure: "release-validation must run check:vendored on pull requests",
+  },
+  {
+    name: "rejects a push to main that skips the full check",
+    workflow: "ci.yml",
+    search: "      - run: bun run check\n        if: github.event_name == 'push'\n",
+    replacement: "      - run: bun run check\n        if: false\n",
+    failure: "release-validation must run the full check on every push to main",
+  },
+  {
+    name: "rejects release validation without a timeout",
+    workflow: "ci.yml",
+    search: "    timeout-minutes: 45\n    steps:\n",
+    replacement: "    steps:\n",
+    failure:
+      "release-validation must keep a timeout so a hung run cannot hold the self-hosted runner",
   },
 ] as const;
 
