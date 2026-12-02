@@ -285,4 +285,34 @@ describe("createMultisigClient", () => {
 
     expect(requests).toBe(2);
   });
+
+  test("renameMultisig sends a trimmed name and omits it when the field is empty", async () => {
+    const sent: unknown[] = [];
+    const client = createMultisigClient({
+      async sendMessage(message) {
+        sent.push(message);
+        return { ok: true };
+      },
+    });
+
+    await client.renameMultisig("SN_MAIN:0x1", "  Treasury  ");
+    await client.renameMultisig("SN_MAIN:0x1", "   ");
+
+    expect(sent).toEqual([
+      { multisigId: "SN_MAIN:0x1", name: "Treasury", type: "wallet.renameMultisig" },
+      { multisigId: "SN_MAIN:0x1", type: "wallet.renameMultisig" },
+    ]);
+  });
+
+  test("renameMultisig rejects an unusable reply with the save fallback", async () => {
+    const client = createMultisigClient({
+      async sendMessage() {
+        return { unexpected: true };
+      },
+    });
+
+    await expect(client.renameMultisig("SN_MAIN:0x1", "Treasury")).rejects.toThrow(
+      "rename multisig failed",
+    );
+  });
 });

@@ -252,6 +252,7 @@ describe("friendlyError", () => {
     const saves = [
       "display update failed",
       "label update failed",
+      "rename multisig failed",
       "rpc endpoint update failed",
       "explorer fallback update failed",
       "token visibility update failed",

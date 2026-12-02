@@ -68,9 +68,10 @@ short:
 - Link the issue (`#N` / `Closes #N`), include tests, and stay in scope.
   Unfinished user-facing work stays unwired or behind a feature flag.
 - PRs are squash-merged. Once `pr-guards`, `fast-checks`, and
-  `release-validation` are green, any developer with write access may merge
-  their own PR. No approval is required, but get a review before merging changes
-  to signing, the vault, the background, the provider, privacy, or workflows.
+  `release-validation` are green and one code owner who did not push last has
+  approved, the author may merge their own PR. Ask for a careful review of
+  changes to signing, the vault, the background, the provider, privacy, or
+  workflows.
 - Releases are a version-bump PR into `main` followed by a `vX.Y.Z` tag on that
   commit; hotfixes are normal PRs into `main` plus a patch release. There are no
   `release/` or `hotfix/` branches. See DEVELOPMENT.md and RELEASING.md.

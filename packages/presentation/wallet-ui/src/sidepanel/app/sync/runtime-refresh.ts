@@ -29,6 +29,7 @@ const MUTATING_MESSAGES: ReadonlySet<string> = new Set([
   "wallet.removeToken",
   "wallet.removeArgentMultisigIntent",
   "wallet.removeMultisig",
+  "wallet.renameMultisig",
   "wallet.recoverAccounts",
   "wallet.renameGroup",
   "wallet.revokeAllowance",

@@ -16,8 +16,10 @@
 import { LEDGER_E2E_WORKFLOW, ledgerE2eWorkflowFailures } from "./ledger-e2e-workflow-policy";
 import { mainnetE2eBoundaryFailures } from "./mainnet-e2e-boundary";
 import { mainnetE2eWorkflowFailures } from "./mainnet-e2e-workflow-policy";
+import { releaseProvenanceFailures } from "./release-provenance-policy";
 import { dynamicExecutionFailures } from "./vendor-pin-policy";
 import { websiteDeployFailures } from "./website-deploy-policy";
+import { ciFailures } from "./workflow-ci-policy";
 import {
   credentialBoundaryFailures,
   pinnedWorkflowPresenceFailures,
@@ -133,61 +135,6 @@ const scopedServiceSecretFailures = (name: string, source: string): string[] => 
   if (source.split("CHROMATIC_PROJECT_TOKEN").length - 1 !== 3) {
     failures.push(`${path} must reference the Chromatic token only in its scoped step environment`);
   }
-  return failures;
-};
-
-// Trunk CI: the heavy pipeline on same-repo PRs and pushes to `main`, never a
-// fork PR on the self-hosted runner, no skip-on-edit, guards advisory.
-const ciFailures = (source: string): string[] => {
-  const failures: string[] = [];
-  const guards = jobBody(source, "pr-guards");
-  const validation = jobBody(source, "release-validation");
-  requireText(
-    failures,
-    source,
-    `types: [opened, synchronize, reopened]\n    branches: [main]\n  push:\n    branches: [main]\n\n# A new push to a PR cancels its superseded run, so the self-hosted pipeline\n# does not queue stale work. Pushes to \`main\` group by commit and are never\n# cancelled: each one is the post-merge validation of what actually landed.\nconcurrency:\n  group: ci-${GITHUB_EXPRESSION} github.event.pull_request.number || github.sha }}\n  cancel-in-progress: ${GITHUB_EXPRESSION} github.event_name == 'pull_request' }}\n`,
-    "CI must run on pull requests into main and on pushes to main only",
-  );
-  forbidText(
-    failures,
-    jobBody(source, "fast-checks"),
-    "\n    if:",
-    "fast-checks is a required gate and must never report a skip",
-  );
-  forbidText(
-    failures,
-    guards,
-    "setFailed",
-    "pr-guards must stay advisory and never fail a pull request",
-  );
-  requireText(
-    failures,
-    validation,
-    "github.event.pull_request.head.repo.full_name == github.repository",
-    "release-validation must reject fork-controlled branches before using the self-hosted runner",
-  );
-  requireText(
-    failures,
-    validation,
-    `if: >-
-      (github.event_name == 'push' ||
-      (github.event_name == 'pull_request' &&
-      github.event.pull_request.head.repo.full_name == github.repository))
-`,
-    "release-validation must run only on pushes to main and same-repository pull requests",
-  );
-  forbidText(
-    failures,
-    validation,
-    "\n          ref:",
-    "self-hosted release validation must not pass caller-controlled refs to checkout",
-  );
-  requireText(
-    failures,
-    validation,
-    "persist-credentials: false",
-    "self-hosted release validation must not leave the checkout token in .git/config",
-  );
   return failures;
 };
 
@@ -469,7 +416,10 @@ const NAMED_POLICIES: Readonly<Record<string, (source: string) => string[]>> = {
  * inventory is itself a failure: its rules would otherwise vanish with it.
  */
 export const workflowSecurityPolicyFailures = (sources: WorkflowSources): string[] => {
-  const failures: string[] = [...pinnedWorkflowPresenceFailures(sources)];
+  const failures: string[] = [
+    ...pinnedWorkflowPresenceFailures(sources),
+    ...releaseProvenanceFailures(sources),
+  ];
   for (const name of Object.keys(NAMED_POLICIES)) {
     if (!Object.hasOwn(sources, name)) {
       failures.push(`${workflowPath(name)} is missing; its reviewed policy cannot be enforced`);

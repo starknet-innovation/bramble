@@ -99,9 +99,15 @@ const cases = [
   {
     name: "rejects a skip condition on fast-checks",
     workflow: "ci.yml",
-    search: "  fast-checks:\n    runs-on: ubuntu-latest\n",
-    replacement:
-      "  fast-checks:\n    if: github.event.action != 'edited'\n    runs-on: ubuntu-latest\n",
+    search: "  fast-checks:\n    if: always()\n",
+    replacement: "  fast-checks:\n    if: github.event.action != 'edited'\n",
+    failure: "fast-checks is a required gate and must never report a skip",
+  },
+  {
+    name: "rejects a fast gate that can skip",
+    workflow: "ci.yml",
+    search: "  fast-tests:\n",
+    replacement: "  fast-tests:\n    if: github.event.action != 'edited'\n",
     failure: "fast-checks is a required gate and must never report a skip",
   },
   {

@@ -26,16 +26,10 @@ import {
   type StarknetNetworkId,
 } from "@bramble/wallet-model/networks";
 import type { StarkSignature } from "@bramble/wallet-model/signing";
+import { isMultisigName } from "./multisig-name";
 
 const isCanonicalNonZeroFelt = (value: unknown): value is string =>
   typeof value === "string" && isNonZeroStarkFieldElement(value) && canonicalFelt(value) === value;
-
-const isName = (value: unknown): value is string | undefined =>
-  value === undefined ||
-  (typeof value === "string" &&
-    value.length > 0 &&
-    value.length <= MULTISIG_LIMITS.nameLength &&
-    value.trim() === value);
 
 type NormalizedArgentMultisigCall = {
   readonly calldata: string[];
@@ -415,7 +409,7 @@ const readDeploymentReview = (value: unknown): ArgentMultisigDeploymentReview | 
     (value["feeAffordability"] !== "insufficient" &&
       value["feeAffordability"] !== "ok" &&
       value["feeAffordability"] !== "unknown") ||
-    !isName(value["name"]) ||
+    !isMultisigName(value["name"]) ||
     !isStarknetNetworkId(value["networkId"]) ||
     !isAccountId(value["signerAccountId"]) ||
     !isDeployFields(value)
@@ -458,7 +452,7 @@ export const readReviewDeploymentInput = (
     message["type"] !== "wallet.reviewArgentMultisigDeployment" ||
     (message["expectedAddress"] !== undefined &&
       !isCanonicalNonZeroFelt(message["expectedAddress"])) ||
-    !isName(message["name"]) ||
+    !isMultisigName(message["name"]) ||
     !isStarknetNetworkId(message["networkId"]) ||
     !isAccountId(message["signerAccountId"]) ||
     !isDeployFields(message)

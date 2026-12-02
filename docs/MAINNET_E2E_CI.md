@@ -45,9 +45,9 @@ reach.
 
 The code in `execute` still runs with the key. That is the point of the test,
 and why the [maintainer setup](#maintainer-setup) requires an approval before
-each run. Merging into `main` needs no approval (DEVELOPMENT.md), so the
-environment reviewer is the person who decides that the code on `main` may hold
-the key.
+each run. Merging into `main` takes one code-owner review (DEVELOPMENT.md), and
+the environment reviewer then decides that the code on `main` may hold the
+key.
 
 ## One RPC endpoint
 
@@ -129,8 +129,8 @@ secrets. **Do not fund the key until steps 1 to 3 are done.**
 
 1. Protect `main` with the ruleset in DEVELOPMENT.md (pull requests only, no
    force-push or deletion, no bypass actors). The run's code is whatever is on
-   `main`, so the approval in step 2 is the only review that code is
-   guaranteed to get before it holds the key.
+   `main`, so it has had one code-owner review; the approval in step 2 is the
+   second check before it holds the key.
 2. Create the GitHub Environment `mainnet-e2e`:
    - deployment branches: **`main`** only;
    - **required reviewers** on, with **prevent self-review** on. Each run,

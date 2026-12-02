@@ -12,6 +12,7 @@ export const MULTISIG_ACTIVE_STATE_MESSAGES: ReadonlySet<string> = new Set([
   "wallet.prepareArgentMultisigIntent",
   "wallet.removeArgentMultisigIntent",
   "wallet.removeMultisig",
+  "wallet.renameMultisig",
   "wallet.reviewArgentMultisigDeployment",
   "wallet.signArgentMultisigIntent",
   "wallet.prepareArgentMultisigStrk20",

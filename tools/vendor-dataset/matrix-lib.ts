@@ -208,13 +208,17 @@ export async function transfer(
   token: keyof typeof TOKENS,
   to: string,
   amount: bigint,
+  nonce?: bigint,
 ): Promise<string> {
   const u = uint256.bnToUint256(amount);
-  const { transaction_hash } = await from.execute({
-    contractAddress: TOKENS[token].address,
-    entrypoint: "transfer",
-    calldata: [to, u.low, u.high],
-  });
+  const { transaction_hash } = await from.execute(
+    {
+      contractAddress: TOKENS[token].address,
+      entrypoint: "transfer",
+      calldata: [to, u.low, u.high],
+    },
+    nonce === undefined ? undefined : { nonce },
+  );
   await provider.waitForTransaction(transaction_hash);
   return transaction_hash;
 }

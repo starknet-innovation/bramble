@@ -1,7 +1,6 @@
-# CODEOWNERS — reviewers auto-requested on PRs. Code Owner review is NOT a
-# required merge gate on main (DEVELOPMENT.md, "Branch protection"); for the
-# security-sensitive paths below, asking for this review before merging is
-# strongly encouraged.
+# CODEOWNERS — reviewers auto-requested on PRs, and the set GitHub requires one
+# approval from before a PR merges into main (DEVELOPMENT.md, "Branch
+# protection"). The approver cannot be the PR's last pusher.
 #
 # Existing push-authorized maintainers supply independent review coverage and
 # avoid making the PR author the only possible code owner.

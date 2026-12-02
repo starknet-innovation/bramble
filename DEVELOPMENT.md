@@ -19,9 +19,10 @@ It complements — does not replace — the other docs:
   branch, and it is **always releasable**.
 - Do your work on a **short-lived branch** cut from the latest `main` and open a
   PR **straight into `main`**. Keep it small; merge it within a day or two.
-- PRs are **squash-merged**. Any developer with write access may merge their own
-  PR as soon as the required checks are green. No approval is required, but ask
-  for review on risky changes (see [Review](#review)).
+- Anyone can create a branch, push to it and open a PR without approval. A PR
+  merges into `main` only after **one review**: an approval from a code owner who
+  did not push last (see [Review](#review)). PRs are **squash-merged**, and the
+  author may merge once the checks are green and the approval is in.
 - Unfinished user-facing work must not be reachable by users: leave it unwired
   or put it behind a feature flag.
 - A release is a **version-bump PR merged into `main`, then a `vX.Y.Z` tag** on
@@ -136,19 +137,20 @@ The pull-request template captures these as fields and checkboxes.
 
 ### Review
 
-No approval is required to merge. CODEOWNERS still auto-requests reviewers, and
-you should **wait for a review before merging** a change to a security-sensitive
-area: signing and key handling, the vault and storage migrations, the
+Merging into `main` is how code reaches the product, so every PR needs **one
+approval** from a code owner before it merges. CODEOWNERS auto-requests
+reviewers. The approval must come from someone other than the PR's last
+pusher, and a new push dismisses it. Take extra care with security-sensitive
+areas: signing and key handling, the vault and storage migrations, the
 background, content script and provider, value-moving features (transactions,
-multisig, privacy), and `.github/workflows` or `scripts/`. This is team
-guidance, not a merge gate — the author decides, and owns the result.
+multisig, privacy), and `.github/workflows` or `scripts/`.
 
 ### Merging
 
 - Merge with **squash** once `pr-guards`, `fast-checks`, and
   `release-validation` are green and the branch is up to date with `main`.
-- Any developer with write access may merge their own PR. Coding agents never
-  merge (see `AGENTS.md`).
+- The author may merge their own PR once it has the approval above. Coding
+  agents never merge (see `AGENTS.md`).
 - Delete the head branch after merging (automatic when the repository setting
   is on).
 - If a merge breaks `main`, fix forward with a new PR or revert it at once;
@@ -173,17 +175,21 @@ Trigger: every **`pull_request` into `main`**, and every **`push` to `main`**
   `ubuntu-latest` runner: Biome lint (`check:lint`), typecheck (`check:types`),
   the `check:files` standards gate (file and config standards together) and the
   extension-manifest check (`check:extension`), import-layer and cycle checks
-  (`check:imports`, `check:cycles`), unit + conformance tests (`bun test tests`),
-  and the coverage floor (`check:coverage`). No vendor toolchain, build or E2E,
+  (`check:imports`, `check:cycles`), workspace typechecks and app checks
+  (`check:workspaces`), and every unit + conformance test, run once with the
+  coverage floor (`check:coverage`). These run as three parallel jobs
+  (`fast-static`, `fast-types`, `fast-tests`); `fast-checks` is the required
+  status that passes only when all three do. No vendor toolchain, build or E2E,
   so feedback is fast.
 - **`release-validation`** — the **full heavy pipeline** on the self-hosted
-  CodeBuild runner: `vendor:argent`, `vendor:privacy`, `bun run check`, coverage
-  floor, `build`, `test:e2e`, `package:extension`, the Firefox package and AMO
-  validation (`check:firefox`), the `apps/terminal` typecheck and build, and the
-  dependency audit (`check:audit`). It runs on every **same-repository** PR into
-  `main` and again on every **push to `main`**, so the merged commit is
-  validated too. **Fork PRs skip it** before merge — a fork cannot reach the
-  self-hosted runner — and are covered by the post-merge run.
+  CodeBuild runner: `vendor:argent`, `vendor:privacy`, `bun run check` (whose
+  tests run once, with the coverage floor), `build`, `test:e2e`,
+  `package:extension`, the Firefox package and AMO validation (`check:firefox`),
+  the `apps/terminal` typecheck and build, and the dependency audit
+  (`check:audit`). It runs on every **same-repository** PR into `main` and again
+  on every **push to `main`**, so the merged commit is validated too. **Fork PRs
+  skip it** before merge — a fork cannot reach the self-hosted runner — and are
+  covered by the post-merge run.
 
 If a vendor step cannot complete (missing access or toolchain drift) it writes
 the reason to the run summary and **fails** — it never fakes success. The
@@ -203,6 +209,11 @@ and the sends and first deploys (issue 976; `BRAMBLE_SEPOLIA_TXN_SEED`). Each
 Sepolia step is skipped and reported as "Not run" while its secret is unset, and
 records and uploads nothing. When E2E fails, the run uploads `test-results/`
 (traces, screenshots, video) as `nightly-e2e-debug` for 7 days.
+
+The nightly also runs the **Firefox smoke** (`bun run test:firefox:smoke` after
+`build:firefox`): it installs the Gecko package in a pinned, SHA-256-verified
+headless Firefox, offline, and walks import, lock and unlock. It is blocking,
+like every gate here, and runs before either Sepolia step.
 
 The report job's summary lists **new failures**, **still failing**, **fixed
 since last run**, **flaky** (passed on a Playwright retry) and **not run**. The
@@ -237,6 +248,7 @@ set. It is not a merge gate. Setup is in
 | Branch-name / linked-issue warnings (`pr-guards`) | ✅ (advisory) | | |
 | Verify Krusty package, vendor Argent/Privacy, extension build, package | | ✅ | ✅ (build) |
 | Firefox package + AMO validation | | ✅ | |
+| Firefox build + smoke (`test:firefox:smoke`) | | | ✅ |
 | Full E2E (Playwright) | | ✅ | ✅ |
 | Dependency audit (`bun audit`) | | ✅ | ✅ (live DB) |
 | Live Sepolia import, sends, deploys | | | ✅ |
@@ -299,9 +311,9 @@ CI, CODEOWNERS, templates, and the workflow-security policy in
 `bun run check:files` live in the repository. Merge enforcement lives in the
 GitHub ruleset for `main`, which repository administrators must keep aligned
 with this baseline. **When this model was adopted, admins had to update the
-live ruleset to match** (drop the required approvals and Code Owner review, drop
-any `release/*` ruleset, and delete the `ACTIVE_RELEASE_BRANCH` repository
-variable, which nothing reads any more).
+live ruleset to match** (drop any `release/*` ruleset, and delete the
+`ACTIVE_RELEASE_BRANCH` repository variable, which nothing reads any more). The
+`main` approval rules stay as they were.
 
 ### `main` — ruleset
 
@@ -310,11 +322,30 @@ variable, which nothing reads any more).
   `release-validation`, and **require branches to be up to date**. A job
   skipped by a [job-level conditional reports success][skipped-job], so a fork
   PR that skips `release-validation` stays mergeable.
-- **Required approvals: 0.** Do **not** require Code Owner review.
+- **Required approvals: 1**, with **Code Owner review** and **approval of the
+  most recent push** required, and stale approvals dismissed on push.
 - **Block force-pushes and deletions** of `main`, and configure **no bypass
   actors**.
 - **Require signed commits** if it is the org norm (`CONTRIBUTING.md` asks for
   signed commits).
+
+### Claude Approvals
+
+`.claude/approvals.yml` is the Claude Approvals policy: every change takes two
+people (the author and one more), and Claude only comments. It is in observe
+mode, so its `Claude Approvals` check reports what it would decide and blocks
+nothing. Making it merge-blocking takes deleting the `mode: observe` line and
+adding `Claude Approvals` as a required check on the `main` ruleset, with the
+Claude app as its source.
+
+The policy file is judged by the copy on `main`, so a change to it takes effect
+only once merged. Changes under `.claude/` take two people, and so do changes
+to dependency, toolchain and vendored-code pins (`package.json`, `bun.lock`,
+`bunfig.toml`, `.npmrc`, `Scarb.toml`, `Scarb.lock`, `.tool-versions`, the
+`scripts/vendor-*.ts` and `scripts/*-pins.ts` revisions, and the CI workflows
+that pin Bun). Those two rules hold even if a later edit lets Claude approve
+elsewhere. Claude Code Review is `advisory`: it follows the repository's Code
+Review settings and is billed to the Claude organization.
 
 ### Repository settings
 

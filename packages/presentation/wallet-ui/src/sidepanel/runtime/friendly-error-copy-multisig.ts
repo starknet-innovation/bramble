@@ -175,6 +175,7 @@ export const MULTISIG_ERROR_COPY: readonly (readonly [string, string])[] = [
   ["multisig balance snapshot unavailable", MULTISIG_BALANCES],
   ["add ready multisig failed", "Couldn't add that multisig. Try again."],
   ["remove ready multisig failed", "Couldn't remove that multisig. Try again."],
+  ["rename multisig failed", SAVE_FAILED],
   ["remove ready multisig intent failed", "Couldn't delete that transaction. Try again."],
   [
     "confirm removal of terminal argent multisig history",
