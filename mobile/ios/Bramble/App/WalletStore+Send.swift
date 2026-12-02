@@ -42,6 +42,22 @@ extension WalletStore {
         }
     }
 
+    /// The deployment of the saved multisig `multisigId`, signed by the local record `deployerId`
+    /// and paid for from the multisig's own address; nil while locked or when that record is gone.
+    /// The core refuses a deployer outside the reviewed signer set. Its plans are tracked like a send's.
+    func makeMultisigDeployModel(multisigId: String, deployerId: String) -> DeployFlowModel? {
+        guard let deployer = records.first(where: { $0.id == deployerId }) else { return nil }
+        let core = core
+        return DeployFlowModel(
+            core: core,
+            network: networkInfo,
+            account: deployer,
+            transport: rpc.transport,
+            track: { [weak self] plan in self?.plans.append(plan) },
+            prepare: { try core.prepareMultisigDeployment(multisigId: multisigId, deployerAccountId: deployerId) }
+        )
+    }
+
     /// Refreshes the deployment reading and the activity list, then settles recorded transactions
     /// through `observeActivity`. This is how a send whose reply was lost to backgrounding gets
     /// its outcome.

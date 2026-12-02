@@ -31,7 +31,7 @@ import org.bramble.wallet.RpcPost
  * stops it when the screen leaves. Main-thread only.
  */
 class DeployFlowModel(
-    private val core: WalletCore,
+    core: WalletCore,
     private val network: NetworkInfo,
     /** The record the core deploys (OpenZeppelin; the core refuses others), shown as the Ledger's signer. */
     private val account: AccountRecord,
@@ -39,6 +39,11 @@ class DeployFlowModel(
     private val transport: RpcPost = RpcClient.https,
     /** Registers each new plan with the store, which cancels it on lock. */
     private val track: (TransferPlan) -> Unit = {},
+    /**
+     * Opens a new plan for each quote, or null when the core refuses: the account's own deployment
+     * unless the caller deploys something else for it (a saved multisig, `prepareMultisigDeployment`).
+     */
+    private val preparePlan: suspend () -> TransferPlan? = { ownDeployment(core, account) },
 ) {
     /** The screen the flow shows. */
     enum class Stage {
@@ -181,13 +186,7 @@ class DeployFlowModel(
         }
     }
 
-    /** A new deployment plan from the core, or null when it refuses (locked, or not deployable). */
-    private suspend fun prepare(): TransferPlan? =
-        try {
-            withContext(Dispatchers.Default) { core.prepareDeployment(account.id) }
-        } catch (ignored: SendException) {
-            null
-        }
+    private suspend fun prepare(): TransferPlan? = preparePlan()
 
     /** Runs [driver] from [reply]; null when the plan refused the step (`PlanClosed` after a lock). */
     private suspend fun advance(
@@ -216,6 +215,17 @@ class DeployFlowModel(
         stage = Stage.READY
     }
 }
+
+/** [account]'s own deployment plan from the core, or null when it refuses (locked, or not deployable). */
+private suspend fun ownDeployment(
+    core: WalletCore,
+    account: AccountRecord,
+): TransferPlan? =
+    try {
+        withContext(Dispatchers.Default) { core.prepareDeployment(account.id) }
+    } catch (ignored: SendException) {
+        null
+    }
 
 /**
  * What the deploy form shows for one moment of [DeployFlowModel]: the status line under the
