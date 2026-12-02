@@ -8,12 +8,18 @@ struct MultisigParticipant: Hashable, Identifiable {
     let source: String
     var address: String?
     var id: String { publicKeyX }
+    /// "Ready account · Key 0x1234…abcd" under the name (`selectedSignerRow`).
+    var sourceLine: String {
+        let key = MultisigSetupCopy.participantKey.replacingOccurrences(of: "{key}", with: shortAddress(publicKeyX))
+        return "\(source) · \(key)"
+    }
 }
 
 /// `multisigParticipantScreen` (`journeys/multisig/multisig-participant.ts`): known participants
 /// from this wallet and the address book, a shared public key, or a full wallet card, which is
 /// also saved as a contact so its coordination key is trusted. "Address" (look up a key on
-/// chain) needs signer discovery from events, which is deferred, so it is not offered.
+/// chain, `getMultisigSignerAccount`) is not offered: wallet-core v0.12.0 exports no pinned-block
+/// signer-key read, and the host does not make that trust decision itself.
 struct ParticipantPickerView: View {
     @Environment(WalletStore.self) private var store
     @Environment(\.skin) private var skin
@@ -38,23 +44,23 @@ struct ParticipantPickerView: View {
     /// The longest participant name a wallet card may be saved under, in characters.
     private static let maxNameLength = 64
 
-    private static let walletCardHint = "Adds their Starknet address, signer key, "
-        + "and secure coordination key to Address book."
-
     var body: some View {
         VStack(alignment: .leading, spacing: BrambleMetrics.Screen.gap) {
             header
             if !known.isEmpty {
                 knownParticipants
             }
-            Text(known.isEmpty ? "Participant details" : "Add someone else")
+            Text(known.isEmpty ? MultisigSetupCopy.participantDetails : MultisigSetupCopy.participantSomeoneElse)
                 .brambleText(BrambleTypeScale.title, weight: BrambleWeight.bold)
             SegmentedControl(
-                options: [("Public key", Method.publicKey), ("Wallet card", Method.walletCard)],
+                options: [
+                    (MultisigSetupCopy.participantPublicKey, Method.publicKey),
+                    (MultisigSetupCopy.participantWalletCard, Method.walletCard)
+                ],
                 selection: $method
             )
             .accessibilityElement(children: .contain)
-            .accessibilityLabel("Participant detail type")
+            .accessibilityLabel(MultisigSetupCopy.participantMethodType)
             .onChange(of: method) { _, _ in result = nil }
             methodFields
             StatusLine(text: result, tone: .danger)
@@ -63,14 +69,14 @@ struct ParticipantPickerView: View {
 
     private var header: some View {
         HStack(alignment: .top, spacing: BrambleSpace.sm) {
-            IconButton(icon: .chevronLeft, label: "Back to signer setup", tint: skin.muted, action: close)
+            IconButton(icon: .chevronLeft, label: MultisigSetupCopy.participantBack, tint: skin.muted, action: close)
             VStack(alignment: .leading, spacing: Layout.headingTextSpacing) {
-                Text("Add participant").brambleText(
+                Text(MultisigSetupCopy.signersAddParticipant).brambleText(
                     BrambleTypeScale.title.sized(BrambleMetrics.H2.size),
                     weight: BrambleMetrics.H2.weight,
                     tracking: BrambleMetrics.H2.tracking
                 )
-                Text("Use an account address, public key, or full wallet card.")
+                Text(MultisigSetupCopy.participantLede)
                     .brambleText(BrambleTypeScale.caption)
                     .foregroundStyle(skin.muted)
             }
@@ -79,8 +85,9 @@ struct ParticipantPickerView: View {
 
     private var knownParticipants: some View {
         Disclosure(
-            title: "Choose known participant",
-            summary: "\(known.count) from this wallet and Address book",
+            title: MultisigSetupCopy.participantChooseKnown,
+            summary: MultisigSetupCopy.participantKnownCount
+                .replacingOccurrences(of: "{count}", with: String(known.count)),
             isOpen: $knownOpen
         ) {
             ForEach(known) { option in
@@ -94,23 +101,27 @@ struct ParticipantPickerView: View {
         switch method {
         case .publicKey:
             BrambleField(
-                label: "Participant public key",
+                label: MultisigSetupCopy.participantKeyLabel,
                 placeholder: "0x…",
                 text: $publicKey,
                 mono: true,
-                hint: "Use a key shared by the participant."
+                hint: MultisigSetupCopy.participantKeyHint
             )
-            PillButton("Add public key") { addPublicKey() }
+            PillButton(MultisigSetupCopy.participantAddKey) { addPublicKey() }
 
         case .walletCard:
-            BrambleField(label: "Participant name", placeholder: "e.g. Adrien", text: $name)
+            BrambleField(
+                label: MultisigSetupCopy.participantName,
+                placeholder: MultisigSetupCopy.participantNamePlaceholder,
+                text: $name
+            )
             BrambleTextArea(
-                label: "Shared wallet card",
+                label: MultisigSetupCopy.participantSharedCard,
                 placeholder: "mcw:contact:1:…",
                 text: $card,
-                hint: Self.walletCardHint
+                hint: MultisigSetupCopy.participantCardHint
             )
-            PillButton("Add participant", busy: busy) { addCard() }
+            PillButton(MultisigSetupCopy.participantAddFullContact, busy: busy) { addCard() }
         }
     }
 
@@ -126,7 +137,7 @@ struct ParticipantPickerView: View {
                         .brambleText(BrambleTypeScale.mono, mono: true)
                         .foregroundStyle(skin.muted)
                 }
-                Text("\(option.source) · Key \(shortAddress(option.publicKeyX))")
+                Text(option.sourceLine)
                     .brambleText(BrambleTypeScale.caption)
                     .foregroundStyle(skin.muted)
             }
@@ -148,14 +159,15 @@ struct ParticipantPickerView: View {
         let key = publicKey.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let config = ArgentMultisigConfig(threshold: 1, signerPublicKeys: [key])
         guard let canonical = try? argentMultisigNormalize(config: config).signerPublicKeys.first else {
-            result = "Enter a valid non-zero Starknet public key."
+            result = MultisigSetupCopy.participantInvalidKey
             return
         }
         finish(
             MultisigParticipant(
                 publicKeyX: canonical,
-                label: "Signer \(shortAddress(canonical))",
-                source: "Shared public key"
+                label: MultisigSetupCopy.participantSignerLabel
+                    .replacingOccurrences(of: "{key}", with: shortAddress(canonical)),
+                source: MultisigSetupCopy.participantSharedKey
             )
         )
     }
@@ -168,24 +180,24 @@ struct ParticipantPickerView: View {
         )
         guard case .valid(let contact) = parsed else {
             if case .otherNetwork = parsed {
-                result = "That wallet card belongs to a different network."
+                result = MultisigSetupCopy.participantOtherNetwork
             } else {
-                result = "Paste a valid Bramble card."
+                result = MultisigSetupCopy.participantInvalidCard
             }
             return
         }
         guard let key = contact.publicKeyX, let nostr = contact.nostrPublicKey else {
-            result = "Ask the participant to share a full wallet card with signer and coordination keys."
+            result = MultisigSetupCopy.participantAskFullCard
             return
         }
         guard (1...Self.maxNameLength).contains(label.count) else {
-            result = "Enter a participant name between 1 and 64 characters."
+            result = MultisigSetupCopy.participantNameLength
             return
         }
         let participant = MultisigParticipant(
             publicKeyX: key,
             label: label,
-            source: "Wallet card",
+            source: MultisigSetupCopy.participantWalletCard,
             address: contact.address
         )
         if let error = select(participant) {

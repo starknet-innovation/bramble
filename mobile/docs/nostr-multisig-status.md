@@ -117,12 +117,38 @@ mainnet broadcast, no funds.
   generation on lock, so a core call still running then cannot write public state back. The UI test
   launches with the DEBUG-only `-BrambleResetData` and no longer needs a manual uninstall.
 
-### Not delivered (deferred, as §1 and §10 list)
+### Create flow parity (2026-12-02)
 
-Deploy (DEPLOY_ACCOUNT), intent import, prepare, sign, share and submit, the Signers screen and config
-changes, `SignerLinked` discovery (so no `unsupported-signers`), the "Address" participant method, fee
-quotes and "Fund from this wallet", camera scanning, and the opt-in live relay and Sepolia checks (not
-written). No Swift unit test covers "the transport closes when the store locks", because `BrambleTests`
-links only the core. On Android, the create flow is a single simplified card (public keys or cards, the
-default salt, and the current account as the deployer), and there is no participant picker, stepper or
-resume.
+- **Android matches iOS** stage for stage (Participants, Approval, Fund, Deploy), with resume into
+  Approval for a saved undeployed setup, the class-check lines, the participant picker (this wallet's
+  accounts, keyed contacts, wallet card, public key) and the single-sourced caps. The shared rules
+  are pure `MultisigSignerSources` on both apps, with JVM and `BrambleTests` coverage.
+- **Co-signer sources match the extension's `signerKeySources`**: every local account, Braavos and
+  Ledger included, labelled "<family> account" with " · Ledger" for a device account, then keyed
+  address-book entries.
+- **Deploy is on mobile**: wallet-core v0.12.0 exports `prepare_multisig_deployment`, so Approval
+  quotes the DEPLOY_ACCOUNT through the shared `DeployFlowModel`, Fund names the rounded-up minimum,
+  and Deploy submits under the quote (Ledger deployers sign on the device). The two **[mobile]**
+  strings that stood in for the quote and for Deploy are gone.
+- **Create-flow copy** is generated (`MultisigSetupCopy.generated.*`), not hand-typed.
+
+### Not delivered
+
+- **"Fund from this wallet."** The core has what it needs (`prepare_transfer` plus the deployment
+  quote); what is missing is host work: the Send journey cannot be opened prefilled with a recipient,
+  amount and source account on either app. Its source list must leave Braavos out, as the extension's
+  does (`multisig-deploy-view.ts`).
+- **The "Address" participant method.** Core gap: wallet-core v0.12.0 exports no equivalent of the
+  extension's `getMultisigSignerAccount` (pinned-block class read, then `get_public_key` or
+  `get_owner`/`get_owner_type`). The host does not make that trust decision itself.
+- **Braavos as deployment signer or local co-signer.** Core gap: `local_public_keys` in
+  `crates/bramble-core/src/ffi_nostr_multisig.rs` (v0.12.0) drops Braavos records, so
+  `save_multisig_setup` refuses a Braavos deployer ("unknown account"), `add_multisig` does not
+  resolve a Braavos key as local, and `local_signer_account_ids` never lists a Braavos account. Mobile
+  therefore offers Braavos as a co-signer key but not as the deployment signer.
+- **Affordability from the core.** The deployment plan's review reports `FeeAffordability::Unknown`
+  (`plan_review.rs`, `Kind::Deployment`), so the hosts compare the STRK balance with the rounded-up
+  fee themselves to choose Fund or Deploy.
+- `SignerLinked` discovery (so no `unsupported-signers`), camera scanning, and the opt-in live relay
+  and Sepolia checks (not written). Multisig transactions are tracked in `multisig-transactions.md`. No Swift unit test covers "the
+  transport closes when the store locks", because that path needs the app's relay transport.

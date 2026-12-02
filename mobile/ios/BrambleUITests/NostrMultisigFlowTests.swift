@@ -146,40 +146,54 @@ final class NostrMultisigFlowTests: XCTestCase {
         tap(app.buttons["Back"].firstMatch, in: app)
     }
 
-    /// Create a 2-of-2 with the co-signer's wallet card; Fund shows the predicted address.
+    /// Create a 2-of-2 with the co-signer's wallet card. The participant list offers this wallet's
+    /// account under its family ("Bramble account"); Approval offers it as the deployment signer.
+    /// "Check fee and address" saves the setup and quotes its deployment, so Fund shows the
+    /// predicted address and the minimum to send; an empty address stays on Fund (no Deploy).
     private func createMultisig(_ app: XCUIApplication, _ fixture: Fixture) {
         tap(app.buttons["Shared accounts"], in: app)
         expect("No shared accounts are saved on this network yet.", in: app)
         tap(app.buttons["Create a multisig"], in: app)
         expect("1 signer", in: app)
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Bramble account · Key '")).firstMatch
+                .waitForExistence(timeout: 5),
+            "this wallet's account is labelled with its family"
+        )
         tap(app.buttons["Add participant"], in: app)
         tap(app.buttons["Wallet card"], in: app)
         replace("Participant name", with: "Bob", in: app)
         replace("Shared wallet card", with: fixture.cosignerCardSepolia, in: app)
-        tap(app.buttons["Add participant"], in: app)
+        tap(app.buttons["Add full contact"], in: app)
         expect("2 signers", in: app)
         tap(app.buttons["Continue to approval"], in: app)
         replace("Signatures required", with: "2", in: app)
-        tap(app.buttons["Review deployment"], in: app)
-        expect("Fund this multisig", in: app)
-        expect(short(fixture.predictedAddress), in: app)
+        expect("Deployment signer", in: app)
+        tap(app.buttons["Check fee and address"], in: app)
+        expect("Fund this multisig", in: app, timeout: 30)
+        expect(storedShort(fixture.predictedAddress), in: app)
+        XCTAssertTrue(
+            app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Send at least '")).firstMatch
+                .waitForExistence(timeout: 15),
+            "Fund names the quoted minimum"
+        )
         snapshot(app, "fund")
         tap(app.buttons["Check funding"], in: app)
         expect("Balance: 0 STRK", in: app)
-        tap(app.buttons["Continue to deploy"], in: app)
-        XCTAssertTrue(app.buttons["Deploy multisig"].waitForExistence(timeout: 5))
-        XCTAssertFalse(app.buttons["Deploy multisig"].isEnabled)
-        expect(
-            "Deployment from mobile arrives with sending. Deploy this saved setup from Bramble for browser, "
-                + "or come back after the update.",
-            in: app
-        )
+        XCTAssertFalse(app.buttons["Deploy multisig"].exists, "an empty address cannot deploy")
         tap(app.buttons["Back"].firstMatch, in: app)
+    }
+
+    /// A saved address as the core stores it and Fund and the list show it: 64 hex digits, so a
+    /// short address keeps its leading zero ("0x03a5…").
+    private func storedShort(_ address: String) -> String {
+        let digits = address.dropFirst(2)
+        return short("0x" + String(repeating: "0", count: max(0, 64 - digits.count)) + digits)
     }
 
     /// The saved setup is listed; its co-signer's gift wrap arrives as one held update.
     private func savedSetupUpdates(_ app: XCUIApplication, _ fixture: Fixture) {
-        let row = app.buttons[short(fixture.predictedAddress)]
+        let row = app.buttons[storedShort(fixture.predictedAddress)]
         XCTAssertTrue(row.waitForExistence(timeout: 10))
         XCTAssertEqual(row.value as? String, "2 of 2 signers")
         tap(row, in: app)
@@ -209,6 +223,6 @@ final class NostrMultisigFlowTests: XCTestCase {
         // Reachability: back on Settings, "Shared accounts" reopens the same list.
         tap(app.buttons["Shared accounts"], in: app)
         expect("Shared accounts", in: app)
-        XCTAssertTrue(app.buttons[short(fixture.predictedAddress)].waitForExistence(timeout: 10))
+        XCTAssertTrue(app.buttons[storedShort(fixture.predictedAddress)].waitForExistence(timeout: 10))
     }
 }
