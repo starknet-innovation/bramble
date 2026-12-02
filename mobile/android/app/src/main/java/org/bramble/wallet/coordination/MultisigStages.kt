@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -113,7 +114,7 @@ internal fun StepProgress(
  * with the quoted minimum it must hold ("Send at least …"). "Fund from this wallet" hands [fund] a
  * Send journey from a chosen local account on that minimum (`bindDeploymentFunding`); "Check
  * funding" reads the balance (quoting again if no fee is in hand) and moves on to Deploy once the
- * address holds it.
+ * address holds it; [returned] (back from that Send) runs the check on entry.
  */
 @Composable
 internal fun MultisigFundStage(
@@ -121,12 +122,24 @@ internal fun MultisigFundStage(
     record: MultisigRecord?,
     deploy: DeployFlowModel?,
     fund: (SendFlowModel) -> Unit,
+    returned: Boolean = false,
     next: () -> Unit,
 ) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
     var balance by remember { mutableStateOf<String?>(null) }
     var checking by remember { mutableStateOf(false) }
+    val check: suspend (String) -> Unit = { address ->
+        checking = true
+        if (deploy != null && deploy.fee == null) deploy.open(DeploymentState.UNDEPLOYED)
+        val raw = strkBalance(store, address)
+        balance = fundingBalance(store, raw)
+        checking = false
+        val quoted = deploy?.fee
+        if (quoted != null && MultisigSignerSources.funded(raw, quoted)) next()
+    }
+    // Back from the funding Send checks again, as the extension's `takeFundingReturn` does.
+    LaunchedEffect(Unit) { if (returned) record?.address?.let { check(it) } }
     Row(verticalAlignment = Alignment.CenterVertically) {
         Text(
             MultisigSetupCopy.fundTitle,
@@ -152,15 +165,7 @@ internal fun MultisigFundStage(
         FundingAddress(store, address, MultisigSetupCopy.fundCopyAddress, MultisigSetupCopy.fundQrLabel)
         LocalFunding(store, address, record.name, deploy, fund)
         PillButton(MultisigSetupCopy.fundCheck, kind = PillKind.SECONDARY, busy = checking) {
-            scope.launch {
-                checking = true
-                if (deploy != null && deploy.fee == null) deploy.open(DeploymentState.UNDEPLOYED)
-                val raw = strkBalance(store, address)
-                balance = fundingBalance(store, raw)
-                checking = false
-                val quoted = deploy?.fee
-                if (quoted != null && MultisigSignerSources.funded(raw, quoted)) next()
-            }
+            scope.launch { check(address) }
         }
         StatusLine(balance)
     }

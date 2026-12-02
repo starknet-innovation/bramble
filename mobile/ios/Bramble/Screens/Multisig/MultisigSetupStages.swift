@@ -59,19 +59,25 @@ struct MultisigFundStage: View {
                 StatusLine(text: balance)
             }
         }
-        .sheet(isPresented: Binding(get: { funding != nil }, set: { if !$0 { funding = nil } })) {
+        // Back from Send checks funding again, as the extension's `takeFundingReturn` does.
+        .sheet(isPresented: Binding(get: { funding != nil }, set: { if !$0 { funding = nil } }), onDismiss: recheck) {
             // The receipt's "Deploy Multisignature Account" and closing Send return here; "View
-            // activity" leaves the flow for Activity (`bindTransferExits`).
-            if let funding {
-                SendFlowView(prepared: funding) {
-                    self.funding = nil
-                    showActivity()
+            // activity" leaves the flow for Activity (`bindTransferExits`). A Ledger source signs
+            // on top of this sheet, as Staking's does.
+            SkinProvider {
+                if let funding {
+                    SendFlowView(prepared: funding) {
+                        self.funding = nil
+                        showActivity()
+                    }
                 }
                 // A Ledger account may fund: its device prompt presents from this sheet's own
                 // content, as every other sheet that hosts a signing flow does.
                 .ledgerSigning()
                 .environment(store)
             }
+            .ledgerSigning()
+            .environment(store)
         }
     }
 
@@ -124,6 +130,10 @@ struct MultisigFundStage: View {
             }
             funding = model
         }
+    }
+
+    private func recheck() {
+        if let address = record?.address { check(address) }
     }
 
     private func check(_ address: String) {

@@ -82,10 +82,25 @@ private class MultisigDraft {
     /** Fund's "Fund from this wallet" journey, shown over the flow until it leaves. */
     var funding by mutableStateOf<SendFlowModel?>(null)
 
+    /** Back from that Send: Fund checks funding again on return, as `takeFundingReturn` does. */
+    var fundingReturned by mutableStateOf(false)
+
     /** Whether the pinned class is declared: null while checking; [Declared.UNVERIFIED] on a failed read. */
     var declared by mutableStateOf<Declared?>(null)
     var result by mutableStateOf<String?>(null)
     var busy by mutableStateOf(false)
+
+    /** Shows the funding Send over the flow. */
+    fun openFunding(model: SendFlowModel) {
+        fundingReturned = false
+        funding = model
+    }
+
+    /** Back to Fund, which checks funding again. */
+    fun closeFunding() {
+        funding = null
+        fundingReturned = true
+    }
 
     /** This wallet's accounts that may deploy: in the signer set, and not Braavos (see `deployers`). */
     fun localSigners(records: List<AccountRecord>) =
@@ -134,7 +149,7 @@ internal fun CreateMultisigScreen(
     draft.funding?.let { funding ->
         // As `bindTransferExits`: the receipt's "Deploy Multisignature Account" and leaving Send
         // return to Fund; "View activity" leaves the flow for the Activity tab.
-        SendScreen(store, back = { draft.funding = null }, viewActivity = showActivity, prepared = funding)
+        SendScreen(store, back = draft::closeFunding, viewActivity = showActivity, prepared = funding)
         return
     }
     Column(
@@ -170,10 +185,23 @@ private fun Stages(
     if (draft.declared == null) StatusLine(MultisigSetupCopy.deployCheckingClass)
     if (draft.declared == Declared.UNVERIFIED) StatusLine(MultisigSetupCopy.deployClassUnverified, StatusTone.DANGER)
     when (draft.stage) {
-        PARTICIPANTS -> ParticipantsStage(store, draft, resumed)
-        APPROVAL -> ApprovalStage(store, draft)
-        FUND -> MultisigFundStage(store, draft.saved, draft.deploy, { draft.funding = it }) { draft.stage = DEPLOY }
-        else -> MultisigDeployStage(store, draft.saved, draft.deploy)
+        PARTICIPANTS -> {
+            ParticipantsStage(store, draft, resumed)
+        }
+
+        APPROVAL -> {
+            ApprovalStage(store, draft)
+        }
+
+        FUND -> {
+            MultisigFundStage(store, draft.saved, draft.deploy, draft::openFunding, draft.fundingReturned) {
+                draft.stage = DEPLOY
+            }
+        }
+
+        else -> {
+            MultisigDeployStage(store, draft.saved, draft.deploy)
+        }
     }
 }
 

@@ -139,7 +139,8 @@ mainnet broadcast, no funds.
   it first makes the source the active account through the account switcher's `select`, and opens
   nothing ("Open funding transfer failed") if that switch fails; the create flow stays as it was.
   Its exits are `bindTransferExits`: the receipt's finishing button reads "Deploy Multisignature
-  Account" (generated `send.exit.deployMultisig`) and, like closing Send, returns to Fund; "View
+  Account" (generated `send.exit.deployMultisig`) and, like closing Send, returns to Fund, which
+  checks funding again (`takeFundingReturn`); "View
   activity" closes every flow onto the Activity tab (iOS `showActivity`, Android `LocalShowActivity`).
 
 ### Not delivered
