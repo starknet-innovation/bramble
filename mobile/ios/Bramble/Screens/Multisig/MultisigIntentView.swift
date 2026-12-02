@@ -42,6 +42,7 @@ struct IntentCard: View {
     @Environment(WalletStore.self) private var store
     @Environment(\.skin) private var skin
     @Environment(\.openCoordinationFlow) private var open
+    @Environment(\.dismiss) private var dismiss
     let intent: MultisigIntent
     let changed: (MultisigIntent) -> Void
     @State private var signer: String?
@@ -54,6 +55,12 @@ struct IntentCard: View {
     @State private var reviewed = false
     /// The multisig's stored intents, read with the review, to tell a fee-updated version apart.
     @State private var siblings: [MultisigIntent] = []
+    /// A stale intent's fee-updated version already stored (`multisig_fee_replacement`).
+    @State private var replacement: MultisigIntent?
+    /// "Send anyway": the fee update came back `ResendUnconfirmed` and the next press confirms.
+    @State private var resendArmed = false
+    /// The first press of "Delete saved transaction"; the second deletes.
+    @State private var confirmingDelete = false
 
     var body: some View {
         let available = store.coordination.availableSigners(for: intent)
@@ -61,22 +68,12 @@ struct IntentCard: View {
             intent,
             canSign: !available.isEmpty,
             holdsSigner: store.coordination.holdsSigner(for: intent),
-            signers: reviewed ? SignerCheck(review) : .reading
+            signers: reviewed ? SignerCheck(review) : .reading,
+            hasReplacement: replacement != nil,
+            isReplacement: MultisigTxText.isFeeReplacement(intent, among: siblings)
         )
         VStack(alignment: .leading, spacing: BrambleMetrics.Screen.gap) {
-            VStack(alignment: .leading, spacing: BrambleSpace.sm) {
-                if let kicker = MultisigTxText.kicker(intent, among: siblings) {
-                    Text(kicker).brambleText(BrambleTypeScale.caption, weight: BrambleWeight.semibold)
-                        .foregroundStyle(intent.state == .stale ? skin.danger : skin.muted)
-                }
-                Text(intent.summary).brambleText(BrambleTypeScale.body, weight: BrambleWeight.bold)
-                ForEach(Array((review?.calls ?? []).enumerated()), id: \.offset) { _, call in
-                    Text(call.summary).brambleText(BrambleTypeScale.caption).foregroundStyle(skin.muted)
-                }
-            }
-            .padding(BrambleSpace.lg)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(skin.panel, in: RoundedRectangle(cornerRadius: BrambleRadius.lg, style: .continuous))
+            summary
             if reviewed, isOpen(intent) {
                 SendRisksPanel(messages: MultisigTxText.risks(review))
             }
@@ -101,19 +98,41 @@ struct IntentCard: View {
                 }
             }
             controls(action, available: available)
+            if intent.state == .collecting, reviewed, SignerCheck(review) == .match {
+                SignaturePasteSection(busy: busy) { importSignature($0) }
+            }
             StatusLine(text: result, tone: failed ? .danger : .positive)
-            Disclosure(title: MultisigTxText.technical, isOpen: $technical) { calls }
+            Disclosure(title: MultisigTxText.technical, isOpen: $technical) { technicalDetails }
         }
         .task(id: intent) {
             reviewed = false
             let read = await store.coordination.review(intent)
             let stored = await store.coordination.storedIntents(of: intent.multisigId)
+            let updated = intent.state == .stale ? try? await store.coordination.feeReplacement(for: intent) : nil
             // A newer intent cancelled this read; its own task lands instead.
             guard !Task.isCancelled else { return }
             review = read
             siblings = stored
+            replacement = updated
             reviewed = true
         }
+    }
+
+    /// The label, the core's summary, and each call's summary.
+    private var summary: some View {
+        VStack(alignment: .leading, spacing: BrambleSpace.sm) {
+            if let kicker = MultisigTxText.kicker(intent, among: siblings) {
+                Text(kicker).brambleText(BrambleTypeScale.caption, weight: BrambleWeight.semibold)
+                    .foregroundStyle(intent.state == .stale ? skin.danger : skin.muted)
+            }
+            Text(intent.summary).brambleText(BrambleTypeScale.body, weight: BrambleWeight.bold)
+            ForEach(Array((review?.calls ?? []).enumerated()), id: \.offset) { _, call in
+                Text(call.summary).brambleText(BrambleTypeScale.caption).foregroundStyle(skin.muted)
+            }
+        }
+        .padding(BrambleSpace.lg)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(skin.panel, in: RoundedRectangle(cornerRadius: BrambleRadius.lg, style: .continuous))
     }
 
     private var facts: some View {
@@ -141,8 +160,11 @@ struct IntentCard: View {
         case .submit:
             PillButton(MultisigTxText.submit, busy: busy) { submit() }
 
-        case .retryUnchangedFee:
-            PillButton(MultisigTxText.tryUnchangedFee, kind: .secondary, busy: busy) { submit() }
+        case let .updateFee(label, retry):
+            PillButton(resendArmed ? MultisigCopy.actionSendAnyway : label, busy: busy) { updateFee() }
+            if retry {
+                PillButton(MultisigCopy.actionTryUnchangedFee, kind: .secondary, busy: busy) { submit() }
+            }
 
         case .reviewSigners:
             PillButton(MultisigCopy.actionReviewSigners, kind: .secondary) { open(.signers(id: intent.multisigId)) }
@@ -159,6 +181,22 @@ struct IntentCard: View {
         }
     }
 
+    /// The exact identity and calls, the decoded signer change, then "Delete saved transaction".
+    @ViewBuilder private var technicalDetails: some View {
+        calls
+        if let change = intent.change, let next = intent.nextConfig {
+            SignerChangeSection(intent: intent, change: change, next: next, current: currentKeys)
+        }
+        if intent.state != .submitted {
+            PillButton(
+                confirmingDelete ? MultisigCopy.intentsConfirmDelete : MultisigCopy.intentsDelete,
+                kind: .danger,
+                busy: busy
+            ) { delete() }
+            .accessibilityHint(confirmingDelete ? MultisigCopy.intentsTapAgain : "")
+        }
+    }
+
     private var calls: some View {
         VStack(alignment: .leading, spacing: BrambleSpace.sm) {
             KeyValueRow(label: MultisigTxText.hash, value: intent.transactionHash, copyLabel: MultisigTxText.copyHash)
@@ -169,6 +207,13 @@ struct IntentCard: View {
             )
             if let chainId {
                 KeyValueRow(label: MultisigCopy.technicalChainId, value: nil, copyLabel: "", status: chainId)
+            }
+            if let classHash = snapshotClassHash(intent) {
+                KeyValueRow(
+                    label: MultisigCopy.technicalClassHash,
+                    value: classHash,
+                    copyLabel: MultisigCopy.technicalCopyClassHash
+                )
             }
             KeyValueRow(label: MultisigTxText.nonce, value: nil, copyLabel: "", status: intent.nonce)
             KeyValueRow(label: MultisigCopy.technicalCalls, value: nil, copyLabel: "", status: "\(intent.calls.count)")
@@ -192,16 +237,74 @@ struct IntentCard: View {
         return supportedNetworks().first { $0.network == network }?.chainId
     }
 
+    /// The multisig's stored signer keys, the configuration the core decodes a change against.
+    private var currentKeys: [String] {
+        store.coordination.multisigs.first { $0.id == intent.multisigId }?.signerPublicKeys ?? []
+    }
+
     private func chosen(_ available: [AccountRecord]) -> String? {
         signer.flatMap { id in available.first { $0.id == id }?.id } ?? available.first?.id
     }
 
     private func sign(_ accountId: String?) {
         guard let accountId else { return }
+        // A Ledger signer signs on its device, through the sheet every Ledger signature uses.
+        if let account = store.coordination.availableSigners(for: intent).first(where: { $0.id == accountId }),
+           account.ledger {
+            run {
+                guard let signed = try await store.coordination.signOnDevice(intent, with: account) else { return nil }
+                changed(signed)
+                return MultisigTxText.signed(signed)
+            }
+            return
+        }
         run {
             let signed = try await store.coordination.sign(intent, with: accountId)
             changed(signed)
             return MultisigTxText.signed(signed)
+        }
+    }
+
+    /// "Update network fee" (`openUpdatedIntent`): opens the fee-updated version in this card.
+    private func updateFee() {
+        let confirm = resendArmed
+        run {
+            do {
+                let next = try await store.coordination.updatedIntent(for: intent, confirmResend: confirm)
+                resendArmed = false
+                changed(next)
+                return MultisigCopy.intentsFeeUpdatedReady
+            } catch let error as MultisigTxError where error.failure == .resendUnconfirmed {
+                resendArmed = true
+                throw error
+            }
+        }
+    }
+
+    private func importSignature(_ text: String) {
+        guard let fragment = SignatureFragment(text) else {
+            result = MultisigCopy.intentsInvalidSignature
+            failed = true
+            return
+        }
+        run {
+            let next = try await store.coordination.importSignature(fragment, into: intent)
+            changed(next)
+            return MultisigCopy.intentsSignatureImported
+        }
+    }
+
+    /// `bindDeletes`: the first press asks again; the second deletes and leaves the card.
+    private func delete() {
+        guard confirmingDelete else {
+            confirmingDelete = true
+            return
+        }
+        run {
+            try await store.coordination.remove(intent)
+            store.notify(MultisigCopy.intentsDeleted)
+            dismiss()
+            return MultisigCopy.intentsDeleted
         }
     }
 
@@ -221,7 +324,7 @@ struct IntentCard: View {
     }
 
     /// Runs one action; a refusal may have marked the intent stale, so it is reread either way.
-    private func run(_ body: @escaping () async throws -> String) {
+    private func run(_ body: @escaping () async throws -> String?) {
         busy = true
         Task {
             defer { busy = false }

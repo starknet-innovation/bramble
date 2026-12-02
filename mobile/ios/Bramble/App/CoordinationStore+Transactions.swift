@@ -107,6 +107,71 @@ extension CoordinationStore {
         return imported
     }
 
+    /// "Update network fee" on the stale `stale` (`openUpdatedIntent`): the fee-updated version
+    /// already stored (`multisig_fee_replacement`), else its own stored calls proposed again at the
+    /// current nonce and fee (`Repropose`; the host names the intent, never its calls). The
+    /// proposal's resend guard applies: `confirmResend` is the person's "Send anyway".
+    func updatedIntent(for stale: MultisigIntent, confirmResend: Bool = false) async throws -> MultisigIntent {
+        if let existing = try await feeReplacement(for: stale) { return existing }
+        guard let record = multisigs.first(where: { $0.id == stale.multisigId }) else {
+            throw CoreError.InvalidInput(reason: "That transaction is unavailable")
+        }
+        return try await propose(.repropose(intentId: stale.id), from: record, confirmResend: confirmResend)
+    }
+
+    /// `feeReplacementIntentFor`: the open fee-updated version of the stale `stale` with the most
+    /// signatures, or nil. The stale card reads it for its "Continue" label.
+    func feeReplacement(for stale: MultisigIntent) async throws -> MultisigIntent? {
+        let walletCore = core, id = stale.id
+        return try await work { try walletCore.multisigFeeReplacement(intentId: id) }
+    }
+
+    /// Deletes `intent` (`removeIntent`); the core keeps it out of later syncs and refuses while
+    /// its submission is under way.
+    func remove(_ intent: MultisigIntent) async throws {
+        let walletCore = core, id = intent.id
+        try await work { try walletCore.removeMultisigIntent(intentId: id) }
+        await refresh()
+    }
+
+    /// Adds a co-signer's pasted signature to the collecting `intent` (`importSignature`) against a
+    /// fresh read; the core verifies it over the frozen hash before it counts.
+    func importSignature(_ fragment: SignatureFragment, into intent: MultisigIntent) async throws -> MultisigIntent {
+        let read = try await intentRead(intent.id), walletCore = core
+        let imported = try await work {
+            try walletCore.importMultisigSignature(
+                intentId: intent.id,
+                publicKey: fragment.publicKey,
+                r: fragment.sigR,
+                s: fragment.sigS,
+                state: read
+            )
+        }
+        await refresh()
+        return imported
+    }
+
+    /// Co-signs `intent` on the Ledger that holds `account` (`sign_multisig_intent_on_device`)
+    /// through the "Confirm on your Ledger" sheet. Returns the stored intent, or nil when the
+    /// person cancelled on the sheet (nothing was signed). The core builds every APDU and verifies
+    /// the device's signature before storing it; this relays bytes unread.
+    func signOnDevice(
+        _ intent: MultisigIntent,
+        with account: AccountRecord,
+        device: (any DeviceSigning)? = nil
+    ) async throws -> MultisigIntent? {
+        let read = try await intentRead(intent.id), walletCore = core
+        let signing = try await work {
+            try walletCore.signMultisigIntentOnDevice(intentId: intent.id, signerAccountId: account.id, state: read)
+        }
+        let ledger = device ?? LedgerSigner.shared
+        defer { ledger.finish() }
+        let signed = try await MultisigDeviceDriver.run(signing, device: ledger, account: account)
+        await refresh()
+        guard signed else { return nil }
+        return await storedIntents(of: intent.multisigId).first { $0.id == intent.id }
+    }
+
     /// This wallet's accounts that may still sign `intent`: members of the snapshot it was frozen
     /// against that have not signed it. The core checks membership again when it signs.
     func availableSigners(for intent: MultisigIntent) -> [AccountRecord] {
@@ -157,6 +222,72 @@ struct MultisigTxError: LocalizedError {
     }
 
     var errorDescription: String? { failure.map(MultisigTxText.failure) ?? SendCopy.failureDefault }
+}
+
+/// A co-signer's pasted signature (`parseArgentMultisigSignature`): a JSON object with exactly
+/// `publicKey`, `r` and `s`, each a string. The core checks each is a canonical non-zero felt and
+/// verifies the signature; anything else is refused here as "That signature isn't valid".
+struct SignatureFragment: Equatable {
+    let publicKey: String
+    /// The signature's `r` and `s`.
+    let sigR: String
+    let sigS: String
+
+    init?(_ text: String) {
+        guard let object = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+              Set(object.keys) == ["publicKey", "r", "s"],
+              let key = object["publicKey"] as? String,
+              let first = object["r"] as? String,
+              let second = object["s"] as? String else { return nil }
+        publicKey = key
+        sigR = first
+        sigS = second
+    }
+}
+
+/// The class hash an intent was frozen against (`configSnapshot.classHash` in its package, which
+/// the core writes); nil when the package does not carry one.
+func snapshotClassHash(_ intent: MultisigIntent) -> String? {
+    let package = try? JSONSerialization.jsonObject(with: Data(intent.package.utf8)) as? [String: Any]
+    let snapshot = (package?["intent"] as? [String: Any])?["configSnapshot"] as? [String: Any]
+    return snapshot?["classHash"] as? String
+}
+
+/// Relays one Ledger co-signature (`MultisigDeviceSigning`) through the device sheet: each APDU
+/// out unread and its answer back, a refusal parked until the person tries again or cancels.
+enum MultisigDeviceDriver {
+    /// True once the core stored the signature; false when the person cancelled on the sheet.
+    /// Throws the core's refusal (a lock, the intent moved, a signature it could not verify).
+    @MainActor
+    static func run(
+        _ signing: any MultisigDeviceSigningProtocol,
+        device: any DeviceSigning,
+        account: AccountRecord
+    ) async throws -> Bool {
+        var step = try signing.start()
+        while true {
+            switch step {
+            case .signed:
+                return true
+
+            case let .device(apdu):
+                switch await device.exchange(apdu, for: account) {
+                case let .device(reply)?:
+                    step = try signing.reply(reply: reply)
+
+                case let .deviceFailure(failure)?:
+                    step = try signing.transportFailure(failure: failure)
+
+                default:
+                    return false
+                }
+
+            case let .deviceRetry(reason):
+                guard await device.refused(reason, for: account) else { return false }
+                step = try signing.retry()
+            }
+        }
+    }
 }
 
 /// A multisig plan the core hands out.

@@ -80,47 +80,166 @@ enum MultisigTxText {
         return "\(state) · \(signatureCount(intent))"
     }
 
-    /// `intentAction`: what the intent card offers and the note beside it. Mobile proposes a fresh
-    /// transaction from the composer rather than re-pricing a stale one, so a stale card says it is
-    /// out of date and, when fully signed, offers the unchanged-fee retry only. `signers` is the
-    /// card's review (`MultisigIntentReview.hasFreshAuthority`): `.changed`, which a review that
-    /// could not be read also is, offers nothing to sign or submit, only the current signers, as the
-    /// extension's card; `.reading` offers nothing yet.
+    /// `intentAction`: what the intent card offers and the note beside it. `signers` is the card's
+    /// review (`MultisigIntentReview.hasFreshAuthority`): `.changed`, which a review that could not
+    /// be read also is, offers nothing to sign or submit, only the current signers, as the
+    /// extension's card; `.reading` offers nothing yet. A stale card offers "Update network fee"
+    /// (or "Continue fee-updated transaction" once `hasReplacement`, "Create current transaction"
+    /// while short of the threshold) and, when fully signed, the unchanged-fee retry beside it.
+    /// `isReplacement` (a fee-updated version of a stale one) says its approvals start again.
     static func action(
         _ intent: MultisigIntent,
         canSign: Bool,
         holdsSigner: Bool,
-        signers: SignerCheck
+        signers: SignerCheck,
+        hasReplacement: Bool = false,
+        isReplacement: Bool = false
     ) -> (IntentAction, String?) {
         if isOpen(intent), signers != .match {
             return signers == .changed ? (.reviewSigners, MultisigCopy.noteSignersChanged) : (.nothing, nil)
         }
+        let (action, note) = stateAction(
+            intent,
+            canSign: canSign,
+            holdsSigner: holdsSigner,
+            hasReplacement: hasReplacement
+        )
+        guard isReplacement else { return (action, note) }
+        let replaced = fill(MultisigCopy.noteReplacement, [
+            "fresh": freshApprovals(intent.threshold),
+            "signed": "\(intent.signedPublicKeys.count)"
+        ])
+        return (action, replaced)
+    }
+
+    private static func stateAction(
+        _ intent: MultisigIntent,
+        canSign: Bool,
+        holdsSigner: Bool,
+        hasReplacement: Bool
+    ) -> (IntentAction, String?) {
         switch intent.state {
         case .ready:
             return (.submit, nil)
 
         case .stale:
-            // Only a fee refusal at an unmoved nonce reads as refused; anything else may have
-            // been sent by a co-signer (audit M3). Neither sentence says nothing was sent.
-            let lead = intent.staleReason == .fee
-                ? "The network refused this version: the fee rose above what was signed."
-                : "This may already have been sent by another signer."
-            let note = "\(lead) This version is out of date — create a new transaction to continue."
             let full = intent.signedPublicKeys.count == Int(intent.threshold)
-            return (full ? .retryUnchangedFee : .nothing, note)
+            // Only a fee refusal at an unmoved nonce reads as refused; anything else may have
+            // been sent by a co-signer (audit M3). No sentence says nothing was sent.
+            let lead = staleLead(intent.staleReason)
+            let note = full
+                ? fill(hasReplacement ? MultisigCopy.noteContinueFeeUpdated : MultisigCopy.noteUpdateFee, [
+                    "lead": lead,
+                    "fresh": freshApprovals(intent.threshold),
+                    "approvals": approvals(MultisigCopy.approvalsOne, MultisigCopy.approvalsMany, intent.threshold)
+                ])
+                : fill(MultisigCopy.noteOutOfDate, ["lead": lead])
+            let label = hasReplacement
+                ? MultisigCopy.actionContinueFeeUpdated
+                : full ? MultisigCopy.actionUpdateFee : MultisigCopy.actionCreateCurrent
+            return (.updateFee(label: label, retry: full), note)
 
         case .collecting where canSign:
             return (.sign, nil)
 
         case .collecting:
-            let note = holdsSigner
-                ? "This wallet has already signed. Share the package to collect the remaining signature."
-                : "No eligible signer is available in this wallet. Share the package with a signer."
-            return (.copyPackage, note)
+            return (.copyPackage, holdsSigner ? MultisigCopy.noteAlreadySigned : MultisigCopy.noteNoSigner)
 
         case .submitted, .accepted, .rejected:
-            return (.nothing, "Nothing left to do here.")
+            return (.nothing, MultisigCopy.noteNothingLeft)
         }
+    }
+
+    /// What a stale card says first about why it went stale.
+    private static func staleLead(_ reason: StaleReason?) -> String {
+        switch reason {
+        case .fee:
+            MultisigCopy.staleFeeRefused
+
+        case .proof:
+            MultisigCopy.staleProofExpired
+
+        default:
+            MultisigCopy.staleMayHaveBeenSent
+        }
+    }
+
+    private static func freshApprovals(_ count: UInt32) -> String {
+        approvals(MultisigCopy.freshApprovalsOne, MultisigCopy.freshApprovalsMany, count)
+    }
+
+    /// "{count} approval(s)" or "{count} fresh approval(s)".
+    private static func approvals(_ one: String, _ many: String, _ count: UInt32) -> String {
+        fill(count == 1 ? one : many, ["count": "\(count)"])
+    }
+
+    /// The extension's `t()` placeholders: each `{name}` becomes its value.
+    static func fill(_ template: String, _ values: [String: String]) -> String {
+        values.reduce(template) { text, entry in text.replacingOccurrences(of: "{\(entry.key)}", with: entry.value) }
+    }
+
+    /// `configReviewView`'s threshold line: before (the intent's snapshot, which the core decodes
+    /// the change against) and after.
+    static func changeThreshold(_ intent: MultisigIntent, current: Int, next: ArgentMultisigConfig) -> String {
+        fill(MultisigCopy.changeThreshold, [
+            "before": "\(intent.threshold)",
+            "beforeTotal": "\(current)",
+            "after": "\(next.threshold)",
+            "afterTotal": "\(next.signerPublicKeys.count)"
+        ])
+    }
+
+    /// "Resulting threshold · t of n".
+    static func resultingThreshold(_ next: ArgentMultisigConfig) -> String {
+        fill(MultisigCopy.changeResultingThreshold, [
+            "threshold": "\(next.threshold)",
+            "total": "\(next.signerPublicKeys.count)"
+        ])
+    }
+
+    /// `configReviewView`'s exact change: one "Add <key>" or "Remove <key>" line per key (a
+    /// replacement removes, then adds), shortened as the extension shortens it, with the key to
+    /// copy whole and the copy control's label. A threshold change has none.
+    static func changeLines(_ change: ConfigChange) -> [ChangeLine] {
+        let add = { (key: String) in
+            ChangeLine(
+                text: shortLine(fill(MultisigCopy.changeAdd, ["key": key])),
+                key: key,
+                copyLabel: MultisigCopy.changeCopyAdd
+            )
+        }
+        let remove = { (key: String) in
+            ChangeLine(
+                text: shortLine(fill(MultisigCopy.changeRemove, ["key": key])),
+                key: key,
+                copyLabel: MultisigCopy.changeCopyRemove
+            )
+        }
+        switch change {
+        case let .addSigners(keys, _):
+            return keys.map(add)
+
+        case let .removeSigners(keys, _):
+            return keys.map(remove)
+
+        case .changeThreshold:
+            return []
+
+        case let .replaceSigner(added, removed):
+            return [remove(removed), add(added)]
+        }
+    }
+
+    /// `changedSignerLine`'s widths: a line longer than `whole` keeps its first `head` and last `tail`.
+    private enum ShortLine {
+        static let whole = 24
+        static let head = 14
+        static let tail = 6
+    }
+
+    /// `changedSignerLine`: whole up to 24 characters, else its first 14 and last 6.
+    private static func shortLine(_ line: String) -> String {
+        line.count > ShortLine.whole ? "\(line.prefix(ShortLine.head))…\(line.suffix(ShortLine.tail))" : line
     }
 
     /// The card's label (`intentCard`'s kicker): a fee-updated version of an attempt that went
@@ -194,5 +313,16 @@ enum SignerCheck: Equatable {
     init(_ review: MultisigIntentReview?) { self = review?.hasFreshAuthority == true ? .match : .changed }
 }
 
-/// The one action an intent card offers.
-enum IntentAction: Equatable { case sign, submit, retryUnchangedFee, copyPackage, reviewSigners, nothing }
+/// The one action an intent card offers. `updateFee` is a stale card's: proposing its calls again
+/// at the current fee under `label`, with the unchanged-fee retry beside it when `retry`.
+enum IntentAction: Equatable {
+    case sign, submit, copyPackage, reviewSigners, nothing
+    case updateFee(label: String, retry: Bool)
+}
+
+/// One line of a signer change: what it reads, the key it copies, and its copy control's label.
+struct ChangeLine: Equatable {
+    let text: String
+    let key: String
+    let copyLabel: String
+}

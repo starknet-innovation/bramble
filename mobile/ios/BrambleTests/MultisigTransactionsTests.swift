@@ -8,98 +8,20 @@ import XCTest
 /// submission must come out as the extension's bytes, and the core's stale and resend guards must
 /// reach the screens' copy. No test touches the network; the one write goes to the fake node.
 final class MultisigTransactionsTests: XCTestCase {
-    /// The wall clock the reads report (any fixed time).
-    private static let nowMs: UInt64 = 1_790_000_000_000
+    private typealias Wallet = MultisigWallet
 
-    /// One wallet holding the fixture phrase's OpenZeppelin signers 0 to 3 and the fixture multisig.
-    private struct Wallet {
-        let net: [String: Any]
-        let core: WalletCore
-        let node: MultisigNode
-        let network: NetworkInfo
+    private func wallet() throws -> Wallet { try MultisigWallet.make(bundle: Bundle(for: Self.self)) }
 
-        var account: [String: Any] { (net["account"] as? [String: Any]) ?? [:] }
-        var proposal: [String: Any] { (net["proposal"] as? [String: Any]) ?? [:] }
-        var multisigId: String { account["id"] as? String ?? "" }
-        var address: String { account["address"] as? String ?? "" }
+    private func digits(_ felt: String) -> String { feltDigits(felt) }
 
-        /// The vault record of the fixture signer at OpenZeppelin index `index`.
-        func signer(_ index: Int) throws -> String {
-            let signers: [[String: Any]] = try fixtureValue(net, "signers")
-            let key = try XCTUnwrap(signers.first { $0["accountIndex"] as? Int == index }?["publicKey"] as? String)
-            return try XCTUnwrap(try core.accountRecords(network: .sepolia).first { $0.publicKey == key }).id
-        }
-
-        func stored() throws -> [MultisigIntent] { try core.multisigIntents(multisigId: multisigId) }
-    }
-
-    private func wallet() throws -> Wallet {
-        let url = try XCTUnwrap(
-            Bundle(for: Self.self).url(forResource: "extension-multisig-transactions", withExtension: "json")
-        )
-        let fixture = try XCTUnwrap(try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-        let networks: [[String: Any]] = try fixtureValue(fixture, "networks")
-        let net = try XCTUnwrap(networks.first { $0["networkId"] as? String == "SN_SEPOLIA" })
-        let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
-        let core = try WalletCore(dataDir: dir.path, clock: DeviceClock())
-        try core.importWallet(password: testPassword, phrase: try fixtureValue(fixture, "mnemonic"))
-        _ = try core.restoreRecoveredAccounts(network: .sepolia, selections: (0...3).map { index in
-            RecoverySelection(family: .openZeppelin, accountIndex: index, classHash: nil)
-        })
-        let node = try MultisigNode(
-            account: try fixtureValue(net, "account"),
-            proposal: try fixtureValue(net, "proposal")
-        )
-        let wallet = Wallet(net: net, core: core, node: node, network: try sepolia())
-        let deploy: [String: Any] = try fixtureValue(net, "deploy")
-        let input: [String: Any] = try fixtureValue(deploy, "input")
-        let keys: [String] = try fixtureValue(input, "signerPublicKeys")
-        _ = try core.saveMultisigSetup(
-            network: .sepolia,
-            name: nil,
-            config: ArgentMultisigConfig(threshold: try fixtureValue(input, "threshold"), signerPublicKeys: keys),
-            salt: try fixtureValue(input, "salt"),
-            deployerAccountId: try wallet.signer(try fixtureValue(deploy, "deployerAccountIndex"))
-        )
-        return wallet
-    }
-
-    /// A felt's hex digits without the prefix or leading zeros, for comparing spellings.
-    private func digits(_ felt: String) -> String {
-        String(felt.lowercased().dropFirst(2).drop { $0 == "0" })
-    }
-
-    /// The fixture's one STRK transfer, as the composer sends it: token id, recipient, decimal text.
-    private func transfer(_ wallet: Wallet) throws -> MultisigProposalRequest {
-        let calls: [[String: Any]] = try fixtureValue(wallet.proposal, "calls")
-        let call = try XCTUnwrap(calls.first)
-        let calldata: [String] = try fixtureValue(call, "calldata")
-        let contract: String = try fixtureValue(call, "contractAddress")
-        let low = try XCTUnwrap(UInt64(calldata[1].dropFirst(2), radix: MultisigNode.hexRadix))
-        let unit: UInt64 = 1_000_000_000_000_000_000
-        let fraction = String(String(format: "%018llu", low % unit).reversed().drop { $0 == "0" }.reversed())
-        let tracked = TokenPreferences(persisted: nil).tracked(network: .sepolia)
-        let token = try XCTUnwrap(tracked.first { digits($0.token.address) == digits(contract) })
-        let amount = fraction.isEmpty ? "\(low / unit)" : "\(low / unit).\(fraction)"
-        return .transfer(tokenId: token.token.id, recipient: calldata[0], amount: amount)
-    }
+    private func transfer(_ wallet: Wallet) throws -> MultisigProposalRequest { try wallet.transfer() }
 
     private func propose(_ wallet: Wallet, confirmResend: Bool = false) async throws -> MultisigTxStep {
-        let read = try await ChainReads.authority(of: wallet.address, on: wallet.network, via: wallet.node)
-        let plan = try wallet.core.proposeMultisigTransaction(
-            read: read,
-            request: try transfer(wallet),
-            tokens: TokenPreferences(persisted: nil),
-            confirmResend: confirmResend
-        )
-        return try await MultisigTxDriver.run(plan, network: wallet.network, transport: wallet.node)
+        try await wallet.propose(confirmResend: confirmResend)
     }
 
     private func intentRead(_ wallet: Wallet, _ id: String) async throws -> MultisigStateRead {
-        let core = wallet.core
-        return try await ChainReads.multisig(on: wallet.network, via: wallet.node) {
-            try core.multisigIntentRead(intentId: id, nowMs: Self.nowMs)
-        } status: { read in read.status() }
+        try await wallet.intentRead(id)
     }
 
     func testProposalIsCosignedAndSubmittedAsTheExtensionDoes() async throws {
@@ -179,7 +101,7 @@ final class MultisigTransactionsTests: XCTestCase {
         XCTAssertEqual(stale.staleReason, .nonce)
         XCTAssertTrue(isOpen(stale))
         let (action, note) = MultisigTxText.action(stale, canSign: true, holdsSigner: true, signers: .match)
-        XCTAssertEqual(action, .nothing)
+        XCTAssertEqual(action, .updateFee(label: MultisigCopy.actionCreateCurrent, retry: false))
         XCTAssertEqual(
             note,
             "This may already have been sent by another signer. "
@@ -323,6 +245,8 @@ final class MultisigNode: RpcTransport, @unchecked Sendable {
     private var currentNonce = "0x5"
     private var writeCount = 0
     private var hasLanded = false
+    private var refusesFee = false
+    private var feeBump = 0
 
     var nonce: String {
         get { lock.withLock { currentNonce } }
@@ -332,6 +256,16 @@ final class MultisigNode: RpcTransport, @unchecked Sendable {
     var threshold: Int {
         get { lock.withLock { currentThreshold } }
         set { lock.withLock { currentThreshold = newValue } }
+    }
+    /// The node refuses the next writes' signed fee, as a sequencer does once gas prices rose.
+    var refuseFee: Bool {
+        get { lock.withLock { refusesFee } }
+        set { lock.withLock { refusesFee = newValue } }
+    }
+    /// Added to the recorded estimate's L2 gas, so a fee update freezes other bounds (another hash).
+    var gasBump: Int {
+        get { lock.withLock { feeBump } }
+        set { lock.withLock { feeBump = newValue } }
     }
     var writes: Int { lock.withLock { writeCount } }
     var landed: Bool {
@@ -383,7 +317,14 @@ final class MultisigNode: RpcTransport, @unchecked Sendable {
             result = nonce
 
         case "starknet_estimateFee":
-            result = estimate
+            result = bumped(estimate)
+
+        case "starknet_addInvokeTransaction" where refuseFee:
+            XCTAssertTrue(write)
+            lock.withLock { writeCount += 1 }
+            let refusal = #"{"code":55,"message":"Account validation failed","data":"Max L2 gas price (0x1) is "#
+                + #"lower than the actual gas price: 0x2"}"#
+            return #"{"jsonrpc":"2.0","id":\#(id),"error":\#(refusal)}"#
 
         case "starknet_getTransactionStatus" where landed:
             result = ["finality_status": "ACCEPTED_ON_L2", "execution_status": "SUCCEEDED"]
@@ -398,5 +339,19 @@ final class MultisigNode: RpcTransport, @unchecked Sendable {
         }
         let data = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "result": result])
         return String(decoding: data, as: UTF8.self)
+    }
+
+    /// The recorded estimate with `gasBump` more L2 gas consumed.
+    private func bumped(_ estimate: Any) -> Any {
+        let bump = gasBump
+        guard bump > 0, let rows = estimate as? [[String: Any]] else { return estimate }
+        return rows.map { row in
+            var row = row
+            if let consumed = row["l2_gas_consumed"] as? String,
+               let value = Int(consumed.dropFirst("0x".count), radix: Self.hexRadix) {
+                row["l2_gas_consumed"] = "0x" + String(value + bump, radix: Self.hexRadix)
+            }
+            return row
+        }
     }
 }
