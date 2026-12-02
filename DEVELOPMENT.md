@@ -370,6 +370,17 @@ Putting both in one ruleset would let the trusted team merge on red checks.
 - **Require signed commits** if it is the org norm (`CONTRIBUTING.md` asks for
   signed commits).
 
+The bypass applies to whoever merges, whoever wrote the PR. A team member can
+merge an outside contributor's or an agent's PR without an approval, so do not
+merge someone else's PR unreviewed.
+
+Two controls lose their second reader for a team member's PR. The mainnet E2E
+workflow pin (`scripts/mainnet-e2e-workflow-pin.ts`) is only a second-person
+control when a code owner reads the new hash, and the `v0.9.1` audit finding
+`MCW-V091-009` was closed on the basis that the ruleset had no bypass actors.
+The environment approval in `docs/MAINNET_E2E_CI.md` is now the only enforced
+check on code that holds the hot-wallet key.
+
 ### Claude Approvals
 
 `.claude/approvals.yml` is the Claude Approvals policy: every change takes two
