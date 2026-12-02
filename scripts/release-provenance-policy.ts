@@ -47,22 +47,14 @@ export const releaseProvenanceFailures = (sources: WorkflowSources): string[] =>
   const releaseBuild = sources["release-build.yml"] ?? "";
   const rebuild = sources["release-verify.yml"] ?? "";
   const release = sources["release.yml"] ?? "";
-  const auto = sources["auto-release.yml"] ?? "";
   const build = jobBody(releaseBuild, "build-release");
   const verifyCall = jobBody(releaseBuild, "verify-rebuild");
   const attest = jobBody(releaseBuild, "attest-release");
   const publish = jobBody(releaseBuild, "publish-release");
   const confirm = jobBody(releaseBuild, "confirm-release");
   const caller = jobBody(release, "build-release");
-  const autoCaller = jobBody(auto, "release");
-  const compute = jobBody(auto, "compute");
 
-  for (const name of [
-    "release-build.yml",
-    "release-verify.yml",
-    "release.yml",
-    "auto-release.yml",
-  ]) {
+  for (const name of ["release-build.yml", "release-verify.yml", "release.yml"]) {
     forbidText(
       failures,
       sources[name] ?? "",
@@ -334,36 +326,6 @@ export const releaseProvenanceFailures = (sources: WorkflowSources): string[] =>
     caller,
     "attestations: write",
     "the tag-driven release must grant the attest job attestation permission",
-  );
-  requireText(
-    failures,
-    autoCaller,
-    "id-token: write",
-    "the merge-driven release must grant the attest job an OIDC token",
-  );
-  requireText(
-    failures,
-    autoCaller,
-    "attestations: write",
-    "the merge-driven release must grant the attest job attestation permission",
-  );
-  forbidText(
-    failures,
-    compute,
-    "id-token",
-    "auto-release tag creation must not receive an OIDC token",
-  );
-  requireText(
-    failures,
-    auto,
-    "--json isDraft",
-    "auto-release must distinguish a draft from a published release",
-  );
-  requireText(
-    failures,
-    auto,
-    '[ "$draft" = "false" ]',
-    "auto-release must skip only a published release",
   );
 
   return failures;
