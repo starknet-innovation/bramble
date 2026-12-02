@@ -71,6 +71,7 @@ object SendCopy {
     const val transactionLabel = "Transaction"
     const val viewActivity = "View in Activity tab"
     const val back = "Back"
+    const val exitDeployMultisig = "Deploy Multisignature Account"
     const val copyTransactionHash = "Copy transaction hash"
     const val pendingKicker = "Submitted to Starknet"
     const val pendingTitle = "Confirmation is taking longer"

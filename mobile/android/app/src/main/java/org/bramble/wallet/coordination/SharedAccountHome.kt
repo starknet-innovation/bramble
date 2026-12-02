@@ -288,9 +288,9 @@ private fun syncMessage(outcome: Result<org.bramble.core.CoordinationSyncOutcome
     outcome.fold(
         {
             when (it.imported) {
-                0u -> "No new co-signer updates"
-                1u -> "1 signing intent updated"
-                else -> "${it.imported} signing intents updated. Review them in Intents"
+                0u -> MultisigSetupCopy.syncNone
+                1u -> MultisigSetupCopy.syncUpdatedOne.replace("{count}", "1")
+                else -> MultisigSetupCopy.syncUpdatedMany.replace("{count}", it.imported.toString())
             }
         },
         {

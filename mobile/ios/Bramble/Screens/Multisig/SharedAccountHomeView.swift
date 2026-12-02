@@ -198,13 +198,13 @@ struct SharedAccountHomeView: View {
                 syncFailed = false
                 syncResult = switch outcome.imported {
                 case 0:
-                    "No new co-signer updates"
+                    MultisigSetupCopy.syncNone
 
                 case 1:
-                    "1 signing intent updated"
+                    MultisigSetupCopy.syncUpdatedOne.replacingOccurrences(of: "{count}", with: "1")
 
                 default:
-                    "\(outcome.imported) signing intents updated. Review them in Intents"
+                    MultisigSetupCopy.syncUpdatedMany.replacingOccurrences(of: "{count}", with: "\(outcome.imported)")
                 }
                 await loadIntents()
             } catch CoreError.Locked {

@@ -1,5 +1,6 @@
 package org.bramble.wallet.send
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,6 +21,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -53,6 +55,12 @@ import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.makeSendModel
 import org.bramble.wallet.ui.shortAddress
 
+/**
+ * Closes every flow onto the Activity tab, for a Send nested in another flow (the multisig create
+ * flow's funding Send); `WalletShell` provides it. Outside the shell there is nothing to leave.
+ */
+internal val LocalShowActivity = staticCompositionLocalOf<() -> Unit> { {} }
+
 internal val panelShape = RoundedCornerShape(BrambleRadius.lg)
 internal val cardShape = RoundedCornerShape(BrambleRadius.xl)
 internal val capsule = RoundedCornerShape(percent = 50)
@@ -64,7 +72,8 @@ internal val capsule = RoundedCornerShape(percent = 50)
  * value shown is the core plan's. Routed from Home's Send tile and a token's Send (`WalletShell`,
  * `Flow.SEND`, opening on [startToken]); [openAddressBook] takes the recipient stage's Save to the
  * address book, [manageTokens] opens the token list from the asset stage, and [viewActivity] leaves
- * every flow for the Activity tab. The plan is closed when
+ * every flow for the Activity tab. [prepared] is a journey its caller already set up (Fund's "Fund
+ * from this wallet"). The plan is closed when
  * the screen leaves, and on lock by `WalletStore`.
  */
 @Composable
@@ -75,14 +84,18 @@ fun SendScreen(
     openAddressBook: (() -> Unit)? = null,
     manageTokens: (() -> Unit)? = null,
     startToken: String? = null,
+    prepared: SendFlowModel? = null,
 ) {
-    val model = remember { store.makeSendModel(startToken) }
+    val model = remember { prepared ?: store.makeSendModel(startToken) }
     if (model == null) {
         // Locked, or an account the core will not sign for (Home says why): nothing to show.
         LaunchedEffect(Unit) { back() }
         return
     }
     DisposableEffect(model) { onDispose { model.close() } }
+    // A journey its caller set up (Fund's funding Send) is drawn inside that caller's screen, so
+    // system Back takes the header's rule: a step back, nothing while the plan is mid-flight.
+    BackHandler(enabled = prepared != null) { stepBack(model, back) }
     // The address book lists the contacts as the core holds them now, not as last visited.
     LaunchedEffect(model) { store.coordination.refresh() }
     val saveContact =

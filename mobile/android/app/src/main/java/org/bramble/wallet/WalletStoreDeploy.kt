@@ -2,6 +2,7 @@ package org.bramble.wallet
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.bramble.core.CoreException
 import org.bramble.core.NetworkInfo
 import org.bramble.core.SendException
 import org.bramble.core.StepReply
@@ -20,7 +21,28 @@ import org.bramble.wallet.send.SendDriver
  */
 fun WalletStore.makeDeployModel(): DeployFlowModel? {
     val account = activeRecord ?: return null
-    return DeployFlowModel(walletCore, networkInfo, account, rpc.transport) { plans += it }
+    return DeployFlowModel(walletCore, networkInfo, account, rpc.transport, track = { plans += it })
+}
+
+/**
+ * The deployment of the saved multisig [multisigId], signed by the local record [deployerId] and
+ * paid for from the multisig's own address; null while locked or when that record is gone. The
+ * core refuses a deployer outside the reviewed signer set. Its plans are tracked like a send's.
+ */
+fun WalletStore.makeMultisigDeployModel(
+    multisigId: String,
+    deployerId: String,
+): DeployFlowModel? {
+    val deployer = records.firstOrNull { it.id == deployerId } ?: return null
+    val core = walletCore
+    return DeployFlowModel(core, networkInfo, deployer, rpc.transport, track = { plans += it }) {
+        try {
+            withContext(Dispatchers.Default) { core.prepareMultisigDeployment(multisigId, deployerId) }
+        } catch (ignored: CoreException) {
+            // Locked, gone, or a deployer the core refuses: nothing was prepared.
+            null
+        }
+    }
 }
 
 /**

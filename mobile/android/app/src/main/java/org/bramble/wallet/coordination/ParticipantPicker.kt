@@ -49,21 +49,21 @@ import org.bramble.wallet.ui.shortAddress
 /** The longest participant name a wallet card may be saved under, in characters. */
 private const val MAX_NAME_LENGTH = 64
 
-private const val PARTIAL_CARD =
-    "Ask the participant to share a full wallet card with signer and coordination keys."
-
-private const val WALLET_CARD_HINT =
-    "Adds their Starknet address, signer key, and secure coordination key to Address book."
-
-/** How a participant not already known is entered. */
+/**
+ * How a participant not already known is entered. The extension's methods are Address (its
+ * default), Public key and Wallet card. ADDRESS joins first, and as the default, once the core
+ * exports the `getMultisigSignerAccount` port; its copy (`participantAddressLabel`,
+ * `participantAddressHint`) is already generated.
+ */
 private enum class Method { PUBLIC_KEY, WALLET_CARD }
 
 /**
  * `multisigParticipantScreen` (`journeys/multisig/multisig-participant.ts`), port of the iOS
  * `ParticipantPickerView`: [known] participants from this wallet and the address book, a shared
  * public key, or a full wallet card, which is also saved as a contact so its coordination key is
- * trusted. "Address" (look a key up on chain) needs signer discovery from events, which is
- * deferred, so it is not offered. [select] returns an error message when the participant cannot
+ * trusted. "Address" (look a key up on chain, `getMultisigSignerAccount`) is not offered:
+ * wallet-core v0.12.0 exports no pinned-block signer-key read, and the host does not make that
+ * trust decision itself. [select] returns an error message when the participant cannot
  * be added; [close] returns to the signer setup.
  */
 @Composable
@@ -81,17 +81,23 @@ internal fun ParticipantPicker(
         result = select(participant)
         if (result == null) close()
     }
-    FlowHeader("Add participant", "Use an account address, public key, or full wallet card.", back = close)
+    FlowHeader(MultisigSetupCopy.signersAddParticipant, MultisigSetupCopy.participantLede, back = close)
     if (known.isNotEmpty()) {
         Disclosure(
-            "Choose known participant",
+            MultisigSetupCopy.participantChooseKnown,
             open = knownOpen,
             onToggle = { knownOpen = !knownOpen },
-            detail = "${known.size} from this wallet and Address book",
+            detail = MultisigSetupCopy.participantKnownCount.replace("{count}", known.size.toString()),
         ) { known.forEach { KnownRow(it) { finish(it) } } }
     }
-    RowTitle(if (known.isEmpty()) "Participant details" else "Add someone else")
-    SegmentedControl(listOf("Public key" to Method.PUBLIC_KEY, "Wallet card" to Method.WALLET_CARD), method) {
+    RowTitle(if (known.isEmpty()) MultisigSetupCopy.participantDetails else MultisigSetupCopy.participantSomeoneElse)
+    SegmentedControl(
+        listOf(
+            MultisigSetupCopy.participantPublicKey to Method.PUBLIC_KEY,
+            MultisigSetupCopy.participantWalletCard to Method.WALLET_CARD,
+        ),
+        method,
+    ) {
         method = it
         result = null
     }
@@ -110,19 +116,25 @@ private fun PublicKeyEntry(
 ) {
     var publicKey by remember { mutableStateOf("") }
     BrambleField(
-        "Participant public key",
+        MultisigSetupCopy.participantKeyLabel,
         "0x…",
         publicKey,
         { publicKey = it },
         kind = SecretKind.ADDRESS,
-        hint = "Use a key shared by the participant.",
+        hint = MultisigSetupCopy.participantKeyHint,
     )
-    PillButton("Add public key") {
+    PillButton(MultisigSetupCopy.participantAddKey) {
         val canonical = canonicalKey(publicKey)
         if (canonical == null) {
-            refuse("Enter a valid non-zero Starknet public key.")
+            refuse(MultisigSetupCopy.participantInvalidKey)
         } else {
-            finish(MultisigParticipant(canonical, "Signer ${shortAddress(canonical)}", "Shared public key"))
+            finish(
+                MultisigParticipant(
+                    canonical,
+                    MultisigSetupCopy.participantSignerLabel.replace("{key}", shortAddress(canonical)),
+                    MultisigSetupCopy.participantSharedKey,
+                ),
+            )
         }
     }
 }
@@ -142,16 +154,22 @@ private fun WalletCardEntry(
     var name by remember { mutableStateOf("") }
     var card by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
-    BrambleField("Participant name", "e.g. Adrien", name, { name = it }, kind = SecretKind.ADDRESS)
     BrambleField(
-        "Shared wallet card",
+        MultisigSetupCopy.participantName,
+        MultisigSetupCopy.participantNamePlaceholder,
+        name,
+        { name = it },
+        kind = SecretKind.ADDRESS,
+    )
+    BrambleField(
+        MultisigSetupCopy.participantSharedCard,
         "mcw:contact:1:…",
         card,
         { card = it },
         kind = SecretKind.ADDRESS,
-        hint = WALLET_CARD_HINT,
+        hint = MultisigSetupCopy.participantCardHint,
     )
-    PillButton("Add participant", busy = busy) {
+    PillButton(MultisigSetupCopy.participantAddFullContact, busy = busy) {
         val label = name.trim()
         val parsed = cardParticipant(store, card, label)
         val refusal = parsed.exceptionOrNull()?.message ?: parsed.getOrNull()?.let { select(it.first) }
@@ -193,17 +211,18 @@ private fun cardParticipant(
     val participant = if (contact != null && key != null && nostr != null) contact.address to (key to nostr) else null
     val refusal =
         when {
-            parsed is ContactCardParse.OtherNetwork -> "That wallet card belongs to a different network."
-            contact == null -> "Paste a valid Bramble card."
-            participant == null -> PARTIAL_CARD
-            label.length !in 1..MAX_NAME_LENGTH -> "Enter a participant name between 1 and 64 characters."
+            parsed is ContactCardParse.OtherNetwork -> MultisigSetupCopy.participantOtherNetwork
+            contact == null -> MultisigSetupCopy.participantInvalidCard
+            participant == null -> MultisigSetupCopy.participantAskFullCard
+            label.length !in 1..MAX_NAME_LENGTH -> MultisigSetupCopy.participantNameLength
             else -> null
         }
     return if (participant == null || refusal != null) {
         Result.failure(IllegalArgumentException(refusal))
     } else {
         val (address, keys) = participant
-        Result.success(MultisigParticipant(keys.first, label, "Wallet card", address) to keys.second)
+        val chosen = MultisigParticipant(keys.first, label, MultisigSetupCopy.participantWalletCard, address)
+        Result.success(chosen to keys.second)
     }
 }
 
@@ -229,11 +248,7 @@ private fun KnownRow(
             option.address?.let {
                 Text(shortAddress(it), color = skin.muted, style = textStyle(BrambleTypeScale.body, mono = true))
             }
-            Text(
-                "${option.source} · Key ${shortAddress(option.publicKeyX)}",
-                color = skin.muted,
-                style = textStyle(BrambleTypeScale.caption),
-            )
+            Text(option.sourceLine(), color = skin.muted, style = textStyle(BrambleTypeScale.caption))
         }
         BrambleIcon(BrambleIconName.PLUS, skin.muted)
     }

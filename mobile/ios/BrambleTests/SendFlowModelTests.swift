@@ -65,6 +65,14 @@ final class SendFlowModelTests: XCTestCase {
         XCTAssertNotNil(model.explorerURL)
     }
 
+    /// `bindTransferExits`: the receipt reads "Back", or names the deployment a funding send serves.
+    func testAFundingSendFinishesAtTheDeployment() throws {
+        let send = try model()
+        XCTAssertEqual(send.finishLabel, SendCopy.back)
+        send.completesDeployment = true
+        XCTAssertEqual(send.finishLabel, "Deploy Multisignature Account")
+    }
+
     func testMaxUsesTheFullBalanceAndHalfFloors() throws {
         let model = try model(balances: ["STRK": "1234500000000000000001"])
         model.fill(half: false)

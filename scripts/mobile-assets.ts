@@ -38,8 +38,12 @@ import { MULTISIG_JSON_PATH, renderMultisigConstants } from "./mobile-assets/mul
 import {
   MULTISIG_COPY_KOTLIN_PATH,
   MULTISIG_COPY_SWIFT_PATH,
+  MULTISIG_SETUP_COPY_KOTLIN_PATH,
+  MULTISIG_SETUP_COPY_SWIFT_PATH,
   renderKotlinMultisigCopy,
+  renderKotlinMultisigSetupCopy,
   renderSwiftMultisigCopy,
+  renderSwiftMultisigSetupCopy,
 } from "./mobile-assets/multisig-copy";
 import { PRIVACY_JSON_PATH, renderPrivacyRouting } from "./mobile-assets/privacy";
 import {
@@ -212,6 +216,8 @@ export const renderMobileAssets = (sources: readonly string[]): ReadonlyMap<stri
     [DAPP_COPY_KOTLIN_PATH, renderKotlinDappCopy()],
     [MULTISIG_COPY_SWIFT_PATH, renderSwiftMultisigCopy()],
     [MULTISIG_COPY_KOTLIN_PATH, renderKotlinMultisigCopy()],
+    [MULTISIG_SETUP_COPY_SWIFT_PATH, renderSwiftMultisigSetupCopy()],
+    [MULTISIG_SETUP_COPY_KOTLIN_PATH, renderKotlinMultisigSetupCopy()],
     [COMMON_PASSWORDS_PATH, `${COMMON_WORDS}\n`],
     [`${IOS_MARK_DIR}/mark.svg`, renderMarkSvg()],
     [`${IOS_MARK_DIR}/Contents.json`, renderMarkContents()],

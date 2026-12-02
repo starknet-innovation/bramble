@@ -25,6 +25,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -57,6 +58,7 @@ import org.bramble.wallet.design.StatusDot
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.privacy.privacyStatusText
 import org.bramble.wallet.refreshBalances
+import org.bramble.wallet.send.LocalShowActivity
 import org.bramble.wallet.send.SendScreen
 
 /**
@@ -95,7 +97,9 @@ fun WalletShell(store: WalletStore) {
     val flow = flows.lastOrNull()
     if (flow != null) {
         Box(Modifier.fillMaxSize().background(skin.bg).safeDrawingPadding()) {
-            FlowScreen(flow, store, FlowArguments(tokenId, sendToken, openSend, openSwap, showActivity), pop, push)
+            CompositionLocalProvider(LocalShowActivity provides showActivity) {
+                FlowScreen(flow, store, FlowArguments(tokenId, sendToken, openSend, openSwap, showActivity), pop, push)
+            }
         }
         return
     }

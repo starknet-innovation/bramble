@@ -70,6 +70,36 @@ final class AccountVisibilityTests: XCTestCase {
         XCTAssertEqual(store.hiddenRecords.map(\.id), [active.id])
     }
 
+    /// "Fund from this wallet" (`openFunding`): the funding source becomes the active account
+    /// before Send opens from it; a source the switch cannot reach opens nothing.
+    @MainActor
+    func testFundingSwitchesToTheSourceFirst() async throws {
+        let store = try await twoAccountStore()
+        let active = try XCTUnwrap(store.activeRecord)
+        let other = try XCTUnwrap(store.records.first { $0.id != active.id })
+        let recipient = active.address
+        let send = await store.makeFundingModel(
+            sourceId: other.id,
+            recipient: recipient,
+            label: "New multisig",
+            amount: "0.5"
+        )
+        let model = try XCTUnwrap(send)
+        XCTAssertEqual(store.activeRecord?.id, other.id)
+        XCTAssertEqual(model.account.id, other.id)
+        XCTAssertEqual(model.stage, .details)
+        XCTAssertEqual(model.amount, "0.5")
+        XCTAssertTrue(model.completesDeployment)
+        let refused = await store.makeFundingModel(
+            sourceId: "SN_SEPOLIA:0x0",
+            recipient: recipient,
+            label: "x",
+            amount: nil
+        )
+        XCTAssertNil(refused)
+        XCTAssertEqual(store.activeRecord?.id, other.id, "a failed switch leaves the active account")
+    }
+
     @MainActor
     func testANewWalletKeepsNoUnusableAccounts() async throws {
         let store = try await twoAccountStore()

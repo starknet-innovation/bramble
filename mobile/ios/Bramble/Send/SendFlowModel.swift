@@ -61,6 +61,9 @@ final class SendFlowModel {
     /// The failure is an unknown outcome (a gasless execute whose answer was lost): "Status
     /// unknown", and Activity rather than a re-send.
     private(set) var outcomeUnknown = false
+    /// Opened to fund a multisig deployment (`completeTo: "multisig-deploy"`): the receipt finishes
+    /// back at that deployment, as `bindTransferExits` does.
+    var completesDeployment = false
     /// The outcome toast: a confirmation goes through `WalletStore.notify` (success tone), a
     /// transaction that was not confirmed stays an error.
     private(set) var toast: Toast?
@@ -135,9 +138,6 @@ final class SendFlowModel {
         guard let address, let wanted = validateRecipient(input: address) else { return nil }
         return network.tokens.first { validateRecipient(input: $0.address) == wanted }
     }
-
-    /// An unknown outcome did not fail, so the header names the operation only (the extension's).
-    var title: String { outcomeUnknown ? SendCopy.titleRecipient : Self.title(stage) }
 
     /// Base-unit balance of the selected token, or nil while unread.
     var rawBalance: String? { balances[token.symbol] }

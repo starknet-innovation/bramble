@@ -31,7 +31,7 @@ with Android written against the generated Kotlin bindings (uncompiled, see the 
 | Nostr identity | Coordination public key (m/44'/1237'/0'/0/0, no BIP-39 passphrase) derived in the core; gift-wrap wrap/open with the adapter's bounds, used internally | Public `wrap` over FFI: nothing on mobile sends yet (see Intents) |
 | Wallet card | Receive switch "Address / Bramble contact card", copy wallet card, "Wallet identity" disclosure; card encode/parse in the core | Scanning a card with the camera (no camera permission yet) |
 | Contacts | Minimal address book: label, address, network, optional wallet card. Needed because coordination trusts only saved contacts | none (Send's recipient stage lists these contacts, transactions.md §2.2) |
-| Shared accounts | List, add by address (deployed: pinned-block authority read, `currentConfig` only when every GUID resolves locally, §2.4; undeployed: saved without config), create (Participants, Approval), save as undeployed, Fund (address, QR, copy, balance check), class-declared check, remove, multisig Receive | **Deploy** (DEPLOY_ACCOUNT broadcast and its signature format belong to the transactions workstream; never in tests); signer-key discovery from `SignerLinked` events; balances beyond STRK/ETH |
+| Shared accounts | List, add by address (deployed: pinned-block authority read, `currentConfig` only when every GUID resolves locally, §2.4; undeployed: saved without config), create (Participants, Approval, Fund with the quoted minimum, Deploy through the core's `prepareMultisigDeployment` plan; §2.5), save as undeployed, class-declared check, remove, multisig Receive | The "Address" participant method (§2.5); signer-key discovery from `SignerLinked` events; balances beyond STRK/ETH |
 | Coordination | Relay protocol as sans-IO request builders and frame judges (publish and sync), checkpoint store, sender trust judgement, "Check for updates" end to end | **Importing and sharing signing intents**, which need `isPreparedArgentMultisigInvokeV3` (invoke-v3 re-hash) and Stark signature verification, which Krusty 0.11.0 does not export (§8). Prepare, sign, and submit of intents |
 | Relay settings | Endpoints → "Multisig coordination relay": save, reset, validate | none |
 
@@ -46,7 +46,7 @@ be re-shared. Mobile does not promise import without a re-share.
 
 ## 2. User-visible behaviour, screen by screen
 
-Copy is the extension's, byte for byte, except the four mobile-only strings marked **[mobile]**.
+Copy is the extension's, byte for byte, except the mobile-only strings marked **[mobile]**.
 Stylesheets are in `packages/presentation/wallet-ui/src/sidepanel/styles`. Stories are in
 `apps/ui-lab/src/stories/journeys/multisig.stories.ts` ("Wallet journeys/09 Argent multisig") and
 the receive stories. SwiftUI reuses `DesignSystem/Controls.swift` and `Surfaces.swift`. New shared
@@ -121,36 +121,36 @@ change reaches the trust judge; an unresolved read leaves the stored config as i
 
 ### 2.5 Create multisig
 
-Extension source: `multisig-deploy-view.ts`, `multisig-participant.ts`. The stepper shows
-Participants, Approval, Fund, Deploy. When resuming a saved setup the title is "Complete multisig
-setup".
+Extension source: `multisig-deploy-view.ts`, `multisig-participant.ts`. "Create a multisig account":
+Participants, Approval, Fund, Deploy; a resumed setup is "Complete multisig setup", at Approval.
+iOS (`CreateMultisigView`, `MultisigSetupStages`) and Android (`CreateMultisigScreen`,
+`MultisigStages`) port each other; shared rules are `MultisigSignerSources` (unit-tested on both).
+Copy comes from `MultisigSetupCopy.generated.*` (`scripts/mobile-assets/multisig-copy.ts`).
 
-- **Participants.** "Shared account name (optional)" (≤ `MULTISIG_LIMITS.nameLength` = 48), "Signer set"
-  (N signers, current account pre-filled), "Add participant". Picker: "Public key" ("Use shared key") and
-  "Wallet card" ("Add full contact"; name 1–64, full card with both keys; errors "Paste a valid Bramble
-  card.", "That wallet card belongs to a different network.", "Ask the participant to share a full wallet
-  card with signer and coordination keys."). A card participant is also saved as a contact, as in the
-  extension. "Address" ("Look up key") is hidden: it needs signer discovery (deferred).
-- **Approval.** "Signatures required" (1..n, default 1); "Deployment signer" ("This account signs and pays
-  for deployment.") from local accounts in the set; "Advanced deployment settings" ("Default salt · 0x0").
-  Continuing saves the undeployed record with `deployment {salt, signerPublicKeys, threshold}`, which must
-  re-derive to the stored address.
-- **Fund.** "Fund this multisig", predicted address with QR and copy, "Check funding" (existing balance
-  read). "Send at least <fee>…" needs a DEPLOY_ACCOUNT estimate, so it becomes **[mobile]** "Send STRK to
-  this saved address to pay for deployment."; "Fund from this wallet" needs Send and is hidden. If the class
-  is undeclared: "The pinned Ready Multisig 0.2 class is not declared on this network. Predeclare the
-  audited class before deployment."
-- **Deploy.** The frozen review (address, threshold, sorted signers, salt) and a disabled button with
-  **[mobile]** "Deployment from mobile arrives with sending. Deploy this saved setup from Bramble for
-  browser, or come back after the update."
+- **Participants.** Co-signer sources are `signerKeySources`: every local account, Braavos and Ledger
+  included, as "<family> account" (" · Ledger" for a device account), then keyed contacts ("Saved
+  contact"), then a resumed setup's other keys ("Deployment setup"). Picker: "Public key" or "Wallet
+  card" ("Add full contact", also saved as a contact). "Address" ("Look up key") is hidden until the
+  core exports `getMultisigSignerAccount` (status §11); the `Method` enum marks where it goes.
+- **Approval.** Threshold, "Deployment signer" (local accounts in the set, never Braavos: the core
+  refuses it, status §11), advanced salt. "Check fee and address" saves the undeployed record, then
+  quotes the DEPLOY_ACCOUNT (`prepareMultisigDeployment` through the shared `DeployFlowModel`) and
+  opens Deploy if the address already holds the minimum, else Fund.
+- **Fund.** "Send at least <minimum>…" (fee rounded up to six decimals), QR, copy, "Fund from"
+  (never Braavos) and "Fund from this wallet" (Send prefilled; receipt "Deploy Multisignature Account"
+  and closing return to Fund, which checks funding again, "View activity" goes to Activity), then
+  "Check funding".
+- **Deploy.** Outcome line, frozen review, consequence, "Maximum network fee", "Deploy multisig"
+  (a Ledger deployer signs on its device), then the extension's submitted receipt.
 
 ### 2.6 Shared account home
 
 - Overview: name, truncated address with copy, "<t> of <n> signers", deployment state, Receive (§2.1, no
   card). Remove is refused while an operation is unresolved (none exist yet) and asks for confirmation.
 - Intents tab: "Co-signer updates" / "Check securely for intents and signatures shared by known contacts."
-  and "Check for updates". Results "No new co-signer updates" or **[mobile]** "N co-signer update(s)
-  received. Open them after the next Bramble update." (in place of "N signing intent(s) updated"); errors
+  and "Check for updates". Results (generated `multisig.sync.*`): "No new co-signer updates" when
+  nothing was imported, else "1 signing intent updated" / "N signing intents updated. Review them in
+  Intents"; errors
   "Secure co-signer updates are unavailable. Try again shortly" / "Secure co-signer updates could not be
   verified. Try again shortly". "Share securely with co-signers" is absent: no intents exist on mobile yet.
 
@@ -456,7 +456,7 @@ from `extension-parity.json` so that sibling branches do not conflict. It is wri
 | Work continues after lock | Every core method re-takes the session lock. The host closes sockets on lock and backgrounding. No background tasks |
 | Cleartext relay | wss only on mobile (§2.7). The host `URLSessionWebSocketTask` is created from an ephemeral configuration |
 | Clipboard exfiltration | Only public values are copied, via the existing local-only, 120 s path |
-| Tests reach live relays or broadcast | The core is sans-IO. Swift tests inject a stub transport. The live relay test is opt-in and refused under CI (§9). Deploy is not implemented |
+| Tests reach live relays or broadcast | The core is sans-IO. Swift tests inject a stub transport. The live relay test is opt-in and refused under CI (§9). UI tests stop at Fund (the stubbed address is empty), so Deploy never broadcasts in a test |
 
 ## 8. Blocked on or proposed for Krusty
 

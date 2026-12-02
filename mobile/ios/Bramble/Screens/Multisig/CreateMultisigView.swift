@@ -2,9 +2,10 @@ import BrambleCore
 import SwiftUI
 
 /// `multisig-deploy` (`journeys/multisig/multisig-deploy-view.ts`): Participants, Approval, Fund,
-/// Deploy. Leaving Approval saves the undeployed setup (its commitment re-derives to the address),
-/// so the flow can be closed and resumed. Deployment itself is not on mobile yet: it needs the
-/// DEPLOY_ACCOUNT signature path the transactions workstream owns (docs/nostr-multisig.md §2.5).
+/// Deploy. Leaving Approval saves the undeployed setup (its commitment re-derives to the address)
+/// and quotes its DEPLOY_ACCOUNT through the core's plan (`prepareMultisigDeployment`), so the flow
+/// can be closed and resumed. Fund names the quoted minimum; Deploy follows once the address holds
+/// it, and submits under that quote.
 struct CreateMultisigView: View {
     @Environment(WalletStore.self) private var store
     @Environment(\.skin) private var skin
@@ -19,13 +20,19 @@ struct CreateMultisigView: View {
     @State private var salt = "0x0"
     @State private var picking = false
     @State private var saved: MultisigRecord?
+    @State private var deploy: DeployFlowModel?
     @State private var classAvailability = ClassAvailability.checking
     @State private var result: String?
     @State private var busy = false
     @State private var loaded = false
     @State private var advancedOpen = false
 
-    static let steps = ["Participants", "Approval", "Fund", "Deploy"]
+    static let steps = [
+        MultisigSetupCopy.stepParticipants,
+        MultisigSetupCopy.stepApproval,
+        MultisigSetupCopy.stepFund,
+        MultisigSetupCopy.stepDeploy
+    ]
 
     /// Indexes into `steps` for each stage of the flow.
     private enum Stage {
@@ -49,15 +56,10 @@ struct CreateMultisigView: View {
         case undeclared
     }
 
-    private static let undeclaredClassMessage = "The pinned Ready Multisig 0.2 class is not declared on this network. "
-        + "Predeclare the audited class before deployment."
-
     private var coordination: CoordinationStore { store.coordination }
-    /// This wallet's account records on the network that are in the signer set.
+    /// This wallet's accounts that may deploy: in the signer set, and not Braavos (see `deployers`).
     private var localSigners: [AccountRecord] {
-        store.records.filter { account in
-            participants.contains { $0.publicKeyX == account.publicKey }
-        }
+        MultisigSignerSources.deployers(accounts: store.records, signerKeys: participants.map(\.publicKeyX))
     }
 
     var body: some View {
@@ -67,12 +69,12 @@ struct CreateMultisigView: View {
                     ParticipantPickerView(known: knownParticipants(), select: add) { picking = false }
                 } else {
                     FlowHeader(
-                        title: resumeId == nil ? "Create multisig" : "Complete multisig setup",
-                        subtitle: "Multiple signers approve together",
+                        title: resumeId == nil ? MultisigSetupCopy.listCreate : MultisigSetupCopy.deployCompleteTitle,
+                        subtitle: MultisigSetupCopy.addSubtitle,
                         network: store.networkLabel
                     ) { dismiss() }
                     if classAvailability == .undeclared {
-                        Text(Self.undeclaredClassMessage)
+                        Text(MultisigSetupCopy.deployClassMissing)
                             .brambleText(BrambleTypeScale.body).foregroundStyle(skin.muted)
                     } else {
                         StepProgress(steps: Self.steps, active: stage)
@@ -85,10 +87,10 @@ struct CreateMultisigView: View {
                             approvalStage
 
                         case Stage.fund:
-                            MultisigFundStage(record: saved) { stage = Stage.deploy }
+                            MultisigFundStage(record: saved, deploy: deploy) { stage = Stage.deploy }
 
                         default:
-                            MultisigDeployStage(record: saved)
+                            MultisigDeployStage(record: saved, deploy: deploy)
                         }
                     }
                 }
@@ -97,18 +99,16 @@ struct CreateMultisigView: View {
             .padding(.bottom, BrambleSpace.xl)
         }
         .task { await load() }
+        .onDisappear { deploy?.close() }
     }
 
     @ViewBuilder private var classStatus: some View {
         switch classAvailability {
         case .checking:
-            StatusLine(text: "Checking the pinned class on this network…")
+            StatusLine(text: MultisigSetupCopy.deployCheckingClass)
 
         case .unverified:
-            StatusLine(
-                text: "Class availability could not be verified. Deployment remains disabled.",
-                tone: .danger
-            )
+            StatusLine(text: MultisigSetupCopy.deployClassUnverified, tone: .danger)
 
         case .declared, .undeclared:
             EmptyView()
@@ -118,26 +118,26 @@ struct CreateMultisigView: View {
     private var participantsStage: some View {
         VStack(alignment: .leading, spacing: BrambleMetrics.Screen.gap) {
             if resumeId != nil {
-                StatusLine(text: "Saved setup restored. Confirm the signers, then continue.")
+                StatusLine(text: MultisigSetupCopy.deployRestored)
             }
-            BrambleField(label: "Shared account name (optional)", placeholder: "", text: $name)
+            BrambleField(label: MultisigSetupCopy.deployName, placeholder: "", text: $name)
                 .onChange(of: name) { _, value in
                     let limit = Int(multisigLimits().nameLength)
                     if value.utf16.count > limit { name = String(value.prefix(limit)) }
                 }
             HStack {
-                Text("Signer set").brambleText(BrambleTypeScale.body, weight: BrambleWeight.bold)
+                Text(MultisigSetupCopy.deploySignerSet).brambleText(BrambleTypeScale.body, weight: BrambleWeight.bold)
                 Spacer()
-                Text("\(participants.count) signer\(participants.count == 1 ? "" : "s")")
+                Text(MultisigSignerSources.signerCount(participants.count))
                     .brambleText(BrambleTypeScale.caption)
                     .foregroundStyle(skin.muted)
             }
             MenuGroup { ForEach(participants) { signerRow($0) } }
-            PillButton("Add participant", kind: .secondary, icon: .plus) { picking = true }
-            PillButton("Continue to approval") { stage = Stage.approval }
+            PillButton(MultisigSetupCopy.signersAddParticipant, kind: .secondary, icon: .plus) { picking = true }
+            PillButton(MultisigSetupCopy.deployContinue) { stage = Stage.approval }
                 .disabled(localSigners.isEmpty)
             if localSigners.isEmpty {
-                StatusLine(text: "Add an account from this wallet to the signer set before continuing.")
+                StatusLine(text: MultisigSetupCopy.deployAddLocalSigner)
             }
         }
     }
@@ -147,13 +147,20 @@ struct CreateMultisigView: View {
             AccountAvatarView(address: participant.address ?? participant.publicKeyX)
             VStack(alignment: .leading, spacing: Layout.signerTextSpacing) {
                 Text(participant.label).brambleText(BrambleTypeScale.body, weight: BrambleWeight.semibold)
-                Text("\(participant.source) · Key \(shortAddress(participant.publicKeyX))")
+                Text(participant.sourceLine)
                     .brambleText(BrambleTypeScale.caption)
                     .foregroundStyle(skin.muted)
             }
             Spacer(minLength: 0)
-            CopyButton(value: participant.publicKeyX, label: "Copy \(participant.label) signer public key")
-            IconButton(icon: .x, label: "Remove \(participant.label)", tint: skin.muted) {
+            CopyButton(
+                value: participant.publicKeyX,
+                label: MultisigSetupCopy.signersCopyKey.replacingOccurrences(of: "{name}", with: participant.label)
+            )
+            IconButton(
+                icon: .x,
+                label: MultisigSetupCopy.deployRemove.replacingOccurrences(of: "{name}", with: participant.label),
+                tint: skin.muted
+            ) {
                 participants.removeAll { $0.id == participant.id }
             }
             .disabled(participants.count == 1)
@@ -165,38 +172,35 @@ struct CreateMultisigView: View {
     private var approvalStage: some View {
         VStack(alignment: .leading, spacing: BrambleMetrics.Screen.gap) {
             if localSigners.isEmpty {
-                StatusLine(
-                    text: "No saved participant can deploy from this wallet. Go back and add a local account.",
-                    tone: .danger
-                )
+                StatusLine(text: MultisigSetupCopy.deployNoSavedSigner, tone: .danger)
             }
             BrambleField(
-                label: "Signatures required",
+                label: MultisigSetupCopy.deployThreshold,
                 placeholder: "1",
                 text: $threshold,
-                hint: "How many signers must approve each transaction?",
+                hint: MultisigSetupCopy.deployThresholdHint,
                 keyboard: .numberPad
             )
             deployerPicker
             Disclosure(
-                title: "Advanced deployment settings",
-                summary: "Default salt · 0x0",
+                title: MultisigSetupCopy.deployAdvanced,
+                summary: MultisigSetupCopy.deployDefaultSalt,
                 isOpen: $advancedOpen
             ) {
-                BrambleField(label: "Deployment salt", placeholder: "0x0", text: $salt, mono: true)
+                BrambleField(label: MultisigSetupCopy.deploySalt, placeholder: "0x0", text: $salt, mono: true)
             }
             HStack(spacing: BrambleSpace.sm) {
                 PillButton("Back", kind: .ghost) { stage = Stage.participants }
-                PillButton("Review deployment", busy: busy) { review() }
+                PillButton(MultisigSetupCopy.reviewDeployCheck, busy: busy) { review() }
                     .disabled(classAvailability != .declared || effectiveDeployer == nil)
             }
             StatusLine(text: result, tone: .danger)
         }
     }
 
-    /// The local signer that signs and pays for deployment, as a labelled single-choice list.
+    /// The local signer that signs for deployment, as a labelled single-choice list.
     @ViewBuilder private var deployerPicker: some View {
-        Text("Deployment signer")
+        Text(MultisigSetupCopy.deploySigner)
             .brambleText(BrambleTypeScale.label, weight: BrambleWeight.semibold)
             .foregroundStyle(skin.muted)
         MenuGroup {
@@ -204,48 +208,30 @@ struct CreateMultisigView: View {
                 MenuRow(
                     icon: nil,
                     title: account.displayName,
-                    value: account.shortAddress,
+                    value: "\(MultisigSignerSources.familyLabel(account)) · \(account.shortAddress)",
                     selected: account.id == effectiveDeployer,
                     chevron: false
                 ) { deployer = account.id }
             }
         }
-        Text("This account signs and pays for deployment.")
+        Text(MultisigSetupCopy.deploySignerHint)
             .brambleText(BrambleTypeScale.caption)
             .foregroundStyle(skin.muted)
     }
 
-    /// The record id that signs and pays for deployment (never an account index).
+    /// The record id that signs for deployment (never an account index).
     private var effectiveDeployer: String? {
         if let deployer, localSigners.contains(where: { $0.id == deployer }) { return deployer }
         return localSigners.first?.id
     }
 
     private func knownParticipants() -> [MultisigParticipant] {
-        let accounts = store.records.map { account in
-            MultisigParticipant(
-                publicKeyX: account.publicKey,
-                label: account.displayName,
-                source: "This wallet",
-                address: account.address
-            )
-        }
-        let contacts = coordination.contacts.compactMap { contact in
-            contact.publicKeyX.map { key in
-                MultisigParticipant(
-                    publicKeyX: key,
-                    label: contact.label,
-                    source: "Saved contact",
-                    address: contact.address
-                )
-            }
-        }
-        return accounts + contacts
+        MultisigSignerSources.participants(accounts: store.records, contacts: coordination.contacts)
     }
 
     private func add(_ participant: MultisigParticipant) -> String? {
         if participants.contains(where: { $0.publicKeyX == participant.publicKeyX }) {
-            return "Each signer public key can only be added once."
+            return MultisigSetupCopy.participantDuplicate
         }
         if participants.count >= Int(multisigLimits().signers) {
             return "Argent multisig threshold or signer count is invalid."
@@ -254,6 +240,8 @@ struct CreateMultisigView: View {
         return nil
     }
 
+    /// Saves the setup and quotes its deployment, then opens Fund, or Deploy when the address
+    /// already holds the quoted minimum.
     private func review() {
         guard let count = UInt32(threshold.trimmingCharacters(in: .whitespaces)),
               (1...UInt32(participants.count)).contains(count) else {
@@ -265,15 +253,22 @@ struct CreateMultisigView: View {
         Task {
             defer { busy = false }
             do {
-                saved = try await coordination.saveSetup(
+                let record = try await coordination.saveSetup(
                     name: name,
                     signerKeys: participants.map(\.publicKeyX),
                     threshold: count,
                     salt: salt.trimmingCharacters(in: .whitespaces),
                     deployer: deployerId
                 )
+                saved = record
                 result = nil
-                stage = Stage.fund
+                deploy?.close()
+                let model = store.makeMultisigDeployModel(multisigId: record.id, deployerId: deployerId)
+                deploy = model
+                await model?.quote()
+                let balance = try? await coordination.balances(of: record.address)["STRK"]
+                let funded = model?.fee.map { MultisigSignerSources.funded(balance: balance, fee: $0) } ?? false
+                stage = funded ? Stage.deploy : Stage.fund
             } catch {
                 result = describe(error)
             }
@@ -284,17 +279,16 @@ struct CreateMultisigView: View {
         guard !loaded else { return }
         loaded = true
         await coordination.refresh()
-        if let resumeId,
-           let record = coordination.multisigs.first(where: { $0.id == resumeId }),
-           let deployment = record.deployment {
-            let known = knownParticipants()
-            participants = deployment.config.signerPublicKeys.map { key in
-                known.first { $0.publicKeyX == key }
-                    ?? MultisigParticipant(
-                        publicKeyX: key,
-                        label: "Signer \(shortAddress(key))",
-                        source: "Deployment setup"
-                    )
+        let record = resumeId.flatMap { id in coordination.multisigs.first { $0.id == id } }
+        if MultisigSignerSources.resumesAtApproval(record), let record, let deployment = record.deployment {
+            let keys = deployment.config.signerPublicKeys
+            let known = MultisigSignerSources.participants(
+                accounts: store.records,
+                contacts: coordination.contacts,
+                deploymentKeys: keys
+            )
+            participants = keys.map { key in
+                known.first { $0.publicKeyX == key } ?? MultisigSignerSources.setupParticipant(key)
             }
             name = record.name ?? ""
             threshold = String(deployment.config.threshold)
@@ -302,14 +296,7 @@ struct CreateMultisigView: View {
             saved = record
             stage = Stage.approval
         } else if let account = store.activeRecord {
-            participants = [
-                MultisigParticipant(
-                    publicKeyX: account.publicKey,
-                    label: account.displayName,
-                    source: "This wallet",
-                    address: account.address
-                )
-            ]
+            participants = MultisigSignerSources.participants(accounts: [account], contacts: [])
         }
         // A failed chain read leaves availability unverified.
         switch await coordination.classDeclared() {

@@ -28,6 +28,20 @@ extension WalletStore {
         ) { [weak self] plan in self?.plans.append(plan) }
     }
 
+    /// "Fund from this wallet" (`openFunding`): makes `sourceId` the active account through the
+    /// account switcher's `select`, then opens Send from it to the saved multisig `recipient` on the
+    /// amount, with the funding minimum `amount` filled in. Send still estimates, reviews and asks
+    /// to confirm, and the amount stays editable. Nil (the caller's "Open funding transfer failed")
+    /// when the switch fails or does not land; the create flow on screen is left as it is.
+    func makeFundingModel(sourceId: String, recipient: String, label: String, amount: String?) async -> SendFlowModel? {
+        await select(id: sourceId)
+        guard activeRecord?.id == sourceId, let model = makeSendModel() else { return nil }
+        model.useRecipient(recipient, label: label)
+        if let amount { model.amount = amount }
+        model.completesDeployment = true
+        return model
+    }
+
     private func sendTransport(accountId: String) -> RpcTransport {
         #if DEBUG
         if let fixture = rpc.transport as? FixtureTransport,
@@ -50,6 +64,22 @@ extension WalletStore {
         ) { [weak self] plan in
             self?.plans.append(plan)
         }
+    }
+
+    /// The deployment of the saved multisig `multisigId`, signed by the local record `deployerId`
+    /// and paid for from the multisig's own address; nil while locked or when that record is gone.
+    /// The core refuses a deployer outside the reviewed signer set. Its plans are tracked like a send's.
+    func makeMultisigDeployModel(multisigId: String, deployerId: String) -> DeployFlowModel? {
+        guard let deployer = records.first(where: { $0.id == deployerId }) else { return nil }
+        let core = core
+        return DeployFlowModel(
+            core: core,
+            network: networkInfo,
+            account: deployer,
+            transport: rpc.transport,
+            track: { [weak self] plan in self?.plans.append(plan) },
+            prepare: { try core.prepareMultisigDeployment(multisigId: multisigId, deployerAccountId: deployerId) }
+        )
     }
 
     /// Refreshes the deployment reading and the activity list, then settles recorded transactions

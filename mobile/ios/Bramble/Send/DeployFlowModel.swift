@@ -33,13 +33,14 @@ final class DeployFlowModel {
     private(set) var explorerURL: URL?
     private(set) var failureMessage: String?
 
-    private let core: WalletCore
     private let network: NetworkInfo
     /// The account the plan is built for, and shown as the Ledger's signer.
     private let account: AccountRecord
-    private var accountId: String { account.id }
     private let transport: RpcTransport
     private let track: (TransferPlan) -> Void
+    /// Opens a new plan for each quote: the account's own deployment unless the caller deploys
+    /// something else for it (a saved multisig, `prepareMultisigDeployment`).
+    private let prepare: () throws -> TransferPlan
     private var driver: SendDriver?
 
     init(
@@ -47,13 +48,14 @@ final class DeployFlowModel {
         network: NetworkInfo,
         account: AccountRecord,
         transport: RpcTransport,
-        track: @escaping (TransferPlan) -> Void = { _ in /* Nothing tracks the plan. */ }
+        track: @escaping (TransferPlan) -> Void = { _ in /* Nothing tracks the plan. */ },
+        prepare: (() throws -> TransferPlan)? = nil
     ) {
-        self.core = core
         self.network = network
         self.account = account
         self.transport = transport
         self.track = track
+        self.prepare = prepare ?? { [core, id = account.id] in try core.prepareDeployment(accountId: id) }
     }
 
     /// The status line under the rows: estimating, submitting, a failed quote, or a failure.
@@ -88,7 +90,7 @@ final class DeployFlowModel {
         close()
         fee = nil
         stage = .estimating
-        guard let plan = try? core.prepareDeployment(accountId: accountId) else {
+        guard let plan = try? prepare() else {
             fail(SendFailure(code: .locked, hash: nil))
             return
         }

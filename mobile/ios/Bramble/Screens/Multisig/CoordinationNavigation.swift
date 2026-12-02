@@ -28,7 +28,18 @@ struct CoordinationNavigator: Sendable {
     func callAsFunction(_ flow: CoordinationFlow) { open(flow) }
 }
 
+/// Closes every pushed screen onto the Activity tab (a receipt's "View activity" from a sheet).
+struct ActivityNavigator: Sendable {
+    let open: @MainActor @Sendable () -> Void
+
+    @MainActor
+    func callAsFunction() { open() }
+}
+
 extension EnvironmentValues {
+    @Entry var showActivity = ActivityNavigator {
+        // No action: outside the wallet shell there is no stack to leave.
+    }
     @Entry var openCoordinationFlow = CoordinationNavigator { _ in
         // No action: outside the wallet shell there is no stack to push a coordination screen onto.
     }

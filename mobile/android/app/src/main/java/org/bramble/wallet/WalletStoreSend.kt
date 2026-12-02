@@ -23,6 +23,8 @@ import org.bramble.wallet.send.SendDriver
 import org.bramble.wallet.send.SendFlowModel
 import org.bramble.wallet.send.SendHooks
 import org.bramble.wallet.send.recipientBook
+import org.bramble.wallet.send.updateAmount
+import org.bramble.wallet.send.useRecipient
 
 // Balances and Send on [WalletStore], split from WalletStore.kt by behaviour. Main-thread only,
 // like the store.
@@ -51,6 +53,41 @@ fun WalletStore.makeSendModel(startToken: String? = null): SendFlowModel? {
         pricing = portfolio.priceBook to portfolio.currency,
         gasless = GaslessDriver(portfolio.transport),
     )
+}
+
+/**
+ * "Fund from this wallet" (`openFunding`): makes [sourceId] the active account through the account
+ * switcher's [select], then opens Send from it to the saved multisig [recipient] on the amount,
+ * with the funding minimum [amount] filled in. Send still estimates, reviews and asks to confirm,
+ * and the amount stays editable. Null (the caller's "Open funding transfer failed") when the switch
+ * fails or does not land; the create flow on screen is left as it is.
+ */
+suspend fun WalletStore.makeFundingModel(
+    sourceId: String,
+    recipient: String,
+    label: String,
+    amount: String?,
+): SendFlowModel? =
+    switchThenOpen(sourceId, { select(it) }, { activeRecord?.id }) {
+        makeSendModel()?.apply {
+            useRecipient(recipient, label)
+            amount?.let(::updateAmount)
+            completesDeployment = true
+        }
+    }
+
+/**
+ * `openFunding`'s order: switch the active account to [sourceId] first, then [open]; null, opening
+ * nothing, when [select] throws or the [active] account afterwards is not [sourceId].
+ */
+internal suspend fun <T> switchThenOpen(
+    sourceId: String,
+    select: suspend (String) -> Unit,
+    active: () -> String?,
+    open: () -> T?,
+): T? {
+    val switched = runCatching { select(sourceId) }.isSuccess && active() == sourceId
+    return if (switched) open() else null
 }
 
 /**
