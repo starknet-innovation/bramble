@@ -43,6 +43,7 @@ import {
   computeStrk20Primitives,
   STRK20_PRIMITIVES_PATH,
 } from "../../scripts/mobile-strk20-primitives";
+import { renderStrk20Relay, STRK20_RELAY_PATH } from "../../scripts/mobile-strk20-relay";
 import { computeStrk20Shadow, STRK20_SHADOW_PATH } from "../../scripts/mobile-strk20-shadow";
 import {
   computeTransactionFixture,
@@ -246,6 +247,10 @@ describe("mobile privacy parity", () => {
   test("the committed STRK20 proof-bearing invoke vectors are what the extension sends today", async () => {
     expect(await readFile(STRK20_INVOKE_PATH, "utf8")).toBe(await renderStrk20Invoke());
   }, 60_000);
+
+  test("the committed STRK20 relay vectors are what the extension sends today", async () => {
+    expect(await readFile(STRK20_RELAY_PATH, "utf8")).toBe(await renderStrk20Relay());
+  });
 
   test("the committed STRK20 multisig relay rounds are what the extension's background does today", async () => {
     expect(await readFile(STRK20_MULTISIG_PATH, "utf8")).toBe(await renderStrk20Multisig());
