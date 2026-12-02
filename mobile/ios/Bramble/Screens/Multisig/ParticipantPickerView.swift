@@ -35,6 +35,9 @@ struct ParticipantPickerView: View {
     @State private var busy = false
     @State private var knownOpen = false
 
+    /// The extension's methods are Address (its default), Public key and Wallet card. Address joins
+    /// as the first case, and the default, once the core exports the `getMultisigSignerAccount` port;
+    /// its copy (`participantAddressLabel`, `participantAddressHint`) is already generated.
     enum Method: Hashable { case publicKey, walletCard }
 
     private enum Layout {

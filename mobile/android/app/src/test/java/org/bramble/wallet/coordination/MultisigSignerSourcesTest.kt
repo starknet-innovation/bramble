@@ -11,6 +11,7 @@ import org.bramble.core.MultisigRecord
 import org.bramble.core.NetworkId
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -18,9 +19,9 @@ import org.junit.Test
  * The create flow's choices against `multisig-deploy-view.ts` (iOS `MultisigSignerSourcesTests`):
  * every local account (Braavos and Ledger included, family-labelled) and every keyed contact is
  * a co-signer source, first source of a key wins; the deployer list leaves Braavos out
- * (wallet-core v0.12.0 refuses it); a saved setup resumes at Approval; and Fund's minimum rounds
- * the fee up to the six decimals it prints. The core's naming functions are stubbed, as the JVM
- * suite has no native library.
+ * (wallet-core v0.12.0 refuses it); a saved setup resumes at Approval; Fund's minimum rounds
+ * the fee up to the six decimals it prints; and the funding list leaves Braavos out and starts on the
+ * active account. The core's naming functions are stubbed, as the JVM suite has no native library.
  */
 class MultisigSignerSourcesTest {
     private val family = { family: AccountFamily ->
@@ -150,6 +151,25 @@ class MultisigSignerSourcesTest {
         val wei = FeeAmount("5", FeeUnit.WEI, "0.000000000000000005 ETH")
         assertEquals(wei.display, MultisigSignerSources.fundingMinimumText(wei))
         assertFalse(MultisigSignerSources.funded("100", wei))
+    }
+
+    @Test
+    fun fundingSkipsBraavos() {
+        val accounts =
+            listOf(
+                account("0x11", AccountFamily.OPEN_ZEPPELIN, name = "Main"),
+                account("0x22", AccountFamily.BRAAVOS, name = "Brave"),
+                account("0x33", AccountFamily.ARGENT, ledger = true, name = "Device"),
+            )
+        val sources = MultisigFunding.fundingSources(accounts)
+        assertEquals(listOf("0x11", "0x33"), sources.map { it.publicKey })
+        assertEquals("Device · Ready · Ledger", MultisigFunding.fundingLabel(sources[1], family))
+        assertEquals(sources[1].id, MultisigFunding.defaultFundingSource(sources, sources[1].id))
+        assertEquals(sources[0].id, MultisigFunding.defaultFundingSource(sources, accounts[1].id))
+        assertNull(MultisigFunding.defaultFundingSource(emptyList(), null))
+        val fee = FeeAmount("123400000000001", FeeUnit.FRI, "0.000123 STRK")
+        assertEquals("0.000124", MultisigSignerSources.fundingAmount(fee))
+        assertNull(MultisigSignerSources.fundingAmount(FeeAmount("5", FeeUnit.WEI, "5 wei")))
     }
 
     @Test

@@ -47,6 +47,8 @@ import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.makeMultisigDeployModel
 import org.bramble.wallet.send.DeployFlowModel
+import org.bramble.wallet.send.SendFlowModel
+import org.bramble.wallet.send.SendScreen
 import org.bramble.wallet.ui.CopyButton
 
 private val STEPS =
@@ -74,6 +76,9 @@ private class MultisigDraft {
 
     /** The saved setup's deployment plan, quoted when Approval saves it; Deploy submits under it. */
     var deploy by mutableStateOf<DeployFlowModel?>(null)
+
+    /** Fund's "Fund from this wallet" journey, shown over the flow until it leaves. */
+    var funding by mutableStateOf<SendFlowModel?>(null)
 
     /** Whether the pinned class is declared: null while checking; [Declared.UNVERIFIED] on a failed read. */
     var declared by mutableStateOf<Declared?>(null)
@@ -114,6 +119,12 @@ internal fun CreateMultisigScreen(
     val draft = remember { MultisigDraft() }
     LaunchedEffect(Unit) { load(store, draft, resumeId) }
     DisposableEffect(draft) { onDispose { draft.deploy?.close() } }
+    draft.funding?.let { funding ->
+        // Done, back and "View activity" all return to Fund, as the side panel's `completeTo`.
+        val close = { draft.funding = null }
+        SendScreen(store, back = close, viewActivity = close, prepared = funding)
+        return
+    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
@@ -122,7 +133,7 @@ internal fun CreateMultisigScreen(
             ParticipantPicker(store, knownParticipants(store), select = { add(draft, it) }) { draft.picking = false }
         } else {
             FlowHeader(
-                if (resumeId == null) "Create multisig" else MultisigSetupCopy.deployCompleteTitle,
+                if (resumeId == null) MultisigSetupCopy.listCreate else MultisigSetupCopy.deployCompleteTitle,
                 MultisigSetupCopy.addSubtitle,
                 store.networkLabel,
                 back,
@@ -149,7 +160,7 @@ private fun Stages(
     when (draft.stage) {
         PARTICIPANTS -> ParticipantsStage(store, draft, resumed)
         APPROVAL -> ApprovalStage(store, draft)
-        FUND -> MultisigFundStage(store, draft.saved, draft.deploy) { draft.stage = DEPLOY }
+        FUND -> MultisigFundStage(store, draft.saved, draft.deploy, { draft.funding = it }) { draft.stage = DEPLOY }
         else -> MultisigDeployStage(store, draft.saved, draft.deploy)
     }
 }

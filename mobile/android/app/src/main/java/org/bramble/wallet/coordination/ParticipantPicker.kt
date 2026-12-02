@@ -49,7 +49,12 @@ import org.bramble.wallet.ui.shortAddress
 /** The longest participant name a wallet card may be saved under, in characters. */
 private const val MAX_NAME_LENGTH = 64
 
-/** How a participant not already known is entered. */
+/**
+ * How a participant not already known is entered. The extension's methods are Address (its
+ * default), Public key and Wallet card. ADDRESS joins first, and as the default, once the core
+ * exports the `getMultisigSignerAccount` port; its copy (`participantAddressLabel`,
+ * `participantAddressHint`) is already generated.
+ */
 private enum class Method { PUBLIC_KEY, WALLET_CARD }
 
 /**

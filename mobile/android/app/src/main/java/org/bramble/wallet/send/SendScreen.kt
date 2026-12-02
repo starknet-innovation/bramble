@@ -64,7 +64,8 @@ internal val capsule = RoundedCornerShape(percent = 50)
  * value shown is the core plan's. Routed from Home's Send tile and a token's Send (`WalletShell`,
  * `Flow.SEND`, opening on [startToken]); [openAddressBook] takes the recipient stage's Save to the
  * address book, [manageTokens] opens the token list from the asset stage, and [viewActivity] leaves
- * every flow for the Activity tab. The plan is closed when
+ * every flow for the Activity tab. [prepared] is a journey its caller already set up (Fund's "Fund
+ * from this wallet"). The plan is closed when
  * the screen leaves, and on lock by `WalletStore`.
  */
 @Composable
@@ -75,8 +76,9 @@ fun SendScreen(
     openAddressBook: (() -> Unit)? = null,
     manageTokens: (() -> Unit)? = null,
     startToken: String? = null,
+    prepared: SendFlowModel? = null,
 ) {
-    val model = remember { store.makeSendModel(startToken) }
+    val model = remember { prepared ?: store.makeSendModel(startToken) }
     if (model == null) {
         // Locked, or an account the core will not sign for (Home says why): nothing to show.
         LaunchedEffect(Unit) { back() }

@@ -13,6 +13,8 @@ struct SendFlowView: View {
     var token: String?
     /// The asset sheet's "Manage tokens" row: opens the token list over the journey.
     var manageTokens: () -> Void = { /* No action unless the shell wires the token list. */ }
+    /// A journey already set up by its caller (Fund's "Fund from this wallet"); nil starts a fresh one.
+    var prepared: SendFlowModel?
     @State private var model: SendFlowModel?
 
     var body: some View {
@@ -38,7 +40,7 @@ struct SendFlowView: View {
             .padding(BrambleMetrics.Screen.shellPadding)
         }
         .scrollDismissesKeyboard(.interactively)
-        .onAppear { if model == nil { model = store.makeSendModel(token: token) } }
+        .onAppear { if model == nil { model = prepared ?? store.makeSendModel(token: token) } }
         .onDisappear { model?.close() }
         .onChange(of: model?.toast) { _, toast in
             guard let toast else { return }

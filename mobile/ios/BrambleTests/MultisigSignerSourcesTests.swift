@@ -5,7 +5,8 @@ import XCTest
 /// The create flow's choices against `multisig-deploy-view.ts`: every local account (Braavos and
 /// Ledger included, family-labelled) and every keyed contact is a co-signer source, first source
 /// of a key wins; the deployer list leaves Braavos out (wallet-core v0.12.0 refuses it); a saved
-/// setup resumes at Approval; and Fund's minimum rounds the fee up to the six decimals it prints.
+/// setup resumes at Approval; Fund's minimum rounds the fee up to the six decimals it prints; and
+/// the funding list leaves Braavos out, starting on the active account.
 final class MultisigSignerSourcesTests: XCTestCase {
     private func account(
         _ key: String,
@@ -119,6 +120,23 @@ final class MultisigSignerSourcesTests: XCTestCase {
         let wei = FeeAmount(maxSpend: "5", unit: .wei, display: "0.000000000000000005 ETH")
         XCTAssertEqual(MultisigSignerSources.fundingMinimumText(wei), wei.display)
         XCTAssertFalse(MultisigSignerSources.funded(balance: "100", fee: wei))
+    }
+
+    func testFundingLeavesBraavosOutAndPrefersTheActiveAccount() {
+        let accounts = [
+            account("0x11", .openZeppelin, name: "Main"),
+            account("0x22", .braavos, name: "Brave"),
+            account("0x33", .argent, ledger: true, name: "Device")
+        ]
+        let sources = MultisigFunding.fundingSources(accounts)
+        XCTAssertEqual(sources.map(\.publicKey), ["0x11", "0x33"])
+        XCTAssertEqual(MultisigFunding.fundingLabel(sources[1]), "Device · Ready · Ledger")
+        XCTAssertEqual(MultisigFunding.defaultFundingSource(sources, active: sources[1].id), sources[1].id)
+        XCTAssertEqual(MultisigFunding.defaultFundingSource(sources, active: accounts[1].id), sources[0].id)
+        XCTAssertNil(MultisigFunding.defaultFundingSource([], active: nil))
+        let fee = FeeAmount(maxSpend: "123400000000001", unit: .fri, display: "0.000123 STRK")
+        XCTAssertEqual(MultisigSignerSources.fundingAmount(fee), "0.000124")
+        XCTAssertNil(MultisigSignerSources.fundingAmount(FeeAmount(maxSpend: "5", unit: .wei, display: "5 wei")))
     }
 
     func testSignerCount() {

@@ -69,7 +69,7 @@ struct CreateMultisigView: View {
                     ParticipantPickerView(known: knownParticipants(), select: add) { picking = false }
                 } else {
                     FlowHeader(
-                        title: resumeId == nil ? "Create multisig" : MultisigSetupCopy.deployCompleteTitle,
+                        title: resumeId == nil ? MultisigSetupCopy.listCreate : MultisigSetupCopy.deployCompleteTitle,
                         subtitle: MultisigSetupCopy.addSubtitle,
                         network: store.networkLabel
                     ) { dismiss() }

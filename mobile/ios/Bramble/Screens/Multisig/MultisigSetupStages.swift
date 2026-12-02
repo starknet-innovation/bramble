@@ -2,9 +2,10 @@ import BrambleCore
 import SwiftUI
 
 /// `deploymentFundingStage`: the saved counterfactual address to fund, as a QR and a copyable
-/// line, with the quoted minimum it must hold ("Send at least …"). "Check funding" reads the
-/// balance (quoting again if no fee is in hand) and moves on to Deploy once the address holds it.
-/// The extension's "Fund from this wallet" is not here yet (see mobile/docs/nostr-multisig-status.md).
+/// line, with the quoted minimum it must hold ("Send at least …"). "Fund from this wallet" opens
+/// Send from a chosen local account on that minimum (`bindDeploymentFunding`); "Check funding"
+/// reads the balance (quoting again if no fee is in hand) and moves on to Deploy once the address
+/// holds it.
 struct MultisigFundStage: View {
     @Environment(WalletStore.self) private var store
     @Environment(\.skin) private var skin
@@ -13,6 +14,10 @@ struct MultisigFundStage: View {
     let next: () -> Void
     @State private var balance: String?
     @State private var checking = false
+    /// The "Fund from" choice; nil is `defaultFundingSource`.
+    @State private var source: String?
+    @State private var funding: SendFlowModel?
+    @State private var opening = false
 
     /// Fraction digits shown for the funding balance.
     private static let balanceFractionDigits: UInt8 = 4
@@ -48,9 +53,64 @@ struct MultisigFundStage: View {
                     Spacer()
                     CopyButton(value: address, label: MultisigSetupCopy.fundCopyAddress)
                 }
+                localFunding(address)
                 PillButton(MultisigSetupCopy.fundCheck, kind: .secondary, busy: checking) { check(address) }
                 StatusLine(text: balance)
             }
+        }
+        .sheet(isPresented: Binding(get: { funding != nil }, set: { if !$0 { funding = nil } })) {
+            if let funding { SendFlowView(prepared: funding) }
+        }
+    }
+
+    /// The extension's local funding controls: "Fund from" over `fundingSources`, then "Fund from
+    /// this wallet".
+    @ViewBuilder
+    private func localFunding(_ address: String) -> some View {
+        let sources = MultisigFunding.fundingSources(store.records)
+        let selected = source.flatMap { id in sources.first { $0.id == id }?.id }
+            ?? MultisigFunding.defaultFundingSource(sources, active: store.activeRecord?.id)
+        Text(MultisigSetupCopy.fundFrom)
+            .brambleText(BrambleTypeScale.label, weight: BrambleWeight.semibold)
+            .foregroundStyle(skin.muted)
+        MenuGroup {
+            ForEach(sources, id: \.id) { account in
+                MenuRow(
+                    icon: nil,
+                    title: MultisigFunding.fundingLabel(account),
+                    selected: account.id == selected,
+                    chevron: false
+                ) { source = account.id }
+            }
+        }
+        PillButton(MultisigSetupCopy.fundFromWallet, icon: .send, busy: opening) { fund(address, from: selected) }
+            .disabled(selected == nil || strkToken == nil)
+    }
+
+    private var strkToken: TokenInfo? { store.networkInfo.tokens.first { $0.symbol == "STRK" } }
+
+    /// Opens Send from `sourceId` to the multisig on STRK and the funding minimum, as the side panel's
+    /// `openFunding`; Send still reviews it and asks to confirm.
+    private func fund(_ address: String, from sourceId: String?) {
+        guard let sourceId, strkToken != nil else {
+            store.toast = MultisigSetupCopy.fundNoLocalAccount
+            return
+        }
+        opening = true
+        Task {
+            defer { opening = false }
+            let label = record?.name ?? MultisigSetupCopy.reviewDeployNewMultisig
+            let amount = deploy?.fee.flatMap(MultisigSignerSources.fundingAmount)
+            guard let model = await store.makeFundingModel(
+                sourceId: sourceId,
+                recipient: address,
+                label: label,
+                amount: amount
+            ) else {
+                store.toast = MultisigSetupCopy.fundOpenFailed
+                return
+            }
+            funding = model
         }
     }
 
@@ -59,7 +119,7 @@ struct MultisigFundStage: View {
         Task {
             defer { checking = false }
             if let deploy, deploy.fee == nil { await deploy.quote() }
-            guard let strk = store.networkInfo.tokens.first(where: { $0.symbol == "STRK" }),
+            guard let strk = strkToken,
                   let raw = (try? await store.coordination.balances(of: address))?["STRK"],
                   let amount = try? formatTokenAmount(
                       raw: raw,

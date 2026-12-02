@@ -5,6 +5,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import org.bramble.core.AccountRecord
 import org.bramble.core.ActivityEntry
 import org.bramble.core.NetworkInfo
 import org.bramble.core.SendException
@@ -23,6 +24,8 @@ import org.bramble.wallet.send.SendDriver
 import org.bramble.wallet.send.SendFlowModel
 import org.bramble.wallet.send.SendHooks
 import org.bramble.wallet.send.recipientBook
+import org.bramble.wallet.send.updateAmount
+import org.bramble.wallet.send.useRecipient
 
 // Balances and Send on [WalletStore], split from WalletStore.kt by behaviour. Main-thread only,
 // like the store.
@@ -31,10 +34,16 @@ import org.bramble.wallet.send.recipientBook
  * A Send journey for the active account, with balances of this view only, opening on
  * [startToken] (a token screen's Send) when this network has it. Null while locked. An undeployed
  * Braavos account is refused by the core's review (`BRAAVOS_DEPLOY_FIRST`), which names the way out.
+ * [source] sends from another of this network's records instead, with [sourceBalances] (its own,
+ * read by the caller) behind the amount line and the core's fee check.
  */
-fun WalletStore.makeSendModel(startToken: String? = null): SendFlowModel? {
-    val account = activeRecord ?: return null
-    val current = portfolio.rawBalances(networkInfo)
+fun WalletStore.makeSendModel(
+    startToken: String? = null,
+    source: AccountRecord? = null,
+    sourceBalances: Map<String, String>? = null,
+): SendFlowModel? {
+    val account = source ?: activeRecord ?: return null
+    val current = sourceBalances ?: portfolio.rawBalances(networkInfo)
     return SendFlowModel(
         walletCore,
         networkInfo,
@@ -51,6 +60,27 @@ fun WalletStore.makeSendModel(startToken: String? = null): SendFlowModel? {
         pricing = portfolio.priceBook to portfolio.currency,
         gasless = GaslessDriver(portfolio.transport),
     )
+}
+
+/**
+ * "Fund from this wallet" (`bindDeploymentFunding`): a Send journey from [sourceId] to the saved
+ * multisig [recipient], opened on the amount with the funding minimum [amount] filled in. Send
+ * still estimates, reviews and asks to confirm, and the amount stays editable. The source's own
+ * balances are read, so the active account is left as it is. Null while locked, for a record not
+ * on this network, or when that read fails.
+ */
+suspend fun WalletStore.makeFundingModel(
+    sourceId: String,
+    recipient: String,
+    label: String,
+    amount: String?,
+): SendFlowModel? {
+    val source = records.firstOrNull { it.id == sourceId } ?: return null
+    val funds = runCatching { rpc.balances(source.address, networkInfo) }.getOrNull()
+    return funds?.let { makeSendModel(source = source, sourceBalances = it) }?.apply {
+        useRecipient(recipient, label)
+        amount?.let(::updateAmount)
+    }
 }
 
 /**

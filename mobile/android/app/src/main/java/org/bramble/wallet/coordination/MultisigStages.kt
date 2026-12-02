@@ -38,15 +38,18 @@ import org.bramble.wallet.design.BrambleWeight
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.MenuDivider
 import org.bramble.wallet.design.MenuGroup
+import org.bramble.wallet.design.MenuRow
 import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.capsule
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.makeFundingModel
 import org.bramble.wallet.send.DeployFlowModel
 import org.bramble.wallet.send.Outcome
 import org.bramble.wallet.send.ReceiptCard
+import org.bramble.wallet.send.SendFlowModel
 import org.bramble.wallet.ui.shortAddress
 
 // The create flow's progress and its last two stages, port of iOS `CoordinationControls.swift`
@@ -107,15 +110,17 @@ internal fun StepProgress(
 
 /**
  * `deploymentFundingStage`: the saved counterfactual address to fund, as a QR and a copyable line,
- * with the quoted minimum it must hold ("Send at least …"). "Check funding" reads the balance
- * (quoting again if no fee is in hand) and moves on to Deploy once the address holds it. The
- * extension's "Fund from this wallet" is not here yet (mobile/docs/nostr-multisig-status.md).
+ * with the quoted minimum it must hold ("Send at least …"). "Fund from this wallet" hands [fund] a
+ * Send journey from a chosen local account on that minimum (`bindDeploymentFunding`); "Check
+ * funding" reads the balance (quoting again if no fee is in hand) and moves on to Deploy once the
+ * address holds it.
  */
 @Composable
 internal fun MultisigFundStage(
     store: WalletStore,
     record: MultisigRecord?,
     deploy: DeployFlowModel?,
+    fund: (SendFlowModel) -> Unit,
     next: () -> Unit,
 ) {
     val skin = LocalSkin.current
@@ -145,6 +150,7 @@ internal fun MultisigFundStage(
     }
     record?.address?.let { address ->
         FundingAddress(store, address, MultisigSetupCopy.fundCopyAddress, MultisigSetupCopy.fundQrLabel)
+        LocalFunding(store, address, record.name, deploy, fund)
         PillButton(MultisigSetupCopy.fundCheck, kind = PillKind.SECONDARY, busy = checking) {
             scope.launch {
                 checking = true
@@ -157,6 +163,66 @@ internal fun MultisigFundStage(
             }
         }
         StatusLine(balance)
+    }
+}
+
+/**
+ * The extension's local funding controls: "Fund from" over `fundingSources`, then "Fund from this
+ * wallet", which opens Send to [address] on STRK and the funding minimum (`openFunding`). Send
+ * still reviews it and asks to confirm.
+ */
+@Composable
+private fun LocalFunding(
+    store: WalletStore,
+    address: String,
+    name: String?,
+    deploy: DeployFlowModel?,
+    fund: (SendFlowModel) -> Unit,
+) {
+    val skin = LocalSkin.current
+    val scope = rememberCoroutineScope()
+    var source by remember { mutableStateOf<String?>(null) }
+    var opening by remember { mutableStateOf(false) }
+    val sources = MultisigFunding.fundingSources(store.records)
+    val selected =
+        source?.takeIf { id -> sources.any { it.id == id } }
+            ?: MultisigFunding.defaultFundingSource(sources, store.activeRecord?.id)
+    val strk = store.networkInfo.tokens.any { it.symbol == "STRK" }
+    Text(
+        MultisigSetupCopy.fundFrom,
+        color = skin.muted,
+        style = textStyle(BrambleTypeScale.label, BrambleWeight.semibold),
+    )
+    MenuGroup {
+        sources.forEachIndexed { index, account ->
+            if (index > 0) MenuDivider()
+            MenuRow(
+                null,
+                MultisigFunding.fundingLabel(account),
+                selected = account.id == selected,
+                chevron = false,
+            ) { source = account.id }
+        }
+    }
+    PillButton(
+        MultisigSetupCopy.fundFromWallet,
+        icon = BrambleIconName.SEND,
+        busy = opening,
+        enabled = selected != null && strk,
+    ) {
+        val from = selected
+        if (from == null || !strk) {
+            store.showToast(MultisigSetupCopy.fundNoLocalAccount)
+        } else {
+            scope.launch {
+                opening = true
+                val amount = deploy?.fee?.let(MultisigSignerSources::fundingAmount)
+                val label = name ?: MultisigSetupCopy.reviewDeployNewMultisig
+                val model = store.makeFundingModel(from, address, label, amount)
+                opening = false
+                if (model == null) store.showToast(MultisigSetupCopy.fundOpenFailed) else fund(model)
+            }
+        }
     }
 }
 

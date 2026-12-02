@@ -57,6 +57,8 @@ enum MultisigSignerSources {
     /// `save_multisig_setup` only accepts a non-Braavos deployer (`local_public_keys`), so mobile
     /// leaves Braavos out rather than offer a choice the core refuses.
     static func deployers(accounts: [AccountRecord], signerKeys: [String]) -> [AccountRecord] {
+        // ponytail: Braavos stays out until the wallet-core pin moves past v0.12.0; the fix is on
+        // wallet-core branch `parity/multisig-extension-match`. Drop `.braavos` here then.
         accounts.filter { $0.family != .braavos && signerKeys.contains($0.publicKey) }
     }
 
@@ -87,22 +89,41 @@ enum MultisigSignerSources {
         return rounded * shownStep
     }
 
+    /// The funding minimum as Send's amount text ("0.000124"), exact since it is already rounded to
+    /// the digits shown; nil when the fee is not a readable FRI amount.
+    static func fundingAmount(_ fee: FeeAmount) -> String? {
+        fundingMinimum(fee).flatMap { minimum in
+            try? formatTokenAmount(raw: "\(minimum)", decimals: strkDecimals, maxFraction: shownDecimals)
+        }
+    }
+
     /// `deploymentFundingMinimumText`: "0.000124 STRK", or the fee's own text when it is not FRI.
     static func fundingMinimumText(_ fee: FeeAmount) -> String {
-        guard let minimum = fundingMinimum(fee),
-              let text = try? formatTokenAmount(
-                  raw: "\(minimum)",
-                  decimals: strkDecimals,
-                  maxFraction: shownDecimals
-              ) else {
-            return fee.display
-        }
-        return "\(text) STRK"
+        fundingAmount(fee).map { "\($0) STRK" } ?? fee.display
     }
 
     /// Whether `balance` (STRK base units) covers the funding minimum, so Deploy can follow Fund.
     static func funded(balance: String?, fee: FeeAmount) -> Bool {
         guard let balance, let held = Decimal(string: balance), let minimum = fundingMinimum(fee) else { return false }
         return held >= minimum
+    }
+}
+
+/// "Fund from" (`fundingAccounts` in `multisig-deploy-view.ts`; Android `MultisigFunding`).
+enum MultisigFunding {
+    /// `fundingAccounts`: the local accounts that may fund, Braavos left out as the extension does
+    /// (whether this wallet can sign for one is only known from a live read at submission).
+    static func fundingSources(_ accounts: [AccountRecord]) -> [AccountRecord] {
+        accounts.filter { $0.family != .braavos }
+    }
+
+    /// The account first selected under "Fund from": the active one when it may fund, else the first.
+    static func defaultFundingSource(_ sources: [AccountRecord], active: String?) -> String? {
+        sources.first { $0.id == active }?.id ?? sources.first?.id
+    }
+
+    /// A "Fund from" option: "Main · Ready · Ledger".
+    static func fundingLabel(_ account: AccountRecord) -> String {
+        "\(account.displayName) · \(MultisigSignerSources.familyLabel(account))"
     }
 }

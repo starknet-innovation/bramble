@@ -130,22 +130,26 @@ mainnet broadcast, no funds.
   quotes the DEPLOY_ACCOUNT through the shared `DeployFlowModel`, Fund names the rounded-up minimum,
   and Deploy submits under the quote (Ledger deployers sign on the device). The two **[mobile]**
   strings that stood in for the quote and for Deploy are gone.
-- **Create-flow copy** is generated (`MultisigSetupCopy.generated.*`), not hand-typed.
+- **Create-flow copy** is generated (`MultisigSetupCopy.generated.*`), not hand-typed, including
+  the "Create a multisig account" title and the shared account's sync results.
+- **"Fund from this wallet"** (follow-up, same day): "Fund from" lists local accounts except
+  Braavos (`fundingSources`, active account first selected), and the button opens Send from that
+  account to the predicted address on STRK, prefilled with the funding minimum. It reuses
+  `prepare_transfer` and the Send review; no new signing path. Unlike the side panel, it does not
+  switch the active account: the plan names the source record and Send reads that record's balance.
 
 ### Not delivered
 
-- **"Fund from this wallet."** The core has what it needs (`prepare_transfer` plus the deployment
-  quote); what is missing is host work: the Send journey cannot be opened prefilled with a recipient,
-  amount and source account on either app. Its source list must leave Braavos out, as the extension's
-  does (`multisig-deploy-view.ts`).
 - **The "Address" participant method.** Core gap: wallet-core v0.12.0 exports no equivalent of the
   extension's `getMultisigSignerAccount` (pinned-block class read, then `get_public_key` or
-  `get_owner`/`get_owner_type`). The host does not make that trust decision itself.
+  `get_owner`/`get_owner_type`). The host does not make that trust decision itself. The port is in
+  progress on a core branch; the pickers' `Method` enum marks where it joins.
 - **Braavos as deployment signer or local co-signer.** Core gap: `local_public_keys` in
   `crates/bramble-core/src/ffi_nostr_multisig.rs` (v0.12.0) drops Braavos records, so
   `save_multisig_setup` refuses a Braavos deployer ("unknown account"), `add_multisig` does not
   resolve a Braavos key as local, and `local_signer_account_ids` never lists a Braavos account. Mobile
-  therefore offers Braavos as a co-signer key but not as the deployment signer.
+  therefore offers Braavos as a co-signer key but not as the deployment signer. The fix is on
+  wallet-core branch `parity/multisig-extension-match`; drop the filter in `deployers` at that pin.
 - **Affordability from the core.** The deployment plan's review reports `FeeAffordability::Unknown`
   (`plan_review.rs`, `Kind::Deployment`), so the hosts compare the STRK balance with the rounded-up
   fee themselves to choose Fund or Deploy.

@@ -98,7 +98,10 @@ internal object MultisigSignerSources {
     fun deployers(
         accounts: List<AccountRecord>,
         signerKeys: List<String>,
-    ): List<AccountRecord> = accounts.filter { it.family != AccountFamily.BRAAVOS && it.publicKey in signerKeys }
+    ): List<AccountRecord> =
+        // ponytail: Braavos stays out until the wallet-core pin moves past v0.12.0; the fix is on
+        // wallet-core branch `parity/multisig-extension-match`. Drop the BRAAVOS check here then.
+        accounts.filter { it.family != AccountFamily.BRAAVOS && it.publicKey in signerKeys }
 
     /** Where a flow opens: Approval for a saved, undeployed setup (`initialStage`), else Participants. */
     fun resumesAtApproval(record: MultisigRecord?): Boolean = record?.deployment != null
@@ -120,17 +123,16 @@ internal object MultisigSignerSources {
             ?.multiply(SHOWN_STEP)
     }
 
+    /** The funding minimum as Send's amount text ("0.000124"); null when the fee is not readable FRI. */
+    fun fundingAmount(fee: FeeAmount): String? =
+        fundingMinimum(fee)
+            ?.toBigDecimal()
+            ?.movePointLeft(STRK_DECIMALS)
+            ?.stripTrailingZeros()
+            ?.toPlainString()
+
     /** `deploymentFundingMinimumText`: "0.000124 STRK", or the fee's own text when it is not FRI. */
-    fun fundingMinimumText(fee: FeeAmount): String =
-        fundingMinimum(fee)?.let {
-            val strk =
-                it
-                    .toBigDecimal()
-                    .movePointLeft(STRK_DECIMALS)
-                    .stripTrailingZeros()
-                    .toPlainString()
-            "$strk STRK"
-        } ?: fee.display
+    fun fundingMinimumText(fee: FeeAmount): String = fundingAmount(fee)?.let { "$it STRK" } ?: fee.display
 
     /** Whether [balance] (STRK base units) covers the funding minimum, so Deploy can follow Fund. */
     fun funded(
@@ -141,4 +143,26 @@ internal object MultisigSignerSources {
         val minimum = fundingMinimum(fee)
         return held != null && minimum != null && held >= minimum
     }
+}
+
+/** "Fund from" (`fundingAccounts` in `multisig-deploy-view.ts`; iOS `MultisigFunding`). */
+internal object MultisigFunding {
+    /**
+     * `fundingAccounts`: the local accounts that may fund, Braavos left out as the extension does
+     * (whether this wallet can sign for one is only known from a live read at submission).
+     */
+    fun fundingSources(accounts: List<AccountRecord>): List<AccountRecord> =
+        accounts.filter { it.family != AccountFamily.BRAAVOS }
+
+    /** The account first selected under "Fund from": the active one when it may fund, else the first. */
+    fun defaultFundingSource(
+        sources: List<AccountRecord>,
+        active: String?,
+    ): String? = (sources.firstOrNull { it.id == active } ?: sources.firstOrNull())?.id
+
+    /** A "Fund from" option: "Main · Ready · Ledger". */
+    fun fundingLabel(
+        account: AccountRecord,
+        family: (AccountFamily) -> String = ::accountFamilyName,
+    ): String = "${account.displayName} · ${MultisigSignerSources.familyLabel(account, family)}"
 }
