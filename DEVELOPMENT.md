@@ -19,10 +19,11 @@ It complements — does not replace — the other docs:
   branch, and it is **always releasable**.
 - Do your work on a **short-lived branch** cut from the latest `main` and open a
   PR **straight into `main`**. Keep it small; merge it within a day or two.
-- Anyone can create a branch, push to it and open a PR without approval. A PR
-  merges into `main` only after **one review**: an approval from a code owner who
-  did not push last (see [Review](#review)). PRs are **squash-merged**, and the
-  author may merge once the checks are green and the approval is in.
+- Anyone can create a branch, push to it and open a PR without approval.
+  Members of the **`wallet-merge-team`** may merge their own PR into `main`
+  once the checks are green, with no review. Everyone else needs **one
+  review**: an approval from a code owner who did not push last (see
+  [Review](#review)). PRs are **squash-merged**.
 - Unfinished user-facing work must not be reachable by users: leave it unwired
   or put it behind a feature flag.
 - A release is a **version-bump PR merged into `main`, then a `vX.Y.Z` tag** on
@@ -137,19 +138,31 @@ The pull-request template captures these as fields and checkboxes.
 
 ### Review
 
-Merging into `main` is how code reaches the product, so every PR needs **one
-approval** from a code owner before it merges. CODEOWNERS auto-requests
-reviewers. The approval must come from someone other than the PR's last
-pusher, and a new push dismisses it. Take extra care with security-sensitive
-areas: signing and key handling, the vault and storage migrations, the
-background, content script and provider, value-moving features (transactions,
-multisig, privacy), and `.github/workflows` or `scripts/`.
+Merging into `main` is how code reaches the product. Who may merge without a
+review is decided by one GitHub team:
+
+- **`wallet-merge-team` members** are trusted to merge their own PRs. The
+  `main` ruleset lets them bypass the approval requirement, for pull requests
+  only: they still open a PR, and the required checks still have to pass.
+  Membership of that team is the list; it is not repeated here.
+- **Everyone else** needs **one approval** from a code owner before the PR
+  merges. The approval must come from someone other than the PR's last pusher,
+  and a new push dismisses it.
+
+CODEOWNERS still auto-requests reviewers on every PR. A team member who skips
+review owns the outcome: pull-request CI does not run E2E, and code on `main`
+later runs in the scheduled jobs that hold the mainnet hot-wallet key and the
+Sepolia seeds. So ask for a review anyway when the change touches a
+security-sensitive area: signing and key handling, the vault and storage
+migrations, the background, content script and provider, value-moving features
+(transactions, multisig, privacy), and `.github/workflows` or `scripts/`.
 
 ### Merging
 
 - Merge with **squash** once `pr-guards`, `fast-checks`, and
   `release-validation` are green and the branch is up to date with `main`.
-- The author may merge their own PR once it has the approval above. Coding
+- The author may merge their own PR: a `wallet-merge-team` member once the
+  checks are green, anyone else once it also has the approval above. Coding
   agents never merge (see `AGENTS.md`).
 - Delete the head branch after merging (automatic when the repository setting
   is on).
@@ -324,8 +337,7 @@ CI, CODEOWNERS, templates, and the workflow-security policy in
 GitHub ruleset for `main`, which repository administrators must keep aligned
 with this baseline. **When this model was adopted, admins had to update the
 live ruleset to match** (drop any `release/*` ruleset, and delete the
-`ACTIVE_RELEASE_BRANCH` repository variable, which nothing reads any more). The
-`main` approval rules stay as they were.
+`ACTIVE_RELEASE_BRANCH` repository variable, which nothing reads any more).
 
 ### `main` — ruleset
 
@@ -336,8 +348,11 @@ live ruleset to match** (drop any `release/*` ruleset, and delete the
   PR or a documentation-only PR that skips `release-validation` stays mergeable.
 - **Required approvals: 1**, with **Code Owner review** and **approval of the
   most recent push** required, and stale approvals dismissed on push.
-- **Block force-pushes and deletions** of `main`, and configure **no bypass
-  actors**.
+- **Bypass list: the `wallet-merge-team` team only, in "For pull requests
+  only" mode.** Its members can merge a PR without the approval; the mode does
+  not let them push to `main` directly. Add or remove a trusted developer by
+  changing the team's membership, not the ruleset. No other bypass actor.
+- **Block force-pushes and deletions** of `main`.
 - **Require signed commits** if it is the org norm (`CONTRIBUTING.md` asks for
   signed commits).
 
