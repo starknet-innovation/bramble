@@ -9,6 +9,7 @@ import SwiftUI
 struct MultisigFundStage: View {
     @Environment(WalletStore.self) private var store
     @Environment(\.skin) private var skin
+    @Environment(\.showActivity) private var showActivity
     let record: MultisigRecord?
     let deploy: DeployFlowModel?
     let next: () -> Void
@@ -59,7 +60,14 @@ struct MultisigFundStage: View {
             }
         }
         .sheet(isPresented: Binding(get: { funding != nil }, set: { if !$0 { funding = nil } })) {
-            if let funding { SendFlowView(prepared: funding) }
+            // The receipt's "Deploy Multisignature Account" and closing Send return here; "View
+            // activity" leaves the flow for Activity (`bindTransferExits`).
+            if let funding {
+                SendFlowView(prepared: funding) {
+                    self.funding = nil
+                    showActivity()
+                }
+            }
         }
     }
 

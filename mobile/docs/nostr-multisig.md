@@ -137,8 +137,8 @@ Copy comes from `MultisigSetupCopy.generated.*` (`scripts/mobile-assets/multisig
   quotes the DEPLOY_ACCOUNT (`prepareMultisigDeployment` through the shared `DeployFlowModel`) and
   opens Deploy if the address already holds the minimum, else Fund.
 - **Fund.** "Send at least <minimum>…" (fee rounded up to six decimals), QR, copy, "Fund from"
-  (never Braavos) and "Fund from this wallet" (Send prefilled with address and minimum, back to Fund
-  after), then "Check funding" (moves on once funded).
+  (never Braavos) and "Fund from this wallet" (Send prefilled; receipt "Deploy Multisignature Account"
+  and closing return to Fund, "View activity" goes to Activity), then "Check funding".
 - **Deploy.** Outcome line, frozen review, consequence, "Maximum network fee", "Deploy multisig"
   (a Ledger deployer signs on its device), then the extension's submitted receipt.
 

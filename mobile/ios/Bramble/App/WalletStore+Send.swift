@@ -44,6 +44,7 @@ extension WalletStore {
               let model = makeSendModel(source: (source, funds)) else { return nil }
         model.useRecipient(recipient, label: label)
         if let amount { model.amount = amount }
+        model.completesDeployment = true
         return model
     }
 

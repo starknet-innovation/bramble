@@ -80,6 +80,7 @@ suspend fun WalletStore.makeFundingModel(
     return funds?.let { makeSendModel(source = source, sourceBalances = it) }?.apply {
         useRecipient(recipient, label)
         amount?.let(::updateAmount)
+        completesDeployment = true
     }
 }
 

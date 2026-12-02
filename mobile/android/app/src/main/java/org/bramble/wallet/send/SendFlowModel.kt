@@ -187,6 +187,15 @@ class SendFlowModel(
     var outcomeUnknown by mutableStateOf(false)
         internal set
 
+    /**
+     * Opened to fund a multisig deployment (`completeTo: "multisig-deploy"`): the receipt finishes
+     * back at that deployment, as `bindTransferExits` does.
+     */
+    var completesDeployment = false
+
+    /** The receipt's finishing button (`#send-home`). */
+    val finishLabel: String get() = finishLabel(completesDeployment)
+
     internal var driver: SendDriver? = null
 
     /** The open review's gasless choice, while the core offers one. */

@@ -71,6 +71,7 @@ enum SendCopy {
     static let transactionLabel = "Transaction"
     static let viewActivity = "View in Activity tab"
     static let back = "Back"
+    static let exitDeployMultisig = "Deploy Multisignature Account"
     static let copyTransactionHash = "Copy transaction hash"
     static let pendingKicker = "Submitted to Starknet"
     static let pendingTitle = "Confirmation is taking longer"

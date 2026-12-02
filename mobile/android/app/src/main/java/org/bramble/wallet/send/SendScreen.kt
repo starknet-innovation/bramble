@@ -20,6 +20,7 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -52,6 +53,12 @@ import org.bramble.wallet.design.fillPress
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.makeSendModel
 import org.bramble.wallet.ui.shortAddress
+
+/**
+ * Closes every flow onto the Activity tab, for a Send nested in another flow (the multisig create
+ * flow's funding Send); `WalletShell` provides it. Outside the shell there is nothing to leave.
+ */
+internal val LocalShowActivity = staticCompositionLocalOf<() -> Unit> { {} }
 
 internal val panelShape = RoundedCornerShape(BrambleRadius.lg)
 internal val cardShape = RoundedCornerShape(BrambleRadius.xl)

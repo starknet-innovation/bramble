@@ -149,7 +149,7 @@ struct SendOutcomeView: View {
                 explorerURL: model.explorerURL
             ) {
                 PillButton(SendCopy.viewActivity, icon: .activity, action: viewActivity)
-                PillButton(SendCopy.back, kind: .secondary, action: done)
+                PillButton(model.finishLabel, kind: .secondary, action: done)
             }
 
         case .pending:

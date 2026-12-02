@@ -240,9 +240,13 @@ private fun SubmittedOutcome(
         detail = { ReceiptCard(store, sent, model.hash) },
     ) {
         PillButton(SendCopy.viewActivity, icon = BrambleIconName.ACTIVITY, onClick = viewActivity)
-        PillButton(SendCopy.back, kind = PillKind.SECONDARY, onClick = back)
+        PillButton(model.finishLabel, kind = PillKind.SECONDARY, onClick = back)
     }
 }
+
+/** `bindTransferExits`: "Back", or the deployment a funding send was opened for. */
+internal fun finishLabel(completesDeployment: Boolean): String =
+    if (completesDeployment) SendCopy.exitDeployMultisig else SendCopy.back
 
 /**
  * A lost gasless execute: not a failure, so no re-send. The core's sentence with its copy control,

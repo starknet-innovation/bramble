@@ -71,6 +71,10 @@ struct WalletShell: View {
         .brambleHaptic(.selection, trigger: store.activeRecord?.id)
         .ledgerSigning()
         .environment(\.openCoordinationFlow, CoordinationNavigator { flows.append(.coordination($0)) })
+        .environment(\.showActivity, ActivityNavigator {
+            flows.removeAll()
+            store.tab = .activity
+        })
         .sheet(isPresented: $accountsOpen) {
             SkinProvider {
                 AccountsSheet(

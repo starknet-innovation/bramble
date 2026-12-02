@@ -15,6 +15,9 @@ struct SendFlowView: View {
     var manageTokens: () -> Void = { /* No action unless the shell wires the token list. */ }
     /// A journey already set up by its caller (Fund's "Fund from this wallet"); nil starts a fresh one.
     var prepared: SendFlowModel?
+    /// "View activity" when Send is not the top of the shell's stack (a sheet over another flow):
+    /// leaves every flow for Activity. Nil switches the tab and closes Send.
+    var leaveForActivity: (() -> Void)?
     @State private var model: SendFlowModel?
 
     var body: some View {
@@ -23,6 +26,7 @@ struct SendFlowView: View {
                 if let model {
                     FlowHeader(title: model.title, network: store.networkLabel) { back(model) }
                     SendStageView(model: model, manageTokens: manageTokens, done: { dismiss() }, viewActivity: {
+                        if let leaveForActivity { return leaveForActivity() }
                         store.tab = .activity
                         dismiss()
                     })

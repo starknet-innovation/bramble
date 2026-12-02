@@ -1,5 +1,11 @@
 // The Send journey's pure helpers, kept beside `SendFlowModel` so the model stays readable.
 extension SendFlowModel {
+    /// The receipt's finishing button (`#send-home`): "Back", or the deployment Send was opened for.
+    var finishLabel: String { completesDeployment ? SendCopy.exitDeployMultisig : SendCopy.back }
+
+    /// An unknown outcome did not fail, so the header names the operation only (the extension's).
+    var title: String { outcomeUnknown ? SendCopy.titleRecipient : Self.title(stage) }
+
     /// The flow header's title for each stage (`transferStageTitle`): authorizing, broadcasting
     /// and confirming all read "Sending".
     nonisolated static func title(_ stage: Stage) -> String {

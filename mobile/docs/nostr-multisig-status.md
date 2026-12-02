@@ -137,6 +137,9 @@ mainnet broadcast, no funds.
   account to the predicted address on STRK, prefilled with the funding minimum. It reuses
   `prepare_transfer` and the Send review; no new signing path. Unlike the side panel, it does not
   switch the active account: the plan names the source record and Send reads that record's balance.
+  Its exits are `bindTransferExits`: the receipt's finishing button reads "Deploy Multisignature
+  Account" (generated `send.exit.deployMultisig`) and, like closing Send, returns to Fund; "View
+  activity" closes every flow onto the Activity tab (iOS `showActivity`, Android `LocalShowActivity`).
 
 ### Not delivered
 

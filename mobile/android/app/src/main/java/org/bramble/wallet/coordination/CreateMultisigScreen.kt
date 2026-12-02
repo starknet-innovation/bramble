@@ -47,6 +47,7 @@ import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.makeMultisigDeployModel
 import org.bramble.wallet.send.DeployFlowModel
+import org.bramble.wallet.send.LocalShowActivity
 import org.bramble.wallet.send.SendFlowModel
 import org.bramble.wallet.send.SendScreen
 import org.bramble.wallet.ui.CopyButton
@@ -119,10 +120,11 @@ internal fun CreateMultisigScreen(
     val draft = remember { MultisigDraft() }
     LaunchedEffect(Unit) { load(store, draft, resumeId) }
     DisposableEffect(draft) { onDispose { draft.deploy?.close() } }
+    val showActivity = LocalShowActivity.current
     draft.funding?.let { funding ->
-        // Done, back and "View activity" all return to Fund, as the side panel's `completeTo`.
-        val close = { draft.funding = null }
-        SendScreen(store, back = close, viewActivity = close, prepared = funding)
+        // As `bindTransferExits`: the receipt's "Deploy Multisignature Account" and leaving Send
+        // return to Fund; "View activity" leaves the flow for the Activity tab.
+        SendScreen(store, back = { draft.funding = null }, viewActivity = showActivity, prepared = funding)
         return
     }
     Column(

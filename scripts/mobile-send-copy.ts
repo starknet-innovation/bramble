@@ -146,6 +146,8 @@ export const sendCopyEntries = (copy: Json): readonly (readonly [string, string]
     ["transactionLabel", at(success, "text", 1)],
     ["viewActivity", at(success, "text", 2)],
     ["back", at(success, "text", 3)],
+    // The same button when Send was opened to fund a multisig deployment (`bindTransferExits`).
+    ["exitDeployMultisig", sendMessages.en["send.exit.deployMultisig"]],
     ["copyTransactionHash", at(success, "ariaLabels", 0)],
     ["pendingKicker", at(pending, "text", 0)],
     ["pendingTitle", at(pending, "text", 1)],
