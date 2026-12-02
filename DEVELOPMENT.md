@@ -342,9 +342,10 @@ live rulesets to match** (drop any `release/*` ruleset, and delete the
 
 ### `main` — rulesets
 
-A bypass actor bypasses every rule in its ruleset, so the checks and the review
-requirement live in separate rulesets. Only the review one has a bypass list.
-Putting both in one ruleset would let the trusted team merge on red checks.
+A bypass actor bypasses every rule in its ruleset, so the checks, the review
+requirement and the review of the most sensitive paths live in three separate
+rulesets. Only `main-review` has a bypass list. Putting the checks in the same
+ruleset would let the trusted team merge on red checks.
 
 **`main-development` — applies to everyone, no bypass actors.**
 
@@ -367,6 +368,19 @@ Putting both in one ruleset would let the trusted team merge on red checks.
   directly. Add or remove a trusted developer by changing the team's
   membership, not the ruleset. No other bypass actor.
 
+**`main-sensitive-paths` — a second person on the CI and mainnet-key code, no
+bypass actors.**
+
+- **Required reviewer: one approval from a `wallet-merge-team` member** for any
+  PR that changes `.github/workflows/**` or `scripts/mainnet-e2e-workflow-*`.
+  GitHub does not count the author's own approval, so a second team member has
+  to read the change. Stale approvals are dismissed on push.
+- **Empty bypass list.** The trusted team's bypass on `main-review` does not
+  reach this ruleset, so nobody merges a change to those paths alone.
+- The required reviewer is a team because a ruleset cannot name CODEOWNERS for
+  a subset of paths. A code owner outside the team can review, but that
+  approval does not satisfy this rule.
+
 - **Require signed commits** if it is the org norm (`CONTRIBUTING.md` asks for
   signed commits).
 
@@ -374,12 +388,15 @@ The bypass applies to whoever merges, whoever wrote the PR. A team member can
 merge an outside contributor's or an agent's PR without an approval, so do not
 merge someone else's PR unreviewed.
 
-Two controls lose their second reader for a team member's PR. The mainnet E2E
-workflow pin (`scripts/mainnet-e2e-workflow-pin.ts`) is only a second-person
-control when a code owner reads the new hash, and the `v0.9.1` audit finding
-`MCW-V091-009` was closed on the basis that the ruleset had no bypass actors.
-The environment approval in `docs/MAINNET_E2E_CI.md` is now the only enforced
-check on code that holds the hot-wallet key.
+The mainnet E2E workflow pin (`scripts/mainnet-e2e-workflow-pin.ts`) is only a
+second-person control when someone else reads the new hash, and the `v0.9.1`
+audit finding `MCW-V091-009` was closed on the basis that the ruleset had no
+bypass actors. `main-sensitive-paths` keeps that second reader for the
+workflows and the pin scripts. It does not cover the rest of the code the
+mainnet job runs (the test suites and the wallet itself): a team member's
+change there can still reach `main` unreviewed, and for it the environment
+approval in `docs/MAINNET_E2E_CI.md` is the only enforced check before the code
+holds the hot-wallet key.
 
 ### Claude Approvals
 

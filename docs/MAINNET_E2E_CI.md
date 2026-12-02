@@ -47,9 +47,12 @@ The code in `execute` still runs with the key. That is the point of the test,
 and why the [maintainer setup](#maintainer-setup) requires an approval before
 each run. Merging into `main` takes one code-owner review (DEVELOPMENT.md)
 unless the author is in the `wallet-merge-team`, which may merge its own pull
-requests without one. The environment reviewer then decides that the code on
-`main` may hold the key, and for a team member's change that is the only
-enforced second reader.
+requests without one. A change to `.github/workflows/**` or
+`scripts/mainnet-e2e-workflow-*` is the exception: the `main-sensitive-paths`
+ruleset requires a second team member's approval and has no bypass. The
+environment reviewer then decides that the code on `main` may hold the key, and
+for a team member's change outside those paths that is the only enforced second
+reader.
 
 ## One RPC endpoint
 
@@ -131,10 +134,11 @@ secrets. **Do not fund the key until steps 1 to 3 are done.**
 
 1. Protect `main` with the rulesets in DEVELOPMENT.md (pull requests only,
    required checks, no force-push or deletion; the only bypass actor is the
-   `wallet-merge-team`, on the review rule alone). The run's code is whatever
-   is on `main`. A team member's change to it, and to the workflow pin, may
-   have had no review, so the approval in step 2 may be the only second check
-   before it holds the key. Keep that reviewer list to people who read what
+   `wallet-merge-team`, on the review rule alone; `main-sensitive-paths`
+   requires a second team member on the workflows and the workflow pin, with
+   no bypass). The run's code is whatever is on `main`. A team member's change
+   to the suites or the wallet may have had no review, so the approval in
+   step 2 may be the only second check before it holds the key. Keep that reviewer list to people who read what
    changed since the last approved run.
 2. Create the GitHub Environment `mainnet-e2e`:
    - deployment branches: **`main`** only;
