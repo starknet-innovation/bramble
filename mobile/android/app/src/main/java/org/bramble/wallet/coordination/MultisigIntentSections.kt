@@ -202,3 +202,15 @@ internal fun PasteSignature(
         }
     }
 }
+
+/** Hands [changed] the intent as stored now, so a refusal that marked it stale shows. */
+internal suspend fun rereadIntent(
+    store: WalletStore,
+    intent: MultisigIntent,
+    changed: (MultisigIntent) -> Unit,
+) {
+    store.coordination
+        .intents(intent.multisigId)
+        .firstOrNull { it.id == intent.id }
+        ?.let(changed)
+}

@@ -129,18 +129,6 @@ internal fun IntentCard(
     }
 }
 
-/** Hands [changed] the intent as stored now, so a refusal that marked it stale shows. */
-private suspend fun rereadIntent(
-    store: WalletStore,
-    intent: MultisigIntent,
-    changed: (MultisigIntent) -> Unit,
-) {
-    store.coordination
-        .intents(intent.multisigId)
-        .firstOrNull { it.id == intent.id }
-        ?.let(changed)
-}
-
 /**
  * What the card's review read says beside the intent: whether the chain's signers still match
  * ([fresh], null while reading), whether a stale intent has a fee-updated version stored, and
