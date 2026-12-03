@@ -1,7 +1,7 @@
 import BrambleCore
 import SwiftUI
 
-/// A self-paid shield (the extension's Send in shield mode, `transfer-mode.ts`): the amount, the
+/// A shield, self-paid or sponsored (the extension's Send in shield mode, `transfer-mode.ts`): the amount, the
 /// proving wait, "Review shield", the working wait, then the receipt. Copy is the extension's.
 struct Strk20ShieldView: View {
     @Environment(\.skin) private var skin
@@ -44,10 +44,27 @@ struct Strk20ShieldView: View {
         case let .review(review):
             ShieldReviewCard(review: review, edit: model.edit) { Task { await model.confirm() } }
 
+        case let .sponsoredReview(review):
+            SponsoredShieldReviewCard(review: review, edit: model.edit) { Task { await model.confirm() } }
+
         case .working:
             VStack(spacing: BrambleSpace.lg) {
                 ProgressView().controlSize(.large)
                 PrivacyHeading(title: PrivacyCopy.shieldWorking)
+            }
+
+        case let .submitted(hash):
+            // Send's pending receipt: the sponsor's relay answered with a hash; Activity settles it.
+            SendOutcomeLayout(
+                icon: .refresh,
+                tint: skin.accent,
+                kicker: SendCopy.pendingKicker,
+                title: SendCopy.pendingTitle,
+                message: SendCopy.pendingBody,
+                hash: hash
+            ) {
+                PillButton(SendCopy.viewActivity, icon: .activity, action: viewActivity)
+                PillButton(PrivacyCopy.backToWallet, kind: .secondary, action: leave)
             }
 
         case let .success(receipt):
@@ -113,6 +130,49 @@ private struct ShieldReviewCard: View {
                 PrivacyCopy.reviewPoolFee,
                 PrivacyCopy.reviewPoolFeeValue.replacingOccurrences(of: "{amount}", with: poolFee)
             ))
+        }
+        return rows
+    }
+}
+
+/// The sponsored "Review shield" (`transfer-review-routes.ts`, `sponsoredFeeHtml`): the same card
+/// with a Cost box that attributes every charge to the sponsor, so "free" never hides one.
+private struct SponsoredShieldReviewCard: View {
+    @Environment(\.skin) private var skin
+    let review: Strk20SponsoredShieldReview
+    let edit: () -> Void
+    let confirm: () -> Void
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: BrambleMetrics.SendReview.stackGap) {
+            PrivacyHeading(title: PrivacyCopy.shieldReviewTitle)
+            SendReceipt(rows: [.init(PrivacyCopy.reviewAmount, "\(review.amount) \(review.tokenSymbol)")])
+            if review.activates {
+                Text(PrivacyCopy.reviewRegistrationPublic)
+                    .brambleText(BrambleTypeScale.caption)
+                    .foregroundStyle(skin.muted)
+            }
+            Eyebrow(text: PrivacyCopy.reviewCost)
+            SendReceipt(rows: cost)
+            Text(PrivacyCopy.shieldNote).brambleText(BrambleTypeScale.caption).foregroundStyle(skin.muted)
+            PillButton(PrivacyCopy.shieldConfirm, icon: .shield, wrapsTitle: true, action: confirm)
+            PillButton(SendCopy.back, kind: .secondary, action: edit)
+        }
+    }
+
+    private var cost: [SendReceipt.Row] {
+        let paid = { (amount: String) in
+            PrivacyCopy.feeAmountPaidBy
+                .replacingOccurrences(of: "{amount}", with: amount)
+                .replacingOccurrences(of: "{sponsor}", with: review.sponsor)
+        }
+        let fee = PrivacyCopy.feePaidBy.replacingOccurrences(of: "{sponsor}", with: review.sponsor)
+        var rows = [SendReceipt.Row(PrivacyCopy.feeFee, fee)]
+        if let pool = Strk20Activation.strk(fri: review.poolFeeFri) {
+            rows.append(.init(PrivacyCopy.feePool, paid(pool)))
+        }
+        if let estimate = review.estimatedNetworkFeeFri.flatMap(Strk20Activation.strk(fri:)) {
+            rows.append(.init(PrivacyCopy.feeEstimated, paid(estimate)))
         }
         return rows
     }
