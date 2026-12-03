@@ -33,14 +33,13 @@ final class Strk20ProofDriverTests: XCTestCase {
         XCTAssertFalse(Strk20ProofDriver.allowed(try XCTUnwrap(URL(string: gateway + "prover")), gateway: nil))
     }
 
-    func testTheDebugSwitchTurnsOnRegistrationAndShieldOnly() {
-        let core = privacyCapabilities()
-        XCTAssertEqual(PrivacyWrites.capabilities(arguments: []), core)
+    func testTheDebugSwitchTurnsOnEveryWrite() {
+        XCTAssertEqual(PrivacyWrites.capabilities(arguments: []), privacyCapabilities())
         let granted = PrivacyWrites.capabilities(arguments: [PrivacyWrites.argument])
-        XCTAssertTrue(granted.canRegister)
-        XCTAssertTrue(granted.canShield)
-        XCTAssertEqual(granted.canSendPrivately, core.canSendPrivately)
-        XCTAssertEqual(granted.canUnshield, core.canUnshield)
+        XCTAssertEqual(
+            granted,
+            PrivacyCapabilities(canRegister: true, canShield: true, canSendPrivately: true, canUnshield: true)
+        )
     }
 
     func testAPostOutsideTheGatewayIsNeverSentAndItsBodyIsWiped() async throws {
@@ -98,6 +97,7 @@ final class Strk20ProofDriverTests: XCTestCase {
         let endpoint = try RpcEndpoint(network: mainnet(), transport: fixture)
         let driver = Strk20ProofDriver(endpoint: endpoint, network: .mainnet, privacy: fixture)
         let session = try core.prepareStrk20Registration(accountId: account)
+        let writes = FixturePrivacyTransport.writes.value
         guard case let .review(plan) = try await driver.prepare(session) else {
             XCTFail("a registration ends at the send plan's review")
             return
@@ -106,7 +106,7 @@ final class Strk20ProofDriverTests: XCTestCase {
         let step = try await send.run(from: .start)
         XCTAssertEqual(step, .review)
         XCTAssertNotNil(plan.currentReview()?.fee)
-        XCTAssertEqual(FixturePrivacyTransport.writes.value, 0)
+        XCTAssertEqual(FixturePrivacyTransport.writes.value, writes)
         plan.cancel()
     }
 

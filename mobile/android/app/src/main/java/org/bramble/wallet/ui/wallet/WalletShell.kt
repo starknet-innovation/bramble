@@ -93,6 +93,7 @@ fun WalletShell(store: WalletStore) {
         push(Flow.SWAP)
     }
     BackHandler(enabled = flows.isNotEmpty()) { pop() }
+    CloseStaleSpend(store)
 
     val flow = flows.lastOrNull()
     if (flow != null) {
@@ -297,7 +298,12 @@ private fun PortfolioFlowScreen(
 
         else -> {
             org.bramble.wallet.privacy
-                .PrivacyJourneyScreen(store, chooseNetwork = { push(Flow.NETWORK) }, back = pop)
+                .PrivacyJourneyScreen(
+                    store,
+                    chooseNetwork = { push(Flow.NETWORK) },
+                    back = pop,
+                    viewActivity = arguments.showActivity,
+                )
         }
     }
 }

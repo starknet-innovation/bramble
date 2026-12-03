@@ -1,5 +1,6 @@
 package org.bramble.wallet.privacy
 
+import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
@@ -11,6 +12,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -24,6 +26,7 @@ import org.bramble.core.NetworkId
 import org.bramble.core.PrivacyBlocker
 import org.bramble.core.PrivacyEntry
 import org.bramble.core.PrivacyReading
+import org.bramble.core.PrivacyRegistration
 import org.bramble.core.privacyEntry
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleControl
@@ -36,6 +39,8 @@ import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.TaskList
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.refreshBalances
+import org.bramble.wallet.send.RpcEndpoint
 import org.bramble.wallet.strkFunded
 
 /**
@@ -136,6 +141,76 @@ suspend fun WalletStore.refreshPrivacy() {
     portfolio.setPrivacy(privacy.reading, privacy.state)
 }
 
+/** Whether the journey should activate: a settled unregistered reading, and a build that registers. */
+private fun WalletStore.activates(): Boolean =
+    privacy.reading == PrivacyReading.Settled(PrivacyRegistration.UNREGISTERED) &&
+        PrivacyWrites.capabilities.canRegister
+
+/**
+ * Activation for the active account, over the store's RPC transport (a fixture node in
+ * instrumented tests). Its plan is tracked, so a lock closes it; an accepted registration
+ * re-reads the private balances. Null while locked.
+ */
+fun WalletStore.makeActivation(): Strk20Activation? {
+    val account = activeRecord ?: return null
+    val info = networkInfo
+    val transport = rpc.transport
+    val core = walletCore
+    return Strk20Activation(
+        prepare = { core.prepareStrk20Registration(account.id) },
+        network = info,
+        proof = {
+            Strk20ProofDriver(
+                RpcEndpoint(info, transport),
+                info.network,
+                { SystemClock.elapsedRealtime().toULong() },
+            )
+        },
+        reading = privacy.state,
+        track = { plans += it },
+        registered = { refreshPrivacy() },
+    )
+}
+
+/**
+ * Where Unsupported means "open the shield": a token screen's Shield (whose first shield also
+ * activates), or a registered account; only when the build offers shielding.
+ */
+private fun WalletStore.opensShield(token: String?): Strk20Shield? =
+    makeShield(token).takeIf {
+        PrivacyWrites.capabilities.canShield &&
+            (token != null || privacy.reading == PrivacyReading.Settled(PrivacyRegistration.REGISTERED))
+    }
+
+/**
+ * A self-paid shield of [tokenAddress] (STRK when null) for the active account; null while locked
+ * or for a token this network does not bundle. Its plan is tracked, so a lock closes it.
+ */
+fun WalletStore.makeShield(tokenAddress: String?): Strk20Shield? {
+    val account = activeRecord
+    val info = networkInfo
+    val token = info.tokens.firstOrNull { tokenAddress?.equals(it.address, ignoreCase = true) ?: (it.symbol == "STRK") }
+    if (account == null || token == null) return null
+    val transport = rpc.transport
+    val core = walletCore
+    return Strk20Shield(
+        token,
+        prepare = { amount -> core.prepareStrk20Shield(account.id, token.address, amount, null) },
+        proof = {
+            Strk20ProofDriver(
+                RpcEndpoint(info, transport),
+                info.network,
+                { SystemClock.elapsedRealtime().toULong() },
+            )
+        },
+        track = { shieldPlans += it },
+        shielded = {
+            refreshPrivacy()
+            refreshBalances()
+        },
+    )
+}
+
 /** The journey for the active account, from the store's deployment and privacy reading. */
 suspend fun WalletStore.privacyJourney(): PrivacyJourneyBlock {
     val account = activeRecord ?: return PrivacyJourneyBlock(PrivacyBlocker.SERVICE, PrivacyCopy.blockedServiceTitle)
@@ -161,12 +236,39 @@ fun PrivacyJourneyScreen(
     store: WalletStore,
     chooseNetwork: () -> Unit,
     back: () -> Unit,
+    viewActivity: () -> Unit = back,
 ) {
+    store.spend?.let { return SpendJourney(store, it, back, viewActivity) }
     var attempt by remember { mutableIntStateOf(0) }
     var block by remember { mutableStateOf<PrivacyJourneyBlock?>(null) }
+    var activation by remember { mutableStateOf<Strk20Activation?>(null) }
+    var shield by remember { mutableStateOf<Strk20Shield?>(null) }
+    DisposableEffect(Unit) {
+        onDispose {
+            activation?.close()
+            shield?.close()
+        }
+    }
     LaunchedEffect(attempt) {
         block = null
-        block = store.privacyJourney()
+        val token = store.shieldToken
+        store.shieldToken = null
+        val stop = store.privacyJourney()
+        shield = store.opensShield(token).takeIf { stop.blocker == PrivacyBlocker.UNSUPPORTED }
+        // The core folds "activate" into Unsupported (docs/privacy.md §11): an unregistered
+        // reading there is activation, offered when the build allows it.
+        val started =
+            store.makeActivation().takeIf {
+                shield == null &&
+                    stop.blocker == PrivacyBlocker.UNSUPPORTED &&
+                    store.activates()
+            }
+        if (started == null) {
+            block = stop
+        } else {
+            activation = started
+            started.start()
+        }
     }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
@@ -174,7 +276,13 @@ fun PrivacyJourneyScreen(
     ) {
         FlowHeader(PrivacyCopy.headerJourney, subtitle = "STRK", network = store.networkLabel, back = back)
         val current = block
-        if (current == null) {
+        val running = activation
+        val shielding = shield
+        if (shielding != null) {
+            Strk20ShieldScreen(shielding, leave = back, viewActivity = viewActivity)
+        } else if (running != null) {
+            ActivationScreen(running, leave = back, viewActivity = viewActivity)
+        } else if (current == null) {
             Preparing(back)
         } else {
             PrivacyBlockedScreen(
