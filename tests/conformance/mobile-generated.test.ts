@@ -36,6 +36,7 @@ import {
   SEND_COPY_KOTLIN_PATH,
   SEND_COPY_SWIFT_PATH,
 } from "../../scripts/mobile-send-copy";
+import { renderStrk20Activity, STRK20_ACTIVITY_PATH } from "../../scripts/mobile-strk20-activity";
 import { renderStrk20Invoke, STRK20_INVOKE_PATH } from "../../scripts/mobile-strk20-invoke";
 import { renderStrk20Jobs, STRK20_JOBS_PATH } from "../../scripts/mobile-strk20-jobs";
 import { renderStrk20Multisig, STRK20_MULTISIG_PATH } from "../../scripts/mobile-strk20-multisig";
@@ -250,6 +251,10 @@ describe("mobile privacy parity", () => {
 
   test("the committed STRK20 relay vectors are what the extension sends today", async () => {
     expect(await readFile(STRK20_RELAY_PATH, "utf8")).toBe(await renderStrk20Relay());
+  });
+
+  test("the committed STRK20 activity rows are what the extension's background records today", async () => {
+    expect(await readFile(STRK20_ACTIVITY_PATH, "utf8")).toBe(await renderStrk20Activity());
   });
 
   test("the committed STRK20 multisig relay rounds are what the extension's background does today", async () => {
