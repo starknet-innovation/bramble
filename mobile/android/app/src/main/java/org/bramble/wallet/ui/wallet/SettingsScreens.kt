@@ -44,6 +44,8 @@ import org.bramble.wallet.design.SegmentedControl
 import org.bramble.wallet.design.ThemeChoice
 import org.bramble.wallet.design.fillPress
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.privacy.PrivacyCopy
+import org.bramble.wallet.privacy.PrivacyWrites
 import org.bramble.wallet.securityCopy
 import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.setTheme
@@ -74,6 +76,9 @@ fun SettingsHubScreen(
         Eyebrow(SendCopy.settingsThisAccount)
         MenuGroup {
             MenuRow(BrambleIconName.ROCKET, SendCopy.settingsDeployRow) { open(Flow.DEPLOY) }
+            if (PrivacyWrites.anyWrite) {
+                MenuRow(BrambleIconName.LOCK, PrivacyCopy.unlockTitle) { open(Flow.PRIVACY_UNLOCK) }
+            }
         }
         Eyebrow(AllowanceCopy.settingsSection)
         MenuGroup {

@@ -3,6 +3,7 @@ package org.bramble.wallet.privacy
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.Job
 import org.bramble.core.NetworkInfo
 import org.bramble.core.PrivacyReading
 import org.bramble.core.PrivacyState
@@ -19,6 +20,9 @@ import org.bramble.core.privacyConfigured
  * that finishes after a reset is dropped, and the core ignores a reading from another network.
  */
 class PrivacyModel {
+    /** The running settle poll (`settlePrivacy`); [reset] (lock, account or network change) cancels it. */
+    internal var settle: Job? = null
+
     /** The reading's phase for the UI (idle, loading, settled, failed, or unconfigured). */
     var reading by mutableStateOf<PrivacyReading>(PrivacyReading.Idle)
         private set
@@ -38,14 +42,24 @@ class PrivacyModel {
         if (accountId == null || scope != Pair(network, accountId)) reset()
     }
 
-    /** Closes any running plan and drops the reading; a read still in flight is then discarded. */
+    /** Stops the settle poll, closes any running plan and drops the reading; a read in flight is discarded. */
     fun reset() {
-        plan?.cancel()
-        plan = null
-        generation += 1
+        settle?.cancel()
+        settle = null
+        clear()
+    }
+
+    private fun clear() {
+        cancelRead()
         reading = PrivacyReading.Idle
         state = null
         scope = null
+    }
+
+    private fun cancelRead() {
+        plan?.cancel()
+        plan = null
+        generation += 1
     }
 
     /** Reads one account record's private balances; an unrouted network settles as `Unconfigured`. */
@@ -53,14 +67,17 @@ class PrivacyModel {
         core: WalletCore,
         network: NetworkInfo,
         accountId: String,
+        quiet: Boolean = false,
     ) {
-        reset()
+        // A quiet re-read (the settle poll) keeps the reading on screen and applies only a success,
+        // as the extension's settle poll does.
+        if (quiet) cancelRead() else clear()
         val scope = generation
         this.scope = Pair(network.network, accountId)
         if (!privacyConfigured(network.network)) {
             reading = PrivacyReading.Unconfigured
         } else {
-            read(core, network, accountId, scope)
+            read(core, network, accountId, scope, quiet)
         }
     }
 
@@ -70,21 +87,22 @@ class PrivacyModel {
         network: NetworkInfo,
         accountId: String,
         ticket: Int,
+        quiet: Boolean,
     ) {
         val prepared = runCatching { core.preparePrivacyRead(accountId) }.getOrNull()
         if (prepared == null) {
-            reading = PrivacyReading.Failed
+            if (!quiet) reading = PrivacyReading.Failed
             return
         }
         plan = prepared
-        reading = PrivacyReading.Loading
+        if (!quiet) reading = PrivacyReading.Loading
         val step = runCatching { PrivacyDriver(prepared, network).run() }.getOrNull()
         if (ticket != generation) return
         plan = null
         if (step is PrivacyStep.Finished) {
             state = step.state
             reading = PrivacyReading.Settled(step.state.registration)
-        } else {
+        } else if (!quiet) {
             reading = PrivacyReading.Failed
         }
     }
