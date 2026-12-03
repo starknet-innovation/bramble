@@ -295,7 +295,7 @@ final class Strk20Activation {
         .NotConfigured: "Private balances are not configured for this network"
     ]
 
-    private static func amountCopy(_ reason: SendAmountError) -> String {
+    static func amountCopy(_ reason: SendAmountError) -> String {
         switch reason {
         case .notPositive:
             SendCopy.amountGate

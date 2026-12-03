@@ -238,6 +238,7 @@ fun PrivacyJourneyScreen(
     back: () -> Unit,
     viewActivity: () -> Unit = back,
 ) {
+    store.spend?.let { return SpendJourney(store, it, back, viewActivity) }
     var attempt by remember { mutableIntStateOf(0) }
     var block by remember { mutableStateOf<PrivacyJourneyBlock?>(null) }
     var activation by remember { mutableStateOf<Strk20Activation?>(null) }

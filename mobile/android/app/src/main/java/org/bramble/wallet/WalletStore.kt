@@ -94,6 +94,12 @@ class WalletStore(
     internal var shieldToken: String? = null
 
     /**
+     * The private spend a token screen's Unshield opened ([openSpend]). Held here, not in the
+     * screen, so it survives recreation; the journey shows it while set. Closed on lock.
+     */
+    internal var spend: org.bramble.wallet.privacy.Strk20Spend? by mutableStateOf(null)
+
+    /**
      * Chain reads for deployment state, deployment and activity observation. HTTPS in the app;
      * instrumented tests swap in an offline fixture node before the wallet opens. Replaceable
      * only in a debug build; a release build refuses.
@@ -282,6 +288,8 @@ class WalletStore(
         plans.clear()
         shieldPlans.forEach { it.cancel() }
         shieldPlans.clear()
+        spend?.close()
+        spend = null
         LedgerSigner.shared?.close()
         deployment = DeploymentState.UNKNOWN
         observationTicker?.cancel()

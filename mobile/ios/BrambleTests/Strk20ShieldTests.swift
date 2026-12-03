@@ -25,11 +25,10 @@ final class Strk20ShieldTests: XCTestCase {
         return model
     }
 
-    /// The fixture's pool key ("0x7") is not this account's viewing key: the core refuses it as
-    /// a foreign registration before any review. (A registered shield's review needs the real
-    /// key, which never leaves the core; the first-shield case below covers the shield plan.)
+    /// A pool key ("0x7") that is not this account's viewing key: the core refuses it as a
+    /// foreign registration before any review.
     func testAPoolKeyThatIsNotThisAccountsIsRefused() async throws {
-        let model = try shield(scenario: "registered")
+        let model = try shield(scenario: "foreign")
         await model.review()
         guard case .failure(_, unknown: false, _) = model.stage else {
             XCTFail("expected a refusal, got \(model.stage)")

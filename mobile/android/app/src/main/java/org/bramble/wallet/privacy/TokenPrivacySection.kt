@@ -55,9 +55,12 @@ fun TokenPrivacySection(
 ) {
     val skin = LocalSkin.current
     val detail = store.tokenDetailPrivacyFor(tokenAddress)
-    // Opens the journey on this token's shield.
-    val shieldThis = {
-        store.shieldToken = tokenAddress
+    // Hands this token to the journey: its shield, or (spend) its unshield.
+    val handOff = { spend: Boolean ->
+        if (spend) store.openSpend(tokenAddress)
+        // A spend that cannot open (a token this network does not bundle) ends on the shield's
+        // blocker for the same token, never on a STRK shield.
+        if (!spend || store.spend == null) store.shieldToken = tokenAddress
         journey()
     }
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
@@ -85,7 +88,7 @@ fun TokenPrivacySection(
                     PrivacyCopy.detailShieldFirst,
                     icon = BrambleIconName.SHIELD,
                     enabled = capabilities.canShield,
-                    onClick = shieldThis,
+                    onClick = { handOff(false) },
                 )
                 if (!capabilities.canShield) {
                     Text(PrivacyCopy.unsupportedTitle, color = skin.muted, style = textStyle(BrambleTypeScale.label))
@@ -95,20 +98,20 @@ fun TokenPrivacySection(
             DetailAction.SHIELD_UNSHIELD -> {
                 val capabilities = PrivacyWrites.capabilities
                 Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
-                    // Unshielding is not built on mobile: the capability keeps it disabled.
                     PillButton(
                         PrivacyCopy.detailShield,
                         modifier = Modifier.weight(1f),
                         icon = BrambleIconName.SHIELD,
                         enabled = capabilities.canShield,
-                        onClick = shieldThis,
+                        onClick = { handOff(false) },
                     )
                     PillButton(
                         PrivacyCopy.detailUnshield,
                         modifier = Modifier.weight(1f),
                         kind = PillKind.SECONDARY,
                         enabled = capabilities.canUnshield,
-                    ) {}
+                        onClick = { handOff(true) },
+                    )
                 }
                 if (!capabilities.canUnshield) {
                     Text(PrivacyCopy.unsupportedTitle, color = skin.muted, style = textStyle(BrambleTypeScale.label))
