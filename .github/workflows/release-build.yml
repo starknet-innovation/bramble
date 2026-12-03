@@ -1,11 +1,9 @@
 name: Release build
 
-# Reusable release build (issue #58/#59/#60). Called by both release paths so
-# the heavy pipeline is defined once:
-#   - release.yml       — a human `vX.Y.Z` tag push, or a manual Chrome Web
-#                         Store dispatch (create_release=false, build only).
-#   - auto-release.yml  — a release/hotfix branch merged into `main`, which
-#                         computes the version, creates the tag, then calls this.
+# Reusable release build (issue #58/#59/#60), called by release.yml for a
+# maintainer's `vX.Y.Z` tag push on a `main` commit, or for a manual Chrome Web
+# Store dispatch (create_release=false, build only). The caller has already
+# verified that the tag's commit is reachable from `main`.
 #
 # It builds and packages the extension exactly as CI does, asserts the tag
 # matches the single-source version, and derives release notes from
@@ -106,8 +104,8 @@ jobs:
       - name: Verify checksum file
         working-directory: artifacts
         run: sha256sum -c ./*.zip.sha256
-      # Release notes (issue #60): prefer the CHANGELOG.md section maintained on
-      # the release branch; fall back to a deterministic section generated from
+      # Release notes (issue #60): prefer the CHANGELOG.md section added by the
+      # version-bump PR on main; fall back to a deterministic section generated from
       # the commit range since the previous tag. Both go through the same tested
       # generator (scripts/generate-changelog.ts). TAG is passed via env (never
       # interpolated into the shell) and is a workflow input, not event data.

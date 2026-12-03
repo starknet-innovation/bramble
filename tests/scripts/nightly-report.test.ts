@@ -18,7 +18,7 @@ const loadScript = async (): Promise<string> => {
 };
 
 const GREEN = {
-  BRANCH: "release/v1.2",
+  REVISION: "a".repeat(40),
   VENDOR: "success",
   BUILD: "success",
   AUDIT: "success",
@@ -86,6 +86,9 @@ describe("nightly report", () => {
       issues,
     );
     expect(issues).toHaveLength(1);
+    // One tracking issue for main; the run names the exact commit it tested.
+    expect(issues[0]?.title).toBe("Nightly: main — failing checks");
+    expect(first.summary).toContain(`Nightly run for \`main\` at \`${"a".repeat(40)}\``);
     expect(first.summary).toContain(
       "### New failures\n- Full E2E (Playwright) (failure)\n- `a.e2e.ts › sends`",
     );
@@ -121,10 +124,10 @@ describe("nightly report", () => {
     );
   });
 
-  test("the Firefox smoke blocks promotion, and so does a missing result", async () => {
+  test("the Firefox smoke blocks a release, and so does a missing result", async () => {
     const failed = await run({ FIREFOX_SMOKE: "failure" }, []);
     expect(failed.summary).toContain("### New failures\n- Firefox smoke (failure)");
-    expect(failed.summary).toContain("Do not promote this branch");
+    expect(failed.summary).toContain("Do not cut a release from `main` until it is green.");
     // A branch whose nightly job died before the step reports no outcome at all.
     const missing = await run({ FIREFOX_SMOKE: "" }, []);
     expect(missing.summary).toContain("- Firefox smoke (no result)");
