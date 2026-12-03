@@ -30,7 +30,8 @@ name: CI
 #                        already ran everything else in `check` on this commit.
 #                        And the Playwright E2E suite does not run: the author
 #                        runs `bun run test:e2e` locally and reports the result
-#                        in the PR (AGENTS.md, "Before you open a PR"). Fork
+#                        in the PR's Checks section, which pr-checklist.yml
+#                        requires (AGENTS.md, "Before you open a PR"). Fork
 #                        PRs skip it (the self-hosted runner never executes
 #                        fork code); their merge commit is validated by the
 #                        push run on `main`.
@@ -99,12 +100,6 @@ jobs:
             //    serves (`#N` or `Closes/Fixes/Resolves #N`).
             if (!/#\d+\b/.test(text)) {
               warn("Linked-issue (advisory): no `#N` issue reference in the title or body. Link the issue this PR serves (`Closes #N`).");
-            }
-
-            // 3. Local-E2E advisory. Pull-request CI does not run the Playwright
-            //    suite; the author runs it and ticks the template's box.
-            if (!/- \[x\] `bun run test:e2e` passes/i.test(pr.body || "")) {
-              warn("Local E2E (advisory): the `bun run test:e2e` passes box is not ticked. CI does not run E2E on pull requests: run it locally and tick the box, or say in the PR why it does not apply.");
             }
 
             const s = core.summary.addHeading("PR advisories", 3);

@@ -14,8 +14,17 @@
 
 ## Checks
 
+<!--
+REQUIRED. The `pr-checklist` check fails this PR until every box below is
+ticked, or has "N/A: <reason>" on the same line (e.g. "N/A: docs-only").
+Tick a box only after you ran that command on the commit you pushed, and
+re-run after any later code change. CI does not run E2E on pull requests:
+your local run is the only one before merge. A false tick is a breach of
+trust and grounds to revert the PR.
+-->
+
 - [ ] `bun run check` passes
-- [ ] `bun run test:e2e` passes <!-- CI does not run E2E on pull requests: run it locally (`bun run test:e2e:build`) and tick this, or say why it does not apply. -->
+- [ ] `bun run test:e2e` passes (`bun run test:e2e:build`)
 - [ ] Tests are included for the behavior changed (storage/permissions/signing/migration changes require tests)
 - [ ] No lint or type suppressions added (`@ts-ignore`, `biome-ignore`, etc.)
 - [ ] All changed files stay under the 500-line cap

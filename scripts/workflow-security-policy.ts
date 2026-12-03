@@ -19,7 +19,7 @@ import { mainnetE2eWorkflowFailures } from "./mainnet-e2e-workflow-policy";
 import { releaseProvenanceFailures } from "./release-provenance-policy";
 import { dynamicExecutionFailures } from "./vendor-pin-policy";
 import { websiteDeployFailures } from "./website-deploy-policy";
-import { ciFailures } from "./workflow-ci-policy";
+import { ciFailures, prChecklistFailures } from "./workflow-ci-policy";
 import {
   credentialBoundaryFailures,
   pinnedWorkflowPresenceFailures,
@@ -405,6 +405,7 @@ const NAMED_POLICIES: Readonly<Record<string, (source: string) => string[]>> = {
   [LEDGER_E2E_WORKFLOW]: ledgerE2eWorkflowFailures,
   "mainnet-e2e.yml": mainnetE2eWorkflowFailures,
   "nightly.yml": nightlyFailures,
+  "pr-checklist.yml": prChecklistFailures,
   "release-build.yml": releaseBuildFailures,
   "release.yml": releaseFailures,
 };

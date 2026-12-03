@@ -10,7 +10,8 @@
  * extension, and a PR run may replace `bun run check` only with
  * `check:vendored`, the part of it the fast gates cannot run. Pull requests do
  * not run the E2E suite (the author runs it locally and reports it), so the
- * push to `main` must, and `pr-guards` warns when the report is missing.
+ * push to `main` must, and `pr-checklist.yml` fails a PR whose Checks section
+ * is not fully ticked or marked N/A.
  */
 import { forbidText, jobBody, requireText } from "./workflow-policy-text";
 
@@ -150,12 +151,6 @@ export const ciFailures = (source: string): string[] => {
   );
   requireText(
     failures,
-    guards,
-    "- \\[x\\] `bun run test:e2e` passes",
-    "pr-guards must warn when a pull request does not report a local E2E run",
-  );
-  requireText(
-    failures,
     validation,
     "\n    timeout-minutes: 45\n",
     "release-validation must keep a timeout so a hung run cannot hold the self-hosted runner",
@@ -171,6 +166,40 @@ export const ciFailures = (source: string): string[] => {
     validation,
     "persist-credentials: false",
     "self-hosted release validation must not leave the checkout token in .git/config",
+  );
+  return failures;
+};
+
+/**
+ * Returns every way `source` (the text of `pr-checklist.yml`) stops failing a
+ * pull request whose Checks section is incomplete. The job must re-run on a
+ * body edit, never skip (a skipped required check passes), fail through
+ * `setFailed`, and hold no token scopes since it reads only the event payload.
+ */
+export const prChecklistFailures = (source: string): string[] => {
+  const failures: string[] = [];
+  const job = jobBody(source, "pr-checklist");
+  requireText(
+    failures,
+    source,
+    "types: [opened, edited, synchronize, reopened]\n    branches: [main]\n",
+    "pr-checklist must re-run when the PR body is edited",
+  );
+  if (job === "" || job.includes("\n    if:") || job.includes("continue-on-error")) {
+    failures.push("pr-checklist is a required gate and must never report a skip");
+  }
+  requireText(
+    failures,
+    job,
+    "if (open.length > 0) {\n              core.setFailed(",
+    "pr-checklist must fail a PR whose Checks section is incomplete",
+  );
+  requireText(failures, job, "\n    permissions: {}\n", "pr-checklist must hold no token scopes");
+  forbidText(
+    failures,
+    source,
+    "actions/checkout",
+    "pr-checklist must read the PR body from the event and never check out pull request code",
   );
   return failures;
 };

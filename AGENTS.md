@@ -95,17 +95,22 @@ Trunk-based: `main` is the only long-lived branch and is always releasable. Full
 
 ## Before you open a PR
 
-CI trusts the author for the slow half. These are yours to run, and to report truthfully:
+CI trusts the author for the slow half. These are yours to run, and to report truthfully.
+**The `pr-checklist` check blocks the merge until every box in the PR's Checks section is
+ticked or marked `N/A: <reason>`.** It cannot see whether you ran anything; that is on you.
 
 - Run `bun run check`. Finish with the full command, not only the narrower loops.
 - Run `bun run test:e2e:build` (build + extension E2E) whenever the change can affect the
   extension: anything under `apps/extension`, `packages`, `tests/e2e`, the build or packaging
   scripts, or dependencies. No CI job runs E2E before merge, so a skipped local run means the
   first run is on `main`.
-- Report it in the PR's Checks section. Tick `bun run test:e2e passes` only after a passing run
-  on the commit you pushed; re-run after any later change to code. If you did not run it, leave
-  the box unticked and say why (a docs-only change, or an offline sandbox without the vendored
-  outputs). Never tick a box for a command you did not run.
+- Report it in the PR's Checks section. Tick a box only after a passing run of that command on
+  the commit you pushed; re-run after any later change to code. If a box truly does not apply,
+  leave it unticked and append `N/A: <reason>` on the same line (a docs-only change, or an offline
+  sandbox without the vendored outputs). "Did not get to it" is not a reason: run it.
+- **Never tick a box for a command you did not run, or that failed.** A false tick is the most
+  serious mistake an agent can make in this repository: it ships unverified code to `main` under
+  a claim that it was verified. If you cannot run a check, say so plainly.
 - A failing E2E is a failing gate: fix it before asking for review, do not retry until it passes.
 
 ## Layout

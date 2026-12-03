@@ -1,0 +1,57 @@
+name: PR checklist
+
+# Fails a pull request until every box in the template's Checks section is
+# ticked, or carries `N/A: <reason>` on the same line. Pull-request CI does not
+# run E2E, so this is what holds the author to reporting the local run.
+#
+# A separate workflow so it can re-run on `edited` (ticking a box is an edit)
+# without bringing `edited` into ci.yml, where a skipped re-run of a required
+# job would replace a failure with a pass. This job has no `if:`, so it never
+# skips. It reads only the event payload: no checkout, no token scopes on the
+# job, and the untrusted body is parsed in JS, never interpolated into a shell.
+# Fork PRs are safe on the `pull_request` trigger.
+#
+# A tick is a claim, not proof. The push to `main` and the nightly still run
+# the full suite, and a false tick is a review matter (AGENTS.md).
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    branches: [main]
+
+concurrency:
+  group: pr-checklist-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pr-checklist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const body = (context.payload.pull_request.body || "").replace(/\r\n/g, "\n");
+            const section = body.match(/^## Checks\n([\s\S]*?)(?=^## |(?![\s\S]))/m);
+            if (!section) {
+              core.setFailed("The PR body has no `## Checks` section. Restore it from .github/PULL_REQUEST_TEMPLATE.md.");
+              return;
+            }
+            const boxes = section[1].split("\n").filter((line) => /^\s*- \[[ xX]\]/.test(line));
+            if (boxes.length === 0) {
+              core.setFailed("The `## Checks` section has no checkboxes. Restore it from .github/PULL_REQUEST_TEMPLATE.md.");
+              return;
+            }
+            const open = boxes.filter((line) => /^\s*- \[ \]/.test(line) && !/N\/A:\s*\S/.test(line));
+            for (const line of open) {
+              core.error(`Unticked: ${line.trim().slice(0, 200)}`);
+            }
+            if (open.length > 0) {
+              core.setFailed(
+                `${open.length} Checks item(s) are neither ticked nor marked N/A. Run each one and tick it, or add "N/A: <reason>" on the same line. Never tick a command you did not run.`,
+              );
+            }
