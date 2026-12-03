@@ -33,14 +33,13 @@ final class Strk20ProofDriverTests: XCTestCase {
         XCTAssertFalse(Strk20ProofDriver.allowed(try XCTUnwrap(URL(string: gateway + "prover")), gateway: nil))
     }
 
-    func testTheDebugSwitchTurnsOnRegistrationAndShieldOnly() {
-        let core = privacyCapabilities()
-        XCTAssertEqual(PrivacyWrites.capabilities(arguments: []), core)
+    func testTheDebugSwitchTurnsOnEveryWrite() {
+        XCTAssertEqual(PrivacyWrites.capabilities(arguments: []), privacyCapabilities())
         let granted = PrivacyWrites.capabilities(arguments: [PrivacyWrites.argument])
-        XCTAssertTrue(granted.canRegister)
-        XCTAssertTrue(granted.canShield)
-        XCTAssertEqual(granted.canSendPrivately, core.canSendPrivately)
-        XCTAssertEqual(granted.canUnshield, core.canUnshield)
+        XCTAssertEqual(
+            granted,
+            PrivacyCapabilities(canRegister: true, canShield: true, canSendPrivately: true, canUnshield: true)
+        )
     }
 
     func testAPostOutsideTheGatewayIsNeverSentAndItsBodyIsWiped() async throws {

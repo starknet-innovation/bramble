@@ -93,6 +93,7 @@ fun WalletShell(store: WalletStore) {
         push(Flow.SWAP)
     }
     BackHandler(enabled = flows.isNotEmpty()) { pop() }
+    CloseStaleSpend(store)
 
     val flow = flows.lastOrNull()
     if (flow != null) {

@@ -231,12 +231,12 @@ private const val FRI_DECIMALS: UByte = 18u
 /** `formatFri` keeps at most six fraction digits. */
 private const val FRI_FRACTION_DIGITS: UByte = 6u
 
-/** `formatFri`: a `0x` FRI amount as STRK; null for zero or a malformed amount. */
+/**
+ * `formatFri`: a FRI amount (`0x` hex, as the read reports it, or base 10, as the shield review
+ * does) as STRK; null for zero or a malformed amount.
+ */
 fun strkFromFri(fri: String): String? =
-    fri
-        .takeIf { it.startsWith("0x") }
-        ?.removePrefix("0x")
-        ?.toBigIntegerOrNull(HEX)
+    (if (fri.startsWith("0x")) fri.removePrefix("0x").toBigIntegerOrNull(HEX) else fri.toBigIntegerOrNull())
         ?.takeIf { it.signum() > 0 }
         ?.let { raw ->
             runCatching { "${formatTokenAmount(raw.toString(), FRI_DECIMALS, FRI_FRACTION_DIGITS)} STRK" }.getOrNull()
@@ -292,14 +292,14 @@ private fun maturityRaw(error: Strk20MaturityException): String =
         }
     }
 
-private fun sendRaw(error: SendException): String? =
+internal fun sendRaw(error: SendException): String? =
     when (error) {
         is SendException.InvalidAmount -> amountCopy(error.reason)
         is SendException.Locked -> WALLET_LOCKED
         else -> null
     }
 
-private fun amountCopy(reason: SendAmountError): String =
+internal fun amountCopy(reason: SendAmountError): String =
     when (reason) {
         SendAmountError.NOT_POSITIVE -> SendCopy.amountGate
         SendAmountError.TOO_MANY_DECIMALS -> SendCopy.amountTooManyDecimals

@@ -109,7 +109,7 @@ class Strk20ActivationTest {
     fun poolFeeReadsAsStrk() {
         assertEquals("0.006 STRK", strkFromFri("0x1550f7dca70000"))
         assertNull(strkFromFri("0x0"))
-        assertNull(strkFromFri("12"))
+        assertEquals("0.006 STRK", strkFromFri("6000000000000000"))
     }
 
     private companion object {

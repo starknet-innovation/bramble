@@ -8,6 +8,10 @@ enum PrivacyJourneyScreen: Equatable {
     case blocked(PrivacyBlocker, hint: String?)
     /// Registration, when the build offers it (`PrivacyWrites`): proving, review, outcome.
     case activate
+    /// A self-paid shield, when the build offers it.
+    case shield
+    /// A private send or unshield from a token screen's Unshield, when the build offers it.
+    case spend
 }
 
 /// `startJourney` / `continueJourney`, decided by the core's `privacyEntry`: the host only reads
@@ -19,8 +23,23 @@ enum PrivacyJourneyScreen: Equatable {
 final class PrivacyJourney {
     private(set) var screen: PrivacyJourneyScreen = .preparing
     private(set) var activation: Strk20Activation?
+    private(set) var shield: Strk20Shield?
+    private(set) var spend: Strk20Spend?
 
     func start(_ store: WalletStore) async {
+        var token = store.shieldToken
+        store.shieldToken = nil
+        if let spendToken = store.spendToken {
+            store.spendToken = nil
+            if PrivacyWrites.capabilities.canUnshield, let opened = store.makeSpend(tokenAddress: spendToken) {
+                spend = opened
+                screen = .spend
+                return
+            }
+            // A spend that cannot open (a token this network does not bundle) ends on the shield's
+            // blocker for the same token, never on a STRK shield.
+            token = spendToken
+        }
         screen = .preparing
         var deployment = store.deployment
         var afterRead = false
@@ -36,6 +55,11 @@ final class PrivacyJourney {
             )
             switch entry {
             case let .blocked(blocker):
+                if blocker == .unsupported, let opened = Self.shield(store, token: token) {
+                    shield = opened
+                    screen = .shield
+                    return
+                }
                 if blocker == .unsupported, store.privacy.reading == .settled(registration: .unregistered),
                    PrivacyWrites.capabilities.canRegister, let started = store.makeActivation() {
                     activation = started
@@ -62,6 +86,14 @@ final class PrivacyJourney {
                 afterRead = true
             }
         }
+    }
+
+    /// Where Unsupported means "open the shield": a token screen's Shield (whose first shield
+    /// also activates), or a registered account. Only when the build offers shielding.
+    private static func shield(_ store: WalletStore, token: String?) -> Strk20Shield? {
+        guard PrivacyWrites.capabilities.canShield,
+              token != nil || store.privacy.reading == .settled(registration: .registered) else { return nil }
+        return store.makeShield(tokenAddress: token)
     }
 
     /// The reason line under a blocker. Service text is never shown, so a failed read carries the
@@ -98,7 +130,7 @@ struct PrivacyJourneyView: View {
             VStack(spacing: BrambleMetrics.Screen.gap) {
                 FlowHeader(
                     title: PrivacyCopy.headerJourney,
-                    subtitle: "STRK",
+                    subtitle: journey.spend?.token.symbol ?? "STRK",
                     network: store.networkLabel
                 ) { dismiss() }
                 switch journey.screen {
@@ -108,6 +140,16 @@ struct PrivacyJourneyView: View {
                 case let .blocked(blocker, hint):
                     blocked(blocker, hint: hint)
 
+                case .shield:
+                    if let shield = journey.shield {
+                        Strk20ShieldView(model: shield, leave: { dismiss() }, viewActivity: viewActivity)
+                    }
+
+                case .spend:
+                    if let spend = journey.spend {
+                        Strk20SpendView(model: spend, leave: { dismiss() }, viewActivity: viewActivity)
+                    }
+
                 case .activate:
                     if let activation = journey.activation {
                         ActivationView(model: activation, leave: { dismiss() }, viewActivity: viewActivity)
@@ -116,8 +158,14 @@ struct PrivacyJourneyView: View {
             }
             .padding(BrambleMetrics.Screen.shellPadding)
         }
+        // A confirmed spend settles on its own; the sheet stays put while it does.
+        .interactiveDismissDisabled(journey.spend?.stage == .working)
         .task(id: attempt) { await journey.start(store) }
-        .onDisappear { journey.activation?.close() }
+        .onDisappear {
+            journey.activation?.close()
+            journey.shield?.close()
+            journey.spend?.close()
+        }
     }
 
     private func viewActivity() {
@@ -195,27 +243,38 @@ struct TokenPrivacySection: View {
 
             case .shieldFirst:
                 // The first shield (which registers too) is a send; not built on mobile either.
-                PillButton(PrivacyCopy.detailShieldFirst, icon: .shield) {
-                    // No action: shielding is not built on mobile, so the capability keeps this disabled.
-                }
-                .disabled(!PrivacyWrites.capabilities.canShield)
-                Text(PrivacyCopy.unsupportedTitle).brambleText(BrambleTypeScale.label).foregroundStyle(skin.muted)
+                PillButton(PrivacyCopy.detailShieldFirst, icon: .shield, action: shieldThis)
+                    .disabled(!PrivacyWrites.capabilities.canShield)
+                if !PrivacyWrites.capabilities.canShield { unsupported }
 
             case .shieldUnshield:
                 let labels = detail.action.labels
                 HStack(spacing: BrambleSpace.sm) {
-                    PillButton(labels.first ?? PrivacyCopy.detailShield, icon: .shield) {
-                        // No action: shielding is not built on mobile, so the capability keeps this disabled.
-                    }
+                    PillButton(labels.first ?? PrivacyCopy.detailShield, icon: .shield, action: shieldThis)
                     .disabled(!PrivacyWrites.capabilities.canShield)
-                    PillButton(labels.last ?? PrivacyCopy.detailUnshield, kind: .secondary) {
-                        // No action: unshielding is not built on mobile, so the capability keeps this disabled.
-                    }
-                    .disabled(!PrivacyWrites.capabilities.canUnshield)
+                    PillButton(labels.last ?? PrivacyCopy.detailUnshield, kind: .secondary, action: unshieldThis)
+                        .disabled(!PrivacyWrites.capabilities.canUnshield)
                 }
-                Text(PrivacyCopy.unsupportedTitle).brambleText(BrambleTypeScale.label).foregroundStyle(skin.muted)
+                if !PrivacyWrites.capabilities.canUnshield { unsupported }
             }
         }
+    }
+
+    /// "Not available in the mobile app yet", under an action the build does not offer.
+    private var unsupported: some View {
+        Text(PrivacyCopy.unsupportedTitle).brambleText(BrambleTypeScale.label).foregroundStyle(skin.muted)
+    }
+
+    /// Opens the journey on a private spend of this token (Unshield, switchable to a private send).
+    private func unshieldThis() {
+        store.spendToken = tokenAddress
+        journey()
+    }
+
+    /// Opens the journey on this token's shield.
+    private func shieldThis() {
+        store.shieldToken = tokenAddress
+        journey()
     }
 
     @ViewBuilder

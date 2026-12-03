@@ -45,6 +45,60 @@ extension WalletStore {
         )
     }
 
+    /// A self-paid shield of `tokenAddress` (STRK when nil) for the active account; nil while
+    /// locked or for a token this network does not bundle. Its plan is tracked for lock.
+    func makeShield(tokenAddress: String?) -> Strk20Shield? {
+        let info = networkInfo
+        guard let account = activeRecord,
+              let token = info.tokens.first(where: { token in
+                  tokenAddress.map { $0.lowercased() == token.address.lowercased() } ?? (token.symbol == "STRK")
+              })
+        else { return nil }
+        return Strk20Shield(
+            core: core,
+            network: info,
+            account: account,
+            token: token,
+            transports: PrivacyTransports.launch(rpc: rpc.transport),
+            track: { [weak self] plan in self?.shieldPlans.append(plan) },
+            shielded: { [weak self] in
+                await self?.refreshPrivacy()
+                await self?.refreshBalances()
+            }
+        )
+    }
+
+    /// A private spend of `tokenAddress` for the active account, opening as an unshield to its
+    /// own public balance; nil while locked or for a token this network does not bundle. The core
+    /// refuses a session from an earlier unlock, so a lock needs no tracking here.
+    func makeSpend(tokenAddress: String) -> Strk20Spend? {
+        let info = networkInfo
+        guard let account = activeRecord,
+              let token = info.tokens.first(where: { $0.address.lowercased() == tokenAddress.lowercased() })
+        else { return nil }
+        let core = core
+        return Strk20Spend(
+            network: info,
+            accountAddress: account.address,
+            token: token,
+            destination: .publicBalance,
+            transports: PrivacyTransports.launch(rpc: rpc.transport),
+            prepare: { amount, recipient, destination in
+                destination == .publicBalance
+                    ? try core.prepareStrk20Unshield(
+                        accountId: account.id, tokenAddress: token.address, amount: amount, recipient: recipient
+                    )
+                    : try core.prepareStrk20PrivateSend(
+                        accountId: account.id, tokenAddress: token.address, amount: amount, recipient: recipient
+                    )
+            },
+            spent: { [weak self] in
+                await self?.refreshPrivacy()
+                await self?.refreshBalances()
+            }
+        )
+    }
+
     var shieldTileState: ShieldTile {
         shieldTile(
             network: network,

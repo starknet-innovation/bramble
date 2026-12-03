@@ -7,6 +7,7 @@
 
 import { defaultWalletPreferences } from "@bramble/settings/preferences";
 import { account } from "@bramble/testkit/sidepanel";
+import { routeFor, type ValueBucket } from "@bramble/transactions/send-routes";
 import {
   PRIVACY_DEPLOY_REQUIRED,
   PRIVACY_FUNDS_REQUIRED,
@@ -18,6 +19,7 @@ import { homeScreen } from "../packages/presentation/wallet-ui/src/sidepanel/jou
 import type { PrivacyBlockerKind } from "../packages/presentation/wallet-ui/src/sidepanel/journeys/privacy/privacy-model";
 import { privacyFlow } from "../packages/presentation/wallet-ui/src/sidepanel/journeys/privacy/privacy-views";
 import { privacyPoolNotice } from "../packages/presentation/wallet-ui/src/sidepanel/journeys/send/receive-view";
+import { routeDisclosureHtml } from "../packages/presentation/wallet-ui/src/sidepanel/journeys/send/transfer-review-routes";
 import { privacyDataIssue } from "../packages/presentation/wallet-ui/src/sidepanel/shared/network-status";
 import { shieldTile } from "../packages/presentation/wallet-ui/src/sidepanel/shell/wallet-shell";
 import { disclosureFor } from "./mobile-privacy-gates";
@@ -277,6 +279,8 @@ const WRITE_KEYS: Readonly<Record<string, UiMessageKey>> = {
   reviewMaxFee: "review.privacy.maxFee",
   reviewNetwork: "review.privacy.network",
   reviewOutcome: "review.privacy.outcome",
+  reviewPoolFee: "review.privacy.poolFee",
+  reviewPoolFeeValue: "review.privacy.poolFeeValue",
   reviewPool: "review.privacy.pool",
   reviewPublicAccountTransaction: "review.privacy.publicAccountTransaction",
   reviewRegistrationPublic: "review.privacy.registrationPublic",
@@ -292,6 +296,53 @@ const WRITE_KEYS: Readonly<Record<string, UiMessageKey>> = {
   taskReviewComplete: "privacy.task.reviewComplete",
   workingBody: "privacy.working.body",
   workingTitle: "privacy.working.title",
+  reviewAmount: "review.send.amount",
+  shieldAmount: "send.mode.shield.amount",
+  shieldConfirm: "review.send.confirm.shield",
+  shieldFailed: "send.mode.shield.failed",
+  shieldNote: "review.send.note.shield",
+  shieldPreparing: "send.mode.shield.preparing",
+  shieldReceipt: "send.receipt.shielded",
+  shieldReview: "send.mode.shield.review",
+  shieldReviewTitle: "review.send.title.shield",
+  shieldSuccess: "send.mode.shield.success",
+  shieldWorking: "send.mode.shield.working",
+  bucketPrivate: "review.send.bucket.private",
+  bucketPublic: "review.send.bucket.public",
+  bucketToPrivate: "send.bucket.toPrivate",
+  bucketToPublic: "send.bucket.toPublic",
+  feeFromPrivate: "review.send.fee.fromPrivate",
+  reviewAccount: "review.send.account",
+  reviewMovement: "review.send.movement",
+  reviewVisibility: "review.send.visibility",
+  sendFailed: "send.mode.send.failed",
+  sendNote: "review.send.note.send",
+  sendReceipt: "send.receipt.sentTo",
+  unshieldAmount: "send.mode.unshield.amount",
+  unshieldConfirm: "review.send.confirm.unshield",
+  unshieldFailed: "send.mode.unshield.failed",
+  unshieldNote: "review.send.note.unshield",
+  unshieldPreparing: "send.mode.unshield.preparing",
+  unshieldReceipt: "send.receipt.unshielded",
+  unshieldReview: "send.mode.unshield.review",
+  unshieldReviewTitle: "review.send.title.unshield",
+  unshieldSuccess: "send.mode.unshield.success",
+  unshieldWorking: "send.mode.unshield.working",
+};
+
+/** The text of the Visibility line `routeDisclosureHtml` renders for a private-balance route. */
+const visibility = (destination: ValueBucket): string => {
+  const html = routeDisclosureHtml(routeFor("private", destination));
+  const text = html.split('<p class="review-fee">')[1]?.split("</p>")[0] ?? "";
+  if (text === "")
+    throw new Error(`the ${destination} route disclosure has no review-fee paragraph`);
+  // `&amp;` last, so an escaped entity is not decoded twice.
+  return text
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&#39;", "'")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&amp;", "&");
 };
 
 /** Fills every `{name}` placeholder with itself, so `t` returns the catalog's template. */
@@ -305,8 +356,12 @@ const template = (key: UiMessageKey): string =>
   (t as (key: UiMessageKey, params: Readonly<Record<string, string>>) => string)(key, PLACEHOLDERS);
 
 /** The write journeys' strings, keyed as the generated tables name them. */
-export const computePrivacyWriteCopy = (): Record<string, string> =>
-  Object.fromEntries(Object.entries(WRITE_KEYS).map(([name, key]) => [name, template(key)]));
+export const computePrivacyWriteCopy = (): Record<string, string> => ({
+  ...Object.fromEntries(Object.entries(WRITE_KEYS).map(([name, key]) => [name, template(key)])),
+  // The review's Visibility line for a private send and an unshield (private → public).
+  visibilityPrivateSend: visibility("private"),
+  visibilityUnshield: visibility("public"),
+});
 
 const swiftString = (value: string): string => JSON.stringify(value);
 
