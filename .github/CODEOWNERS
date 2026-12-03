@@ -1,5 +1,7 @@
-# CODEOWNERS — reviewers auto-requested on PRs, and the set GitHub can *require*
-# through the active main ruleset's required code-owner review.
+# CODEOWNERS — reviewers auto-requested on PRs, and the set GitHub requires one
+# approval from before a PR merges into main (DEVELOPMENT.md, "Branch
+# protection"). The approver cannot be the PR's last pusher. Members of the
+# wallet-merge-team bypass that requirement for their own pull requests.
 #
 # Existing push-authorized maintainers supply independent review coverage and
 # avoid making the PR author the only possible code owner.

@@ -103,6 +103,7 @@ if (
     "source-map-js",
     "undici",
     "vite",
+    "ws",
     "zod",
   ]) ||
   overrides["happy-dom"] !== "21.0.4" ||
@@ -113,6 +114,7 @@ if (
   overrides["source-map-js"] !== "1.2.2" ||
   overrides["undici"] !== "7.30.1" ||
   overrides["vite"] !== "8.3.3" ||
+  overrides["ws"] !== "8.23.0" ||
   overrides["zod"] !== "4.6.6"
 ) {
   failures.push("package.json must retain the reviewed security overrides");

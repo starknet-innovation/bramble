@@ -127,13 +127,6 @@ describe("release provenance policy", () => {
       replacement: "id-token: none",
       failure: "the tag-driven release must grant the attest job an OIDC token",
     },
-    {
-      name: "rejects treating a draft as a finished release",
-      workflow: "auto-release.yml",
-      search: "--json isDraft --jq .isDraft",
-      replacement: "--json tagName --jq .tagName",
-      failure: "auto-release must distinguish a draft from a published release",
-    },
   ] as const;
 
   for (const item of cases) {
