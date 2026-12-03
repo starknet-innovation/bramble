@@ -94,7 +94,7 @@ struct GaslessDriver: Sendable {
                     try await pause(delayMs)
                     step = try fee.resume()
 
-                case let .device(apdu):
+                case let .device(apdu, _, _, _):
                     let ledger = await deviceSigner()
                     using(ledger)
                     guard let answer = await ledger.exchange(apdu, for: account) else { return Self.cancelled }

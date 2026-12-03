@@ -133,7 +133,10 @@ internal class RevokeFlowModel(
                 return
             }
         // A newer preparation or a close overtook this one: its plan is never tracked or shown.
-        if (started != epoch) return plan.cancel()
+        if (started != epoch) {
+            plan.cancel()
+            return
+        }
         links.track(plan)
         val fresh = SendDriver(plan, network, links.transport, account).also { driver = it }
         settle(fresh, StepReply.Start)

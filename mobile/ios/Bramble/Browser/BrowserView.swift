@@ -132,6 +132,9 @@ struct BrowserView: View {
 
         case .invoke:
             DappInvokeSheet(card: card, bridge: bridge, leave: back)
+
+        case .strk20Register, .strk20Balances, .strk20ShadowCommitment, .strk20Invoke:
+            EmptyView() // declined on arrival by the sink
         }
     }
 

@@ -87,6 +87,19 @@ class DappRequestSinkTest {
     }
 
     @Test
+    fun strk20CardIsDeclinedOnArrival() {
+        val (sink, account) = sink()
+        held(sink.answer(request("wallet_requestAccounts"), NetworkId.MAINNET))
+        sink.approve(sink.cards.single(), account.id)
+
+        // wallet-core v0.13.0 makes a card for this; mobile has no screen for it yet.
+        val answer = sink.answer(request("mc_strk20Register"), NetworkId.MAINNET)
+        assertTrue("a STRK20 request is answered at once, never held", answer is DappRequestSink.Answer.Now)
+        assertTrue(now(answer).has("error"))
+        assertTrue(sink.cards.isEmpty())
+    }
+
+    @Test
     fun denyAnswersUserRefused() {
         val (sink, _) = sink()
         held(sink.answer(request("wallet_requestAccounts"), NetworkId.MAINNET))
