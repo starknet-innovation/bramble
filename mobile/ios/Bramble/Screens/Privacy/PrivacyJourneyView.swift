@@ -27,7 +27,7 @@ final class PrivacyJourney {
     private(set) var spend: Strk20Spend?
 
     func start(_ store: WalletStore) async {
-        let token = store.shieldToken
+        var token = store.shieldToken
         store.shieldToken = nil
         if let spendToken = store.spendToken {
             store.spendToken = nil
@@ -36,6 +36,9 @@ final class PrivacyJourney {
                 screen = .spend
                 return
             }
+            // A spend that cannot open (a token this network does not bundle) ends on the shield's
+            // blocker for the same token, never on a STRK shield.
+            token = spendToken
         }
         screen = .preparing
         var deployment = store.deployment

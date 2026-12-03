@@ -334,7 +334,15 @@ const WRITE_KEYS: Readonly<Record<string, UiMessageKey>> = {
 const visibility = (destination: ValueBucket): string => {
   const html = routeDisclosureHtml(routeFor("private", destination));
   const text = html.split('<p class="review-fee">')[1]?.split("</p>")[0] ?? "";
-  return text.replaceAll("&amp;", "&").replaceAll("&#39;", "'").replaceAll("&quot;", '"');
+  if (text === "")
+    throw new Error(`the ${destination} route disclosure has no review-fee paragraph`);
+  // `&amp;` last, so an escaped entity is not decoded twice.
+  return text
+    .replaceAll("&lt;", "<")
+    .replaceAll("&gt;", ">")
+    .replaceAll("&#39;", "'")
+    .replaceAll("&quot;", '"')
+    .replaceAll("&amp;", "&");
 };
 
 /** Fills every `{name}` placeholder with itself, so `t` returns the catalog's template. */

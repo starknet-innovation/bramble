@@ -26,6 +26,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -93,6 +94,15 @@ fun WalletShell(store: WalletStore) {
         push(Flow.SWAP)
     }
     BackHandler(enabled = flows.isNotEmpty()) { pop() }
+    // The flow stack does not survive recreation (rotation, theme), so a spend left on the store
+    // by the old journey would reopen on the next privacy entry. Closing it leaves a confirmed
+    // run settling in the store's scope.
+    LaunchedEffect(Unit) {
+        store.spend?.let {
+            it.close()
+            store.spend = null
+        }
+    }
 
     val flow = flows.lastOrNull()
     if (flow != null) {

@@ -179,13 +179,16 @@ final class Strk20Spend {
     /// Back from the review or a failure to the form, closing the session.
     func edit() {
         close()
+        reviewed = nil
         stage = .form
     }
 
     /// Abandons a review run and closes its session (the screen left, or a new attempt). Once
-    /// confirmed it does nothing: the run settles the relay's answer on its own.
+    /// confirmed it does nothing: the run settles the relay's answer on its own and then refreshes
+    /// the balances, which leaving the receipt must not cancel.
     func close() {
-        guard stage != .working else { return }
+        if stage == .working { return }
+        if case .submitted = stage { return }
         work?.cancel()
         work = nil
         _ = session?.cancel()

@@ -57,7 +57,10 @@ fun TokenPrivacySection(
     val detail = store.tokenDetailPrivacyFor(tokenAddress)
     // Hands this token to the journey: its shield, or (spend) its unshield.
     val handOff = { spend: Boolean ->
-        if (spend) store.openSpend(tokenAddress) else store.shieldToken = tokenAddress
+        if (spend) store.openSpend(tokenAddress)
+        // A spend that cannot open (a token this network does not bundle) ends on the shield's
+        // blocker for the same token, never on a STRK shield.
+        if (!spend || store.spend == null) store.shieldToken = tokenAddress
         journey()
     }
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {

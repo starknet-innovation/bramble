@@ -209,15 +209,17 @@ class Strk20Spend(
     /** Back from the review or a failure to the form, closing the session. */
     fun edit() {
         close()
+        reviewed = null
         stage = SpendStage.Form
     }
 
     /**
      * Abandons a review run and closes its session (the screen left, a lock, or a new attempt).
-     * Once confirmed it does nothing: the run settles the relay's answer on its own.
+     * Once confirmed it does nothing: the run settles the relay's answer on its own and then
+     * refreshes the balances, which leaving the receipt must not cancel.
      */
     fun close() {
-        if (stage == SpendStage.Working) return
+        if (stage == SpendStage.Working || stage is SpendStage.Submitted) return
         work?.cancel()
         work = null
         session?.cancel()
