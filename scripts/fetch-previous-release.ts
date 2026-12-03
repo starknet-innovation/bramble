@@ -4,9 +4,9 @@
  *
  * Usage: `bun scripts/fetch-previous-release.ts <out-dir> [X.Y.Z]`
  *
- * Without a version it picks the newest `vX.Y.Z` tag at or below
- * `package.json`'s version: the release live users run while a branch is
- * unbumped, and the one before it once it is. It downloads
+ * Without a version it picks the newest `vX.Y.Z` tag at or below the
+ * repository's `package.json` version: the release live users run, which on
+ * `main` is usually the tag of that very version. Pre-release tags never win. It downloads
  * `bramble-<v>.zip` and its `.sha256` over public HTTPS, checks the
  * digest, unzips into `<out-dir>` (which must not exist yet), checks the
  * unpacked manifest carries that version, and prints `<out-dir>`. Any mismatch
@@ -14,14 +14,15 @@
  * beside the zip, so it guards against a corrupt or swapped download, not a
  * compromised release. A tag whose release has no assets yet fails the
  * download, loudly. Tags come from `git ls-remote`, not the REST API, whose
- * anonymous limit (60 an hour per IP) a shared runner IP can exhaust. No token: the repository is public, so the nightly
- * never hands a credential to this release-branch code.
+ * anonymous limit (60 an hour per IP) a shared runner IP can exhaust. No
+ * token: the repository is public, so the nightly hands this script no
+ * credential.
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 
 const REPOSITORY = "starknet-innovation/bramble";
 const SEMVER_TAG = /^v(\d+)\.(\d+)\.(\d+)$/;
@@ -82,7 +83,9 @@ const main = async (outArg: string | undefined, versionArg: string | undefined):
     tag = parts(versionArg) ? `v${versionArg}` : undefined;
     if (!tag) throw new Error(`version ${versionArg} is not X.Y.Z`);
   } else {
-    const pkg = (await Bun.file("package.json").json()) as { version: unknown };
+    const pkg = (await Bun.file(join(dirname(import.meta.dir), "package.json")).json()) as {
+      version: unknown;
+    };
     const tags = run([
       "git",
       "ls-remote",

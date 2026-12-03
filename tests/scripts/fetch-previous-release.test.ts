@@ -14,6 +14,13 @@ test("picks the newest X.Y.Z tag at or below the package version", () => {
   expect(previousReleaseTag(tags, "0.9.11")).toBeUndefined();
 });
 
+test("never picks a pre-release tag, even of the package version itself", () => {
+  const tags = ["v0.10.12-rc.1", "v0.10.12-rc.2", "v0.10.11", "v0.10.13-rc.1"];
+  // The release of 0.10.12 is not tagged yet: fall back to 0.10.11, not its rc.
+  expect(previousReleaseTag(tags, "0.10.12")).toBe("v0.10.11");
+  expect(previousReleaseTag([...tags, "v0.10.12"], "0.10.13")).toBe("v0.10.12");
+});
+
 test("refuses a package version that is not X.Y.Z", () => {
   expect(() => previousReleaseTag([], "0.10")).toThrow("not X.Y.Z");
 });

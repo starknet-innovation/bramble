@@ -142,8 +142,11 @@ test("a wallet set up on the previous release survives the upgrade", async () =>
   );
   test.setTimeout(180_000);
   const previous = resolve(previousBuild ?? "");
-  const previousVersion = JSON.parse(await readFile(join(previous, "manifest.json"), "utf8"))
-    .version as string;
+  // Set but empty means the nightly fetch failed: fail here, never skip.
+  const previousManifest = await readFile(join(previous, "manifest.json"), "utf8").catch(() => {
+    throw new Error(`${previous} holds no previous build; did fetch-previous-release fail?`);
+  });
+  const previousVersion = JSON.parse(previousManifest).version as string;
   const currentVersion = JSON.parse(await readFile(join(distPath, "manifest.json"), "utf8"))
     .version as string;
   test
