@@ -53,12 +53,14 @@ Linux and on machines without a JDK; it runs in `.github/workflows/mobile.yml`.
 
 ## CI
 
-`.github/workflows/mobile.yml` runs on PRs touching `mobile/**`: `cargo fmt --check`, clippy
+`.github/workflows/mobile.yml` runs on every PR into `main` and every push to `main`, and starts
+only the jobs a change's mobile inputs need: `cargo fmt --check`, clippy
 (`-D warnings`) and `cargo test --locked` on Linux; `bun run mobile:lint` on macOS; the iOS core
 build, XcodeGen, `BrambleTests` on a simulator and SwiftLint's analyzer rules on macOS; and the
 Android core build plus `./gradlew :app:testDebugUnitTest`, then `android-device`, which runs the
 instrumented suite on an API 35 x86_64 emulator on Linux with the core the `android` job built. The
-iOS UI tests (`BrambleUITests`) stay local.
+iOS UI tests (`BrambleUITests`) stay local. `mobile-checks` is the required status: it passes when
+every job passed or was skipped as out of scope.
 
 To keep runs short: draft PRs run only the Linux `core` job, and the macOS jobs start when the PR is
 marked ready for review. A PR touching only `mobile/ios` or only `mobile/android` skips the other
