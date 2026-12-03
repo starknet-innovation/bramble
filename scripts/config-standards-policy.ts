@@ -173,7 +173,7 @@ export const EXPECTED_PACKAGE_SCRIPTS: Readonly<Record<string, string>> = {
   "build:firefox": "bun run --filter @bramble/extension build:firefox",
   "build-for-amo": "node scripts/build-for-amo.ts",
   check:
-    "bun run check:types && bun run check:lint && bun run check:files && bun run check:copy && bun run check:imports && bun run check:cycles && bun run check:deadcode && bun run check:extension && bun run check:krusty && bun run check:argent && bun run check:privacy && bun run check:ledger-app && bun run test && bun run check:workspaces",
+    "bun run check:types && bun run check:lint && bun run check:files && bun run check:copy && bun run check:imports && bun run check:cycles && bun run check:deadcode && bun run check:extension && bun run check:krusty && bun run check:argent && bun run check:privacy && bun run check:ledger-app && bun run check:coverage && bun run check:workspaces",
   "check:audit": "bun audit --audit-level=high",
   // Warns only, never fails: wording is a judgement call. See docs/COPY_STYLE.md.
   "check:copy": "bun run scripts/check-copy.ts",
@@ -193,8 +193,13 @@ export const EXPECTED_PACKAGE_SCRIPTS: Readonly<Record<string, string>> = {
   "check:privacy": "bun run scripts/check-privacy-sdk.ts",
   "check:release-version": "bun run scripts/release-version.ts",
   "check:types": "tsc --noEmit",
+  // What `check` adds over the fast CI gates: the pin checks and the test suites
+  // that need the vendored artifacts. Pull-request CI runs this instead of
+  // `check`; tests/scripts/check-vendored-scope.test.ts keeps the list complete.
+  "check:vendored":
+    "bun run check:krusty && bun run check:argent && bun run check:privacy && bun run check:ledger-app && bun test tests/background/privacy/strk20-shadow-account-lifecycle.test.ts tests/conformance/pool-client-actions-abi.test.ts tests/conformance/pool-server-actions-abi.test.ts tests/scripts/vendor-execution-policy.test.ts",
   "check:workspaces":
-    "bun run --filter './packages/foundation/**' check && bun run --filter './packages/platform/**' check && bun run --filter './packages/features/**' check && bun run --filter './packages/presentation/**' check && bun run --filter './packages/testing/**' check && bun run --filter @bramble/extension check && bun run --filter @bramble/terminal check && bun run --filter @bramble/ui-lab check:static && bun run --filter @bramble/website check",
+    "bun run --filter './packages/**' --filter @bramble/extension check:types && bun run --filter @bramble/terminal check && bun run --filter @bramble/ui-lab check:static && bun run --filter @bramble/website check",
   changelog: "bun run scripts/generate-changelog.ts",
   "dev:session": "bun run tests/e2e/dev-session.ts",
   format: "biome check --write .",
@@ -211,6 +216,7 @@ export const EXPECTED_PACKAGE_SCRIPTS: Readonly<Record<string, string>> = {
   "test:e2e:mainnet:setup": "bun run scripts/mainnet-e2e-setup.ts",
   "test:e2e:mainnet:multisig": "bun run scripts/mainnet-wallet-e2e.ts multisig",
   "test:e2e:mainnet:wallet": "bun run scripts/mainnet-wallet-e2e.ts",
+  "test:firefox:smoke": "bun run tests/firefox/smoke.ts",
   "test:mainnet": "bun run scripts/gasless-mainnet-e2e.ts",
   "vendor:argent": "bun run scripts/vendor-argent-contracts.ts",
   "vendor:ledger-app": "bun run scripts/vendor-ledger-app.ts",

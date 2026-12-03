@@ -38,8 +38,8 @@ archive's checksum, which is the check the reviewer will perform.
 
 The file submitted to AMO is the CI-built Gecko package for the release revision: the
 `bramble-firefox-<version>.zip` inside the `bramble-extension` artifact uploaded by the
-`release-validation` job of `.github/workflows/ci.yml` on the release's promotion pull
-request into `main`. The same artifact carries `bramble-firefox-<version>.zip.sha256`;
+`release-validation` job of `.github/workflows/ci.yml` on the push to `main` of the
+release's tagged commit. The same artifact carries `bramble-firefox-<version>.zip.sha256`;
 that checksum is the one to give the reviewer. Do not submit a locally built zip.
 
 ## One command
@@ -88,6 +88,13 @@ echo "<sha256 of the submitted zip>  bramble-firefox-<version>.zip" | sha256sum 
 `artifacts/bramble-firefox-<version>.zip` plus a `.sha256` computed from that same file.
 That generated checksum only describes the rebuild itself, so checking the zip against it
 proves nothing; step 4 compares against the checksum of the archive that was submitted.
+
+The release workflow runs this recipe on a hosted Ubuntu runner, for both the
+Chromium zip (`bun run package:extension`) and the Firefox zip, and fails the
+release if the bytes differ from the published assets. Packaging stamps every
+member in UTC (`TZ=UTC` around `touch` and `zip`), so the archive does not
+depend on the machine's timezone. A local rebuild should export `TZ=UTC` as
+well; the package script sets it for the stamp and the zip.
 
 The source archive is the shipped tag's tracked tree. It holds no vendored or built
 output, so step 2 rebuilds those rather than shipping them:

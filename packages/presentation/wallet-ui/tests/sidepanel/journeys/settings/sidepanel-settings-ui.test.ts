@@ -5,6 +5,7 @@
  */
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:test";
 import { defaultWalletPreferences } from "@bramble/settings/preferences";
+import { bindMultisigNames } from "../../../../src/sidepanel/journeys/settings/multisig-name-ui";
 import {
   bindAccountLabel,
   bindAddAccount,
@@ -113,6 +114,52 @@ describe("settings UI bindings", () => {
 
     expect(rejected.app.querySelector("#label-result")?.textContent).toBe(
       "Label service unavailable",
+    );
+    expect(rejected.app.querySelector<HTMLButtonElement>("button")?.disabled).toBe(false);
+  });
+
+  test("saves and clears the multisig whose row was submitted", async () => {
+    const updates: Array<readonly [string, string]> = [];
+    const { app, calls, deps } = mount(
+      `<form data-multisig-name-form="SN_MAIN:0xabc"><input name="label" value=" Payroll " /><button type="submit">Save</button></form>
+       <form data-multisig-name-form="SN_MAIN:0xdef"><input name="label" value="" /><button type="submit">Save</button></form>
+       <p id="label-result"></p>`,
+      {},
+    );
+    bindMultisigNames({
+      ...deps,
+      renameMultisig: async (multisigId, name) => {
+        updates.push([multisigId, name]);
+      },
+    });
+
+    app
+      .querySelector<HTMLFormElement>('[data-multisig-name-form="SN_MAIN:0xabc"]')
+      ?.requestSubmit();
+    await tick();
+    expect(updates).toEqual([["SN_MAIN:0xabc", "Payroll"]]);
+    expect(calls.render).toBe(1);
+
+    app
+      .querySelector<HTMLFormElement>('[data-multisig-name-form="SN_MAIN:0xdef"]')
+      ?.requestSubmit();
+    await tick();
+    expect(updates[1]).toEqual(["SN_MAIN:0xdef", ""]);
+
+    const rejected = mount(
+      '<form data-multisig-name-form="SN_MAIN:0xabc"><input name="label" value="Payroll" /><button type="submit">Save</button></form><p id="label-result"></p>',
+      {},
+    );
+    bindMultisigNames({
+      ...rejected.deps,
+      renameMultisig: async () => {
+        throw new Error("rename multisig failed");
+      },
+    });
+    rejected.app.querySelector<HTMLFormElement>("form")?.requestSubmit();
+    await tick();
+    expect(rejected.app.querySelector("#label-result")?.textContent).toBe(
+      "Couldn't save that change. Try again.",
     );
     expect(rejected.app.querySelector<HTMLButtonElement>("button")?.disabled).toBe(false);
   });

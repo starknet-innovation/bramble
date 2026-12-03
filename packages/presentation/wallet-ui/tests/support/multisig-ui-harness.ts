@@ -62,6 +62,7 @@ export const makeMultisigUiClient = async (
     refreshMultisig: async () => ({ intents: [fixture.intent], multisig: fixture.view }),
     removeIntent: async () => undefined,
     removeMultisig: async () => undefined,
+    renameMultisig: async () => undefined,
     resolveSigner: async (address) => ({
       accountContractType: "openzeppelin",
       address,

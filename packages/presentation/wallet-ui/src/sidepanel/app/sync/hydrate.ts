@@ -251,7 +251,10 @@ export const hydrateView = async (deps: HydrateDeps): Promise<void> => {
     walletBalanceView || activeView === "multisig-home" || activeView === "multisig-propose";
   const activityView =
     activeView === "activity" || activeView === "home" || activeView === "multisig-home";
+  // Manage accounts reads stored names only. A fresh registry load also reads
+  // chain authority, and stays on the multisig list and a network change.
   const registryView = cache.multisigsNetworkId !== status.networkId || activeView === "multisigs";
+  const storedNamesView = registryView || activeView === "account";
   const multisigBalanceView =
     selectedMultisigId !== null &&
     (activeView === "multisig-home" ||
@@ -274,7 +277,7 @@ export const hydrateView = async (deps: HydrateDeps): Promise<void> => {
     walletBalanceView,
     priceView,
     activityView,
-    registryView,
+    storedNamesView,
     multisigBalanceView,
   );
   const primaryJobs: Promise<unknown>[] = [];

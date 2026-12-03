@@ -25,8 +25,11 @@ import {
 import { expectActivity, selfTransfer } from "../../tests/live/send";
 import { SELF_TRANSFER_AMOUNT, selfTransferRaw } from "../../tests/mainnet/local-mainnet-limits";
 import { NETWORK, NODE, provider } from "./matrix-lib";
+import { reportLines, type Verdict } from "./sepolia-outcome";
 import { redact } from "./sepolia-redact";
 import { openSession, type Session } from "./verify-sepolia-ui";
+
+export type { Verdict } from "./sepolia-outcome";
 
 if (NETWORK !== "sepolia") throw new Error("set BRAMBLE_DATASET_NETWORK=sepolia");
 // Playwright's debug logs echo every value typed, secrets included, before any redaction.
@@ -38,12 +41,6 @@ export const STRK = defaultToken("SN_SEPOLIA", "STRK");
 const AMOUNT_RAW = selfTransferRaw(STRK.decimals);
 /** Home's Send action; the wallet disables it for an account it will not sign for. */
 export const SEND_TILE = '.action-tile[data-view="send"]';
-/** One check's outcome, as the report prints it. */
-export type Verdict = {
-  readonly id: string;
-  readonly verdict: "pass" | "fail" | "skip";
-  readonly why: string;
-};
 
 /**
  * Makes `address` the active account the way a person does: Home's account
@@ -259,12 +256,12 @@ export const openGuardedSession = async (
   return { session, allowed, firewall };
 };
 
-/** Prints every verdict (redacted) and the tally, then exits non-zero on any failure. */
+/**
+ * Prints every verdict (redacted) and the tally, a run that stopped early
+ * counted as a failure, then exits non-zero on any failure.
+ */
 export const report = (ok: boolean, verdicts: readonly Verdict[]): never => {
-  for (const v of verdicts) console.log(redact(`${v.id} ${v.verdict}: ${v.why}`).slice(0, 700));
-  const count = (verdict: Verdict["verdict"]): number =>
-    verdicts.filter((v) => v.verdict === verdict).length;
-  console.log(`\n${count("pass")} pass · ${count("fail")} fail · ${count("skip")} skip`);
+  for (const line of reportLines(ok, verdicts)) console.log(redact(line).slice(0, 700));
   // Exit explicitly: a failed run can leave the browser open.
-  process.exit(ok && count("fail") === 0 ? 0 : 1);
+  process.exit(ok && verdicts.every((v) => v.verdict !== "fail") ? 0 : 1);
 };

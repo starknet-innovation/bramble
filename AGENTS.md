@@ -17,6 +17,7 @@ bun run build:firefox        # writes dist-firefox/ (loadable in Firefox via abo
 bun run build:all            # both targets, from one run of the prerequisite gates
 bun run test:e2e             # Playwright extension E2E (requires dist/; egress blocked)
 bun run check:firefox        # Mozilla's validator over dist-firefox/ (needs build:firefox first)
+bun run test:firefox:smoke   # runs dist-firefox/ in headless Firefox (nightly gate; see below)
 bun run package:extension    # writes artifacts/*.zip + .sha256
 bun run dev:session          # headed browser on a kept profile, onboards/unlocks itself
 bun run verify:sepolia       # live Sepolia import scorecard (needs dist/ + seed file; ~20 min)
@@ -53,14 +54,59 @@ bun run verify:sepolia:deploys # live Sepolia first deploy of each account type 
   `bun run check:lint`, `bun run test:e2e:build` (build + extension E2E). Always finish with the
   full `bun run check`.
 - `bun run format` (Biome) fixes formatting/lint; Biome owns style, don't hand-format.
-- CI (`.github/workflows/ci.yml`) runs exactly the gates above plus `test:e2e`,
-  `package:extension`, and the Gecko pair `package:extension:firefox` + `check:firefox`.
-  Do not merge around a failing gate.
+- CI (`.github/workflows/ci.yml`) is scoped to the PR and kept fast; `DEVELOPMENT.md` has the
+  full table. Do not merge around a failing gate.
+  - Every PR: the fast gates (lint, standards, types, every test with the coverage floor).
+  - Same-repository PRs that can affect the extension: vendoring, `check:vendored`, `build`,
+    `package:extension`, the Gecko pair `package:extension:firefox` + `check:firefox`, and
+    `check:audit`. A PR that only touches `*.md`, `docs/`, `apps/ui-lab` or `apps/website`
+    skips this job.
+  - **Pull-request CI does not run `test:e2e`.** You run it; see "Before you open a PR".
+  - Every push to `main`, and the nightly: the full `bun run check` and `test:e2e`.
+- `bun run check:vendored` is the part of `check` that needs the vendored artifacts: the Krusty,
+  Argent, Privacy and Ledger pin checks plus the test suites that skip themselves without them.
+  A new `skipIf(` suite must be added to it (`tests/scripts/check-vendored-scope.test.ts` fails
+  otherwise).
 - The two Firefox gates cover different halves and neither replaces the other. `check:firefox`
   wraps the validator addons.mozilla.org runs at submission, so it fails on anything AMO calls an
   ERROR — but AMO warnings (a missing `data_collection_permissions`, a stray `sidePanel`
   permission) exit zero there. Those are held at source level by
   `tests/scripts/firefox-manifest.test.ts`, which runs inside `bun run check`.
+
+## Branching and merging
+
+Trunk-based: `main` is the only long-lived branch and is always releasable. Full guide:
+`DEVELOPMENT.md`; releases: `RELEASING.md`.
+
+- Branch from the latest `origin/main` (`feat/<issue>-<desc>`, `fix/<issue>-<desc>`,
+  `chore/<issue>-<desc>`, `docs/<desc>`) and open the PR into `main`. Never push to `main`.
+- Keep a PR small and single-purpose; rebase on `main` rather than letting a branch drift.
+- Link the issue, include tests, and keep unfinished user-facing work unwired or behind a
+  feature flag (`packages/features/flags/src/catalog.ts`, bundled `enabled: false`).
+- Never create `release/` or `hotfix/` branches. A hotfix is an ordinary PR into `main`.
+- An agent never merges a PR, creates or pushes a tag, or cuts a release unless the user
+  explicitly asks for that specific action. Merging and tagging are the developer's call.
+- For signing, vault, background, provider, privacy, or workflow changes, say in the PR
+  that a human review is recommended before merge.
+- Members of the `wallet-merge-team` may merge their own PR without a review once the checks
+  are green; everyone else needs one code-owner approval (`DEVELOPMENT.md`, "Review"). That
+  changes who presses merge, not the rule above: an agent still merges only when the user
+  explicitly asks for that merge, and still recommends a review for the sensitive areas.
+
+## Before you open a PR
+
+CI trusts the author for the slow half. These are yours to run, and to report truthfully:
+
+- Run `bun run check`. Finish with the full command, not only the narrower loops.
+- Run `bun run test:e2e:build` (build + extension E2E) whenever the change can affect the
+  extension: anything under `apps/extension`, `packages`, `tests/e2e`, the build or packaging
+  scripts, or dependencies. No CI job runs E2E before merge, so a skipped local run means the
+  first run is on `main`.
+- Report it in the PR's Checks section. Tick `bun run test:e2e passes` only after a passing run
+  on the commit you pushed; re-run after any later change to code. If you did not run it, leave
+  the box unticked and say why (a docs-only change, or an offline sandbox without the vendored
+  outputs). Never tick a box for a command you did not run.
+- A failing E2E is a failing gate: fix it before asking for review, do not retry until it passes.
 
 ## Layout
 
@@ -204,3 +250,8 @@ The pinned Argent and Privacy vendor outputs are already present, so `bun run ch
   `npx web-ext lint --source-dir dist-firefox` runs Mozilla's own validator — including the API
   checks implied by `strict_min_version`, which is how the AMO data-consent requirement surfaced.
   The Gecko manifest is derived, never hand-written: see `apps/extension/firefox-manifest.ts`.
+- `bun run test:firefox:smoke` (`tests/firefox/smoke.ts`) is the only thing that *runs* the
+  Firefox build: install, background, phrase import, lock, unlock, offline behind a loopback
+  proxy. On Linux x64 it fetches the Firefox + geckodriver builds pinned by SHA-256 in
+  `tests/firefox/browser.ts`; elsewhere set `BRAMBLE_FIREFOX_BINARY` and `BRAMBLE_GECKODRIVER`
+  (on macOS: `/Applications/Firefox.app/Contents/MacOS/firefox`). It needs `openssl` on PATH.

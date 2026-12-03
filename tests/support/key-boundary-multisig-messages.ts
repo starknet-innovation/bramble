@@ -159,4 +159,9 @@ export const MULTISIG_KEY_BOUNDARY_MESSAGES: readonly KeyBoundaryMessage[] = [
     negative: "pending frozen intents deliberately make destructive removal fail closed",
     sender: extensionSender,
   },
+  {
+    live: async (ids) => ({ multisigId: ids.multisigId }),
+    message: { multisigId: "", name: "Treasury", type: "wallet.renameMultisig" },
+    sender: extensionSender,
+  },
 ];
