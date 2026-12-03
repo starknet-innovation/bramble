@@ -168,6 +168,10 @@ const viewCases = () =>
  * Runs the extension's code for every case (deterministic) and renders one JSON line per case,
  * `{"block": <block>, "name": .., ...}`.
  */
+// The extension's en-GB short month for September is "Sep" or "Sept" depending on the ICU data
+// under it (Apple's ICU says "Sep", Bun's bundled ICU on Linux says "Sept"), which
+// timestamp-locale.test.ts already accepts. The fixture pins "Sep", the form the Rust core prints,
+// so it renders the same on every machine.
 export const renderActivityFeedParity = (): string => {
   const blocks: readonly (readonly [string, readonly object[]])[] = [
     ["feed", [{ contacts: CONTACTS, entries: FEED, name: "the feed", tracked: TRACKED }]],
@@ -177,5 +181,6 @@ export const renderActivityFeedParity = (): string => {
   ];
   return blocks
     .flatMap(([block, cases]) => cases.map((item) => `${JSON.stringify({ block, ...item })}\n`))
-    .join("");
+    .join("")
+    .replaceAll(/\bSept\b/gu, "Sep");
 };
