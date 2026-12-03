@@ -236,7 +236,7 @@ final class Strk20Activation {
     }
 
     /// Whether trying again can succeed. Not after an earlier write no check can confirm: that
-    /// needs "Unlock private transactions" (not built on mobile yet, docs/privacy.md §11).
+    /// needs "Unlock private transactions" in Settings (docs/privacy.md §11).
     static func retries(_ error: Strk20ProofError) -> Bool {
         if case .Maturity(.Stranded) = error { return false }
         return true

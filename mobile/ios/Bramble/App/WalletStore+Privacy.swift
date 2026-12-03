@@ -1,5 +1,6 @@
 import BrambleCore
 import Foundation
+import UIKit
 
 /// Private balances on top of `WalletStore`. Every decision is the core's (`shieldTile`,
 /// `privateLine`, `receivePoolNotice`, `unifiedHomeBalances`, …): this file only gathers the public
@@ -18,15 +19,56 @@ extension WalletStore {
     }
 
     /// Re-reads the selected account's private balances; a result for an older scope is dropped.
-    func refreshPrivacy() async {
+    func refreshPrivacy(quiet: Bool = false) async {
         guard let account = activeRecord else {
             privacy.reset()
             portfolio.setPrivacy(reading: privacy.reading, state: privacy.state)
             return
         }
-        await privacy.refresh(core: core, network: networkInfo, accountId: account.id, rpc: rpc.transport)
+        await privacy.refresh(
+            core: core,
+            network: networkInfo,
+            accountId: account.id,
+            rpc: rpc.transport,
+            quiet: quiet
+        )
         // Private balances feed the portfolio's Home model (`unifiedHomeBalances`): rows and hero.
         portfolio.setPrivacy(reading: privacy.reading, state: privacy.state)
+    }
+
+    /// The extension's settle and pending-registration polls (`privacy-settle-poll.ts`,
+    /// `privacy-pending-poll.ts`) as one: the privacy indexer lags the chain, so after an accepted
+    /// write the private balances are re-read on `PrivacySettle.due` (0.5 s, 1.5 s, then 3 s after
+    /// each read, for two minutes), quietly (a failed read leaves the last reading), only while the
+    /// app is active and the account unchanged. `settled` ends it early (an activation once the read
+    /// says registered). A new call replaces the running one; a lock or an account or network
+    /// change resets `privacy`, which cancels it.
+    func settlePrivacy(until settled: ((WalletStore) -> Bool)? = nil) {
+        privacy.settle?.cancel()
+        guard let accountId = activeRecord?.id else { return }
+        let start = ContinuousClock.now
+        privacy.settle = Task { [weak self] in
+            var index = 0
+            while let due = PrivacySettle.due(index, start: start, now: .now) {
+                try? await Task.sleep(until: due, clock: .continuous)
+                index += 1
+                guard !Task.isCancelled, let self, activeRecord?.id == accountId else { return }
+                guard UIApplication.shared.applicationState == .active else { continue }
+                await refreshPrivacy(quiet: true)
+                if settled?(self) == true { return }
+            }
+        }
+    }
+
+    /// Whether the last read says this account is registered (ends an activation's settle).
+    var privacyRegistered: Bool { privacy.reading == .settled(registration: .registered) }
+
+    /// "Unlock anyway": clears the active account's paused private write (the core's maturity
+    /// journal) and says whether there was one. Call only after the person read the risk; throws
+    /// the core's refusal (a live proof or send, a lock, a Ledger account).
+    func unlockPendingPrivateWrite() throws -> Bool {
+        guard let account = activeRecord else { throw Strk20ProofError.Privacy(error: .Locked) }
+        return try core.unlockStrk20PendingWrite(accountId: account.id)
     }
 
     /// Activation for the active account, over this launch's privacy and RPC transports (the
@@ -41,7 +83,10 @@ extension WalletStore {
             transports: PrivacyTransports.launch(rpc: rpc.transport),
             reading: privacy.state,
             track: { [weak self] plan in self?.plans.append(plan) },
-            registered: { [weak self] in await self?.refreshPrivacy() }
+            registered: { [weak self] in
+                await self?.refreshPrivacy()
+                self?.settlePrivacy { $0.privacyRegistered }
+            }
         )
     }
 
@@ -64,6 +109,7 @@ extension WalletStore {
             shielded: { [weak self] in
                 await self?.refreshPrivacy()
                 await self?.refreshBalances()
+                self?.settlePrivacy()
             }
         )
     }
@@ -95,6 +141,7 @@ extension WalletStore {
             spent: { [weak self] in
                 await self?.refreshPrivacy()
                 await self?.refreshBalances()
+                self?.settlePrivacy()
             }
         )
     }

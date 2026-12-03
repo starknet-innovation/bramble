@@ -326,6 +326,7 @@ fun WalletStore.makeSpend(tokenAddress: String): Strk20Spend? {
         spent = {
             refreshPrivacy()
             refreshBalances()
+            settlePrivacy()
         },
     )
 }
