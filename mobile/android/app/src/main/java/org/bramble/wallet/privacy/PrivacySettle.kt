@@ -32,8 +32,8 @@ internal fun privacySettleDue(
  * `privacy-pending-poll.ts`) as one, twin of the iOS `WalletStore.settlePrivacy`: the privacy
  * indexer lags the chain, so after an accepted write the private balances are re-read on
  * [privacySettleDue], quietly (a failed read leaves the last reading), while the account is
- * unchanged. Going to the background locks the
- * store, and a lock or an account or network change resets [PrivacyModel], which cancels it.
+ * unchanged. Going to the background locks the store, and a lock or an account or network change
+ * resets [PrivacyModel], which cancels it.
  * [settled] ends it early (an activation once the read says registered).
  */
 fun WalletStore.settlePrivacy(settled: (WalletStore.() -> Boolean)? = null) {

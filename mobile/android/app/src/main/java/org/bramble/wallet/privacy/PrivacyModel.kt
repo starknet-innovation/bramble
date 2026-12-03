@@ -70,7 +70,9 @@ class PrivacyModel {
         quiet: Boolean = false,
     ) {
         // A quiet re-read (the settle poll) keeps the reading on screen and applies only a success,
-        // as the extension's settle poll does.
+        // as the extension's settle poll does. It skips while an ordinary read is loading, which
+        // it would otherwise discard and leave the reading at Loading.
+        if (quiet && reading == PrivacyReading.Loading) return
         if (quiet) cancelRead() else clear()
         val scope = generation
         this.scope = Pair(network.network, accountId)

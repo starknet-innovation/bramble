@@ -62,7 +62,9 @@ final class PrivacyModel {
         quiet: Bool = false
     ) async {
         // A quiet re-read (the settle poll) keeps the reading on screen and applies only a success,
-        // as the extension's settle poll does.
+        // as the extension's settle poll does. It skips while an ordinary read is loading, which
+        // it would otherwise discard and leave the reading at loading.
+        if quiet, reading == .loading { return }
         if quiet { cancelRead() } else { clear() }
         let started = generation
         scope = (network.network, accountId)
