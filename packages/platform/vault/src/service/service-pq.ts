@@ -35,6 +35,8 @@ import type { PqVaultMethods } from "./service-pq-types";
 
 /** Refusal when an account cannot carry quantum protection. */
 const PQ_UNAVAILABLE = "Quantum protection isn't available for this account";
+/** Refusal for a bare `[r, s]` on a protected account or one turning on. */
+export const PQ_STARK_ONLY_REFUSAL = "This action isn't available with quantum protection.";
 
 type PqKms = Required<Pick<KmsPort, "derivePqPublicKey" | "signPqHash">> &
   Pick<KmsPort, "deriveStarknetKeypair" | "signStarkHash">;
@@ -163,6 +165,15 @@ export const vaultPqMethods = (deps: {
   async readPqPending(vaultPassphrase) {
     return (await deps.readVault(vaultPassphrase)).pqPending ?? {};
   },
+  async readPqState(input) {
+    const vault = await deps.readVault(input.vaultPassphrase);
+    const signer = vault.pqSigners?.[input.accountId];
+    const pending = vault.pqPending?.[input.accountId];
+    return {
+      ...(signer === undefined ? {} : { signer }),
+      ...(pending === undefined ? {} : { pending }),
+    };
+  },
   markPqPending: (input) =>
     deps.serialized(async () => {
       const kms = requirePqKms(deps.kms);
@@ -186,10 +197,11 @@ export const vaultPqMethods = (deps: {
       const vault = await deps.readVaultSnapshot(input.vaultPassphrase);
       const pending = vault.pqPending?.[input.accountId];
       if (pending === undefined || !sameFelt(pending.transactionHash, input.transactionHash)) {
-        return;
+        return false;
       }
       const { [input.accountId]: _settled, ...rest } = vault.pqPending ?? {};
       await writeVault(deps.encryptedStore, { ...vault, pqPending: rest }, input.vaultPassphrase);
+      return true;
     }),
   recordPqSigner: (input) =>
     deps.serialized(async () => {
@@ -198,6 +210,15 @@ export const vaultPqMethods = (deps: {
         throw new WalletError("Invalid quantum protection record");
       }
       const vault = await deps.readVaultSnapshot(input.vaultPassphrase);
+      // Compare-and-set: a chain read taken for one turn-on never settles a
+      // newer one. Absent `pendingHash`, any pending turn-on blocks the write.
+      const current = vault.pqPending?.[input.accountId];
+      if (
+        current !== undefined &&
+        (input.pendingHash === undefined || !sameFelt(current.transactionHash, input.pendingHash))
+      ) {
+        return false;
+      }
       const { index, mnemonic } = await protectable(kms, vault, input.accountId);
       const derived = await kms.derivePqPublicKey(mnemonic, input.signer.scheme, index);
       if (!samePqPublicKey(derived, input.signer.publicKey)) {
@@ -213,6 +234,7 @@ export const vaultPqMethods = (deps: {
         },
         input.vaultPassphrase,
       );
+      return true;
     }),
   async signAccountHash(input) {
     const kms = requirePqKms(deps.kms);

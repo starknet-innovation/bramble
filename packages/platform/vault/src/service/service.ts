@@ -38,12 +38,13 @@ import { readMigratedVault } from "../schema/store-migration";
 import { requireGrantAuthorization, rollbackRevokedGrant } from "./grant-authorization";
 import { createGrantCache } from "./grant-cache";
 import { multisigStrk20KeyMethods } from "./multisig-strk20-key";
-import { vaultPqMethods } from "./service-pq";
+import { PQ_STARK_ONLY_REFUSAL, vaultPqMethods } from "./service-pq";
 
 export {
   isMultisigStrk20CapacityRefusal,
   MULTISIG_STRK20_KEY_LIMIT,
 } from "./multisig-strk20-key";
+export { PQ_STARK_ONLY_REFUSAL };
 
 import { nostrWalletMethods } from "./nostr";
 import {
@@ -394,6 +395,14 @@ export const createWalletVaultService = ({
         throw new WalletError("Invalid account id");
       }
 
+      // Never a bare `[r, s]` for a protected account, or one turning on
+      // (issue 1140): its contract refuses it, so no caller may get one.
+      if (
+        vault.pqSigners?.[accountId] !== undefined ||
+        vault.pqPending?.[accountId] !== undefined
+      ) {
+        throw new WalletError(PQ_STARK_ONLY_REFUSAL);
+      }
       const signingKey = vault.signingKeys.find((key) => key.accountId === accountId);
       if (!signingKey) {
         throw new WalletError("Signing key unavailable");

@@ -44,6 +44,17 @@ export type PqVaultMethods = {
   /** Turn-ons broadcast but not yet settled against the chain, by account id. */
   readonly readPqPending: (vaultPassphrase: string) => Promise<PqPendingActivations>;
   /**
+   * One account's recorded signer and pending turn-on, read from ONE vault
+   * snapshot, so a signing decision never combines two different moments.
+   */
+  readonly readPqState: (input: {
+    readonly accountId: string;
+    readonly vaultPassphrase: string;
+  }) => Promise<{
+    readonly pending?: PqPendingActivations[string];
+    readonly signer?: PqSigners[string];
+  }>;
+  /**
    * Records a turn-on the moment it is broadcast, so the account signs nothing
    * Stark-only until it is settled. Re-derives the key and refuses a record
    * whose key is not this account's key for that scheme.
@@ -54,14 +65,15 @@ export type PqVaultMethods = {
     readonly vaultPassphrase: string;
   }) => Promise<void>;
   /**
-   * Drops a pending turn-on that reverted, was rejected or expired. Only the
-   * record for that exact transaction is dropped; a later one stays.
+   * Drops a pending turn-on the chain shows reverted or rejected. Only the
+   * record for that exact transaction is dropped (compare-and-set); a later
+   * one stays and the answer is false.
    */
   readonly clearPqPending: (input: {
     readonly accountId: string;
     readonly transactionHash: string;
     readonly vaultPassphrase: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   /**
    * Derives the account's post-quantum key for `scheme` and signs the
    * proof-of-possession message for `chainId`. Writes nothing: the signer is
@@ -74,15 +86,18 @@ export type PqVaultMethods = {
     readonly vaultPassphrase: string;
   }) => Promise<PreparedPqSigner>;
   /**
-   * Records a signer the chain has confirmed, settling any pending turn-on of
-   * the account in the same write. Re-derives the key and refuses a record
-   * whose public key is not this account's key for that scheme.
+   * Records a signer the chain has confirmed, settling the account's pending
+   * turn-on in the same write. Compare-and-set: with a pending turn-on, it
+   * writes only when `pendingHash` names that exact transaction, and answers
+   * false otherwise. Re-derives the key and refuses a record whose public key
+   * is not this account's key for that scheme.
    */
   readonly recordPqSigner: (input: {
     readonly accountId: string;
+    readonly pendingHash?: string;
     readonly signer: PqSignerRef;
     readonly vaultPassphrase: string;
-  }) => Promise<void>;
+  }) => Promise<boolean>;
   /**
    * The full account signature `[1, scheme, (r, s)?, ...pq]` for a protected
    * account. Throws for an account with no recorded signer; SLH-DSA signing

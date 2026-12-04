@@ -13,7 +13,7 @@ import { createMemoryStore } from "@bramble/store/kv";
 import { fakeKms, fakePqKms } from "@bramble/testkit/fake-kms";
 import { createEncryptedStore } from "@bramble/vault/encrypted-store";
 import type { KmsPort } from "@bramble/vault/kms-port";
-import { createWalletVaultService } from "@bramble/vault/service";
+import { createWalletVaultService, PQ_STARK_ONLY_REFUSAL } from "@bramble/vault/service";
 
 const passphrase = "correct horse battery staple";
 const mnemonic = "habit hope tip crystal because grunt nation idea electric witness alert like";
@@ -174,12 +174,64 @@ describe("pending turn-ons", () => {
       vaultPassphrase: passphrase,
     });
     expect((await service.readPqPending(passphrase))[account.id]?.transactionHash).toBe("0x77");
+    const signer = {
+      mode: 1,
+      origin: "upgraded",
+      publicKey: ["0x101", "0x102"],
+      scheme: 1,
+    } as const;
+    // Compare-and-set: a read taken for another turn-on never settles this one.
+    expect(
+      await service.recordPqSigner({ accountId: account.id, signer, vaultPassphrase: passphrase }),
+    ).toBe(false);
+    expect(
+      await service.recordPqSigner({
+        accountId: account.id,
+        pendingHash: "0x99",
+        signer,
+        vaultPassphrase: passphrase,
+      }),
+    ).toBe(false);
+    expect(await service.readPqSigners(passphrase)).toEqual({});
+    expect(
+      await service.recordPqSigner({
+        accountId: account.id,
+        pendingHash: "0x77",
+        signer,
+        vaultPassphrase: passphrase,
+      }),
+    ).toBe(true);
+    expect(await service.readPqPending(passphrase)).toEqual({});
+    expect(
+      await service.readPqState({ accountId: account.id, vaultPassphrase: passphrase }),
+    ).toEqual({ signer });
+  });
+
+  test("a bare Stark signature is refused for an account turning on or protected", async () => {
+    const { account, service } = await setup();
+    const hash = "0x1234";
+    await service.signHash({
+      accountId: account.id,
+      messageHash: hash,
+      vaultPassphrase: passphrase,
+    });
+    await service.markPqPending({
+      accountId: account.id,
+      pending: pending(["0x101", "0x102"]),
+      vaultPassphrase: passphrase,
+    });
+    await expect(
+      service.signHash({ accountId: account.id, messageHash: hash, vaultPassphrase: passphrase }),
+    ).rejects.toThrow(PQ_STARK_ONLY_REFUSAL);
     await service.recordPqSigner({
       accountId: account.id,
+      pendingHash: "0x77",
       signer: { mode: 1, origin: "upgraded", publicKey: ["0x101", "0x102"], scheme: 1 },
       vaultPassphrase: passphrase,
     });
-    expect(await service.readPqPending(passphrase)).toEqual({});
+    await expect(
+      service.signHash({ accountId: account.id, messageHash: hash, vaultPassphrase: passphrase }),
+    ).rejects.toThrow(PQ_STARK_ONLY_REFUSAL);
   });
 
   test("clearing drops only the record for that exact transaction", async () => {
@@ -189,17 +241,21 @@ describe("pending turn-ons", () => {
       pending: pending(["0x101", "0x102"], "0x88"),
       vaultPassphrase: passphrase,
     });
-    await service.clearPqPending({
-      accountId: account.id,
-      transactionHash: "0x77",
-      vaultPassphrase: passphrase,
-    });
+    expect(
+      await service.clearPqPending({
+        accountId: account.id,
+        transactionHash: "0x77",
+        vaultPassphrase: passphrase,
+      }),
+    ).toBe(false);
     expect((await service.readPqPending(passphrase))[account.id]).toBeDefined();
-    await service.clearPqPending({
-      accountId: account.id,
-      transactionHash: "0x88",
-      vaultPassphrase: passphrase,
-    });
+    expect(
+      await service.clearPqPending({
+        accountId: account.id,
+        transactionHash: "0x88",
+        vaultPassphrase: passphrase,
+      }),
+    ).toBe(true);
     expect(await service.readPqPending(passphrase)).toEqual({});
   });
 });
