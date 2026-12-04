@@ -6,6 +6,7 @@
   "type": "module",
   "exports": {
     "./account-contracts": "./src/accounts/account-contracts.ts",
+    "./post-quantum-account": "./src/accounts/post-quantum-account.ts",
     "./class-hash-verify": "./src/transactions/class-hash-verify.ts",
     "./declare": "./src/transactions/declare.ts",
     "./deployment": "./src/transactions/deployment.ts",
