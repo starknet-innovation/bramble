@@ -93,5 +93,6 @@ export const sceneContent = (cache: RenderData, state: SceneContentState): strin
     cache.staking,
     cache.nftCoverage,
     cache.experimentalFeatures,
+    cache.quantumProtection,
   );
 };

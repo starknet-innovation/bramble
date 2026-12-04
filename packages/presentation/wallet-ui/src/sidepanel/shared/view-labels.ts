@@ -25,6 +25,7 @@ const WALLET_VIEW_LABELS: Readonly<
   "connected-sites": "shell.view.connectedSites",
   "deploy-account": "shell.view.deployAccount",
   "experimental-features": "shell.view.experimentalFeatures",
+  "quantum-protection": "shell.view.quantumProtection",
   "privacy-unlock": "shell.view.privacyUnlock",
   home: "shell.view.home",
   "import-key": "shell.view.importKey",

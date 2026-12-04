@@ -38,6 +38,8 @@ export * from "./sidepanel/journeys/send/send-views";
 export * from "./sidepanel/journeys/send/transfer-ui";
 /** Settings > Experimental features state, for the UI Lab checkpoint. */
 export type { ExperimentalFeaturesState } from "./sidepanel/journeys/settings/experimental-features-runtime";
+/** Quantum protection screen state, for UI Lab checkpoints (issue 1140). */
+export type { QuantumProtectionState } from "./sidepanel/journeys/settings/quantum-protection-ui";
 /** Staking screen state and bindings, for the UI Lab checkpoints. */
 export type { StakingState } from "./sidepanel/journeys/staking/staking-directory-client";
 /** Binds the staking list (paste, open, sort, more) against fixture state. */

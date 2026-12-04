@@ -144,7 +144,13 @@ export const SECRET_MATERIAL_FILES = new Set([
   "apps/extension/src/background/accounts/wallet-reader.ts",
   "apps/extension/src/background/ledger/ledger-inputs.ts",
   "packages/platform/kms-krusty/src/adapter.ts",
+  // The adapter's post-quantum half (issue 1140): passes the phrase into Krusty
+  // and returns only public keys and signatures; nothing is logged or kept.
+  "packages/platform/kms-krusty/src/post-quantum.ts",
   "packages/foundation/wallet-model/src/accounts/signing.ts",
+  // Post-quantum account shapes (issue 1140): validates the layout of public
+  // account signatures and keys; it holds, derives and logs no secret.
+  "packages/foundation/wallet-model/src/accounts/post-quantum.ts",
   // Pure length policy only; carries no passphrase value across a boundary.
   "packages/foundation/wallet-model/src/preferences/passphrase.ts",
   // Setup meter only: scores the typed value in the UI and keeps nothing.
@@ -349,4 +355,8 @@ export const SECRET_MATERIAL_FILES = new Set([
   // with the caller's vault passphrase, like every other vault service method.
   "packages/platform/vault/src/service/shadow-account-scopes.ts",
   "packages/platform/vault/src/service/service-types.ts",
+  // Post-quantum vault methods (issue 1140): read the stored phrase to derive
+  // and sign through Krusty; only public keys and signatures leave the vault.
+  "packages/platform/vault/src/service/service-pq.ts",
+  "packages/platform/vault/src/service/service-pq-types.ts",
 ]);

@@ -1,0 +1,49 @@
+/**
+ * Settings > Quantum protection (issue 1140): turning protection on for this
+ * wallet's own accounts, the scheme choice, and the refusal for imported
+ * Argent and Braavos accounts. Fees are estimates at recent gas prices and
+ * say so; the reviewed fee on the approval card is the binding one.
+ */
+import type { Catalog } from "@bramble/core/i18n";
+
+const en = {
+  "settings.quantum.create": "Create protected account",
+  "settings.quantum.feeFalcon": "About 1.5 STRK per transaction",
+  "settings.quantum.feeSlh": "About 0.9 STRK per transaction",
+  "settings.quantum.hashBased": "Hash-based (SLH-DSA)",
+  "settings.quantum.hint":
+    "Every transaction from this account will also need a post-quantum key. Same address; balances, positions and approvals stay.",
+  "settings.quantum.importedHint":
+    "Accounts imported from Argent or Braavos can't turn this on. Create a protected account and send your funds there.",
+  "settings.quantum.lattice": "Lattice-based (Falcon-512)",
+  "settings.quantum.on": "On · {scheme}",
+  "settings.quantum.schemeLabel": "Protection type",
+  "settings.quantum.signing": "Signing. This takes a few seconds.",
+  "settings.quantum.title": "Quantum protection",
+  "settings.quantum.turnOn": "Turn on",
+  "settings.quantum.unavailable": "Not available on this network yet.",
+  "settings.quantum.unknown": "Status unknown. Check this account's activity before trying again.",
+} as const;
+
+/** English and Simplified Chinese Quantum protection copy. */
+export const settingsQuantumMessages = {
+  en,
+  "zh-Hans": {
+    "settings.quantum.create": "创建受保护账户",
+    "settings.quantum.feeFalcon": "每笔交易约 1.5 STRK",
+    "settings.quantum.feeSlh": "每笔交易约 0.9 STRK",
+    "settings.quantum.hashBased": "基于哈希（SLH-DSA）",
+    "settings.quantum.hint":
+      "此账户的每笔交易还将需要一个抗量子密钥。地址不变；余额、仓位和授权都会保留。",
+    "settings.quantum.importedHint":
+      "从 Argent 或 Braavos 导入的账户无法开启此功能。请创建一个受保护账户，并把资金转过去。",
+    "settings.quantum.lattice": "基于格（Falcon-512）",
+    "settings.quantum.on": "已开启 · {scheme}",
+    "settings.quantum.schemeLabel": "保护类型",
+    "settings.quantum.signing": "正在签名，需要几秒钟。",
+    "settings.quantum.title": "抗量子保护",
+    "settings.quantum.turnOn": "开启",
+    "settings.quantum.unavailable": "此网络暂不可用。",
+    "settings.quantum.unknown": "状态未知。请先查看此账户的活动记录，再决定是否重试。",
+  } satisfies Catalog<keyof typeof en>,
+};
