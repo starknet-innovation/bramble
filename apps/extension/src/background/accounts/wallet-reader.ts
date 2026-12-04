@@ -59,7 +59,12 @@ import type { StarkSignature } from "@bramble/wallet-model/signing";
 export type WalletStatusReader = Partial<
   Pick<
     WalletVaultService,
-    "createPqAccount" | "preparePqSigner" | "readPqSigners" | "recordPqSigner" | "signAccountHash"
+    | "createPqAccount"
+    | "preparePqSigner"
+    | "previewPqAccount"
+    | "readPqSigners"
+    | "recordPqSigner"
+    | "signAccountHash"
   >
 > & {
   readonly addDerivedAccount: (input: AddDerivedAccountInput) => Promise<AccountRef>;
@@ -224,6 +229,26 @@ export const createWalletReader = (
     },
     async createMultisigStrk20Key(input) {
       return (await required()).createMultisigStrk20Key(input);
+    },
+    // Post-quantum methods (issue 1140): forwarded like every other method,
+    // so the background's quantum paths reach the vault in the built extension.
+    async createPqAccount(input) {
+      return (await required()).createPqAccount(input);
+    },
+    async preparePqSigner(input) {
+      return (await required()).preparePqSigner(input);
+    },
+    async previewPqAccount(input) {
+      return (await required()).previewPqAccount(input);
+    },
+    async readPqSigners(vaultPassphrase) {
+      return (await required()).readPqSigners(vaultPassphrase);
+    },
+    async recordPqSigner(input) {
+      return (await required()).recordPqSigner(input);
+    },
+    async signAccountHash(input) {
+      return (await required()).signAccountHash(input);
     },
     async forgetMultisigStrk20Key(input) {
       return (await required()).forgetMultisigStrk20Key(input);
