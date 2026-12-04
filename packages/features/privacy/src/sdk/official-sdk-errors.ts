@@ -6,7 +6,7 @@ import { WalletError } from "@bramble/core/errors";
 import { isRecord } from "@bramble/core/json";
 import { friendlyNetworkError } from "@bramble/core/network-error";
 import { redactEndpoints } from "@bramble/core/service-url";
-import { isTransportRpcError } from "@bramble/starknet/provider";
+import { isTransportRpcError, RpcRefusedError } from "@bramble/starknet/provider";
 import {
   STRK20_INSUFFICIENT_BALANCE,
   STRK20_NOT_REGISTERED,
@@ -102,6 +102,10 @@ const retryAfterHeader = (headers: unknown): unknown => {
 };
 
 const retryAfterValue = (value: unknown): unknown => {
+  // The transport's refusal carries the endpoint's Retry-After as a typed field.
+  if (value instanceof RpcRefusedError) {
+    return value.retryAfter ?? undefined;
+  }
   if (isRecord(value)) {
     const direct = retryAfterField(value);
     if (direct !== undefined) {
@@ -184,8 +188,17 @@ const markerFor = <T>(text: string, markers: readonly (readonly [RegExp, T])[]):
  * Identifies an explicit upstream throttling response that is safe to retry
  * during proof preparation, before any transaction can be broadcast. RPC
  * envelopes are read structurally so starknet.js request bodies stay ignored.
+ *
+ * A `WalletError` is terminal: it is a reviewed result from an inner boundary,
+ * and retrying it would re-enter a larger operation after that retry was spent.
+ * `RpcRefusedError` is the exception: the transport's refusal before any node
+ * accepted the request (an HTTP 429 or -32005, or on a read a gateway error
+ * page), which is what this bounded retry exists for.
  */
 export const isRetryableStrk20ServiceError = (error: unknown): boolean => {
+  if (error instanceof RpcRefusedError) {
+    return true;
+  }
   // WalletError is already a reviewed terminal result from an inner boundary.
   // Retrying it here would re-enter a larger operation after its own bounded
   // service retry has already been exhausted.
