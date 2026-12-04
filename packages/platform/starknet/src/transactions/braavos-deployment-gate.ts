@@ -9,6 +9,7 @@ import {
   isDeployableBraavos,
   UNDEPLOYED_BRAAVOS_REFUSAL,
 } from "@bramble/wallet-model/account-families";
+import { isPqAccountClass } from "@bramble/wallet-model/post-quantum";
 
 /** Refusal for any Braavos class this wallet cannot deploy at all. */
 export const BRAAVOS_DEPLOYMENT_UNSUPPORTED = "This wallet does not deploy Braavos accounts";
@@ -27,6 +28,30 @@ export class UndeployedBraavosError extends WalletError {
 }
 
 /**
+ * The same deploy-first refusal for an undeployed created protected account
+ * (issue 1140): its first deployment is signed post-quantum through Settings →
+ * Deploy account, never folded into another transaction. A subclass, so every
+ * surface that answers the Braavos refusal answers this one identically.
+ */
+export class UndeployedPqAccountError extends UndeployedBraavosError {
+  public constructor() {
+    super();
+    this.name = "UndeployedPqAccountError";
+  }
+}
+
+/**
+ * Whether an undeployed account must deploy through its own reviewed step
+ * first: a modern-class Braavos account, or a created protected account.
+ */
+export const isDeployFirstAccount = (account: {
+  readonly accountContractType: string;
+  readonly classHash: string;
+}): boolean =>
+  isDeployableBraavos(account) ||
+  (account.accountContractType === "openzeppelin" && isPqAccountClass(account.classHash));
+
+/**
  * Throws before any signing when an undeployed Braavos account would need a
  * deploy-then-act submission, which only the explicit deployment can produce
  * (its deployment authorization covers an extra hash first): {@link UndeployedBraavosError}
@@ -36,7 +61,11 @@ export const refuseUndeployedBraavos = (
   account: { readonly accountContractType: string; readonly classHash: string },
   deployed: boolean,
 ): void => {
-  if (deployed || account.accountContractType !== "braavos") return;
+  if (deployed) return;
+  if (account.accountContractType === "openzeppelin" && isPqAccountClass(account.classHash)) {
+    throw new UndeployedPqAccountError();
+  }
+  if (account.accountContractType !== "braavos") return;
   if (isDeployableBraavos(account)) throw new UndeployedBraavosError();
   throw new WalletError(BRAAVOS_DEPLOYMENT_UNSUPPORTED);
 };

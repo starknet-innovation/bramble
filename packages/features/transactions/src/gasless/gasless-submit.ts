@@ -296,22 +296,14 @@ export type GaslessSubmission = {
   };
 };
 
-const signedFelts = (
-  accountContractType: string,
-  signature: Awaited<ReturnType<StarkHashSigner>>,
-): readonly string[] => {
-  const serialized = serializeAccountSignature(
-    accountContractType as "argent" | "braavos" | "openzeppelin",
-    signature,
-  );
-  return serialized.map((part) => {
+const canonicalFelts = (felts: readonly string[]): readonly string[] =>
+  felts.map((part) => {
     const canonical = canonicalFelt(part);
     if (canonical === null || !isStarkFieldElement(canonical)) {
       throw new GaslessRefusal("unavailable");
     }
     return canonical;
   });
-};
 
 const refusalFor = (
   reason: "calls" | "ceiling" | "forwarder" | "shape" | "window",
@@ -421,6 +413,8 @@ export const submitReviewedGaslessInvoke = async (input: {
   readonly reviewed: GaslessFeeOffer;
   readonly route: GaslessRoute | null;
   readonly signHash: StarkHashSigner;
+  /** A protected account's full signer (issue 1140), used instead of `signHash`. */
+  readonly signAccountHash?: (messageHash: string) => Promise<readonly string[]>;
   /**
    * Runs after the window check and before execute. Used to persist the
    * outside-execution nonce. A throw here means execute was not posted.
@@ -440,10 +434,14 @@ export const submitReviewedGaslessInvoke = async (input: {
     validated.typedData as Parameters<typeof typedData.getMessageHash>[0],
     input.account.address,
   );
-  const signature = signedFelts(
-    input.account.accountContractType,
-    await input.signHash(messageHash),
-  );
+  const signature = input.signAccountHash
+    ? canonicalFelts(await input.signAccountHash(messageHash))
+    : canonicalFelts(
+        serializeAccountSignature(
+          input.account.accountContractType as "argent" | "braavos" | "openzeppelin",
+          await input.signHash(messageHash),
+        ),
+      );
   if (!input.isAuthorized()) {
     throw new WalletError("wallet locked");
   }

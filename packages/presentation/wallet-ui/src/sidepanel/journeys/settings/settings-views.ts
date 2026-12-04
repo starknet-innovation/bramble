@@ -35,6 +35,7 @@ export const settingsScreen = (
   status: WalletStatus,
   preferences: WalletPreferences | null,
   build: BuildInfo = buildInfo(),
+  quantumRowShown = false,
 ): string =>
   dockScreen(
     "settings",
@@ -53,6 +54,7 @@ export const settingsScreen = (
       <div class="menu-list" role="group" aria-label="${th("settings.dock.thisAccount")}">
         ${walletMenuRow("deploy-account", t("settings.dock.deployAccount"), "rocket")}
         ${walletMenuRow("privacy-unlock", privacyUnlockTitle(), "lock")}
+        ${quantumRowShown ? walletMenuRow("quantum-protection", t("settings.quantum.title"), "shield") : ""}
         ${stakingNetwork(status.networkId) ? walletMenuRow("staking", t("settings.dock.staking"), "trendingUp") : ""}
       </div>
     </section>

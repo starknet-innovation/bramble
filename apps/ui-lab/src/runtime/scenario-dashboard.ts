@@ -13,6 +13,7 @@ import type {
   PendingApproval,
   PrivacyDisclosureState,
   PrivacyJourneyState,
+  QuantumProtectionState,
   SignabilityVerdict,
   StakingState,
   WalletStatus,
@@ -59,6 +60,8 @@ export type DashboardOptions = {
   readonly expandedGroupId?: string | null;
   /** Settings > Experimental features; defaults to the production loading state. */
   readonly experimentalFeatures?: ExperimentalFeaturesState;
+  /** Settings > Quantum protection; defaults to the unavailable state. */
+  readonly quantumProtection?: QuantumProtectionState;
   readonly historyUnavailable?: boolean;
   /**
    * The open Home portfolio tab, kept where production keeps it: in the
@@ -164,5 +167,6 @@ export const walletDashboard = (options: DashboardOptions = {}): string => {
     stakingFor(options),
     options.nftCoverage ?? "none",
     options.experimentalFeatures ?? "loading",
+    options.quantumProtection,
   );
 };

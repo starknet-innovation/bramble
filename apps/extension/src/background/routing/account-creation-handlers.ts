@@ -6,8 +6,14 @@
  * the wallet surface is unavailable.
  */
 import { RefusedBeforeWrite, WalletError } from "@bramble/core/errors";
+import { hasOnlyKnownKeys, isRecord } from "@bramble/core/json";
 import { NO_RECOVERY_PHRASE_REFUSAL } from "@bramble/wallet-model/accounts";
-import { DEFAULT_NETWORK, type StarknetNetworkId } from "@bramble/wallet-model/networks";
+import {
+  DEFAULT_NETWORK,
+  isStarknetNetworkId,
+  type StarknetNetworkId,
+} from "@bramble/wallet-model/networks";
+import { isPqScheme, type PqScheme, pqAccountClassHash } from "@bramble/wallet-model/post-quantum";
 import {
   ADDRESS_IMPORT_REFUSALS,
   type RecoveryAccountSelection,
@@ -21,6 +27,7 @@ import { readCreateKeyVaultInput, readImportAccountInput } from "../accounts/imp
 import { verifyReadyKeyClasses } from "../accounts/ready-key-accounts";
 import { verifyKeyAddressPick } from "../accounts/ready-key-address";
 import { verifyAddressSelections } from "../onboarding/address-import";
+import { resolvePqSelections } from "../onboarding/pq-discovery";
 import {
   runUnlockedNetworkMutation,
   runVaultCreationWithNetwork,
@@ -98,6 +105,50 @@ const handleAddAccount: RouterHandler = async (ctx, messageType, message) => {
           networkId: input.networkId,
           vaultPassphrase,
         }),
+    );
+    return account ? { account, ok: true } : { error: "wallet locked" };
+  });
+};
+
+// `wallet.quantumCreate` names the network and the scheme, nothing else.
+const readQuantumCreateInput = (
+  message: unknown,
+): { readonly networkId: StarknetNetworkId; readonly scheme: PqScheme } | null =>
+  isRecord(message) &&
+  hasOnlyKnownKeys(message, ["networkId", "scheme", "type"]) &&
+  message["type"] === "wallet.quantumCreate" &&
+  isStarknetNetworkId(message["networkId"]) &&
+  isPqScheme(message["scheme"])
+    ? { networkId: message["networkId"], scheme: message["scheme"] }
+    : null;
+
+// A new protected account (issue 1140) at the stored phrase's next free index,
+// guarded exactly like `wallet.addAccount`: a missing phrase is refused before
+// the network mutation, and the vault refuses a network with no post-quantum
+// class before it writes anything.
+const handleQuantumCreate: RouterHandler = async (ctx, messageType, message) => {
+  if (messageType !== "wallet.quantumCreate") {
+    return null;
+  }
+  const input = readQuantumCreateInput(message);
+  const createPqAccount = ctx.wallet.createPqAccount;
+  if (!input) {
+    return { error: "invalid quantum create request" };
+  }
+  if (!createPqAccount) {
+    return { error: "Quantum protection isn't available for this account" };
+  }
+  return ctx.activeStateCoordinator.run(async () => {
+    const refusal = await missingPhraseRefusal(ctx);
+    if (refusal) {
+      return refusal;
+    }
+    const account = await runUnlockedNetworkMutation(
+      ctx.session,
+      ctx.preferencesStore,
+      input.networkId,
+      (vaultPassphrase) =>
+        createPqAccount({ networkId: input.networkId, scheme: input.scheme, vaultPassphrase }),
     );
     return account ? { account, ok: true } : { error: "wallet locked" };
   });
@@ -185,12 +236,15 @@ const handleImportSeedAccounts: RouterHandler = async (ctx, messageType, message
   // which locks the session on any error.
   const refusal = await verifyAddressSelections(ctx, input);
   if (refusal) return refusal;
+  const resolved = await resolvePqSelections(ctx, input);
+  if ("error" in resolved) return resolved;
+  const { selections } = resolved;
   return ctx.activeStateCoordinator.run(async () => {
     const accounts = await runUnlockedNetworkMutation(
       ctx.session,
       ctx.preferencesStore,
       input.networkId,
-      (vaultPassphrase) => importSeedAccounts({ ...input, vaultPassphrase }),
+      (vaultPassphrase) => importSeedAccounts({ ...input, selections, vaultPassphrase }),
     );
     return accounts ? { accounts, ok: true } : { error: "wallet locked" };
   });
@@ -203,18 +257,32 @@ type OwnAddressProof = {
   readonly mnemonic: string;
 };
 
-// Re-proves the own-phrase picks made by address before the guarded write,
-// reading the phrase through the live session as the import itself does, and
-// returns what the proof was bound to (null when no pick carries an address).
+// Re-proves the own-phrase picks before the guarded write, reading the phrase
+// through the live session as the import itself does, and returns what the
+// proof was bound to and the selections to write (null when nothing needed
+// the chain: no pick by address or protected, on a network without the
+// post-quantum class, issue 1140).
 const proveOwnAddressSelections = async (
   ctx: RouterContext,
   input: {
     readonly networkId: StarknetNetworkId;
     readonly selections: readonly RecoveryAccountSelection[];
   },
-): Promise<{ readonly error: string } | { readonly proof: OwnAddressProof | null }> => {
-  if (input.selections.every((selection) => selection.address === undefined)) {
-    return { proof: null };
+): Promise<
+  | { readonly error: string }
+  | {
+      readonly proof: OwnAddressProof | null;
+      readonly selections: readonly RecoveryAccountSelection[];
+    }
+> => {
+  if (
+    pqAccountClassHash(input.networkId) === null &&
+    input.selections.every((selection) => selection.address === undefined && !selection.pq)
+  ) {
+    return {
+      proof: null,
+      selections: input.selections.map(({ pqUpgraded: _ignored, ...selection }) => selection),
+    };
   }
   const passphrase = ctx.session.peekPassphrase();
   if (!passphrase) return { error: "wallet locked" };
@@ -222,7 +290,10 @@ const proveOwnAddressSelections = async (
   const { mnemonic } = await ctx.wallet.readVault(passphrase);
   if (mnemonic === null) return { error: "This wallet has no recovery phrase to scan" };
   const refusal = await verifyAddressSelections(ctx, { ...input, mnemonic });
-  return refusal ?? { proof: { authorized, mnemonic } };
+  if (refusal) return refusal;
+  const resolved = await resolvePqSelections(ctx, { ...input, mnemonic });
+  if ("error" in resolved) return resolved;
+  return { proof: { authorized, mnemonic }, selections: resolved.selections };
 };
 
 const handleImportOwnAccounts: RouterHandler = async (ctx, messageType, message) => {
@@ -239,7 +310,7 @@ const handleImportOwnAccounts: RouterHandler = async (ctx, messageType, message)
   }
   const proved = await proveOwnAddressSelections(ctx, input);
   if ("error" in proved) return proved;
-  const { proof } = proved;
+  const { proof, selections } = proved;
   return ctx.activeStateCoordinator.run(async () => {
     const accounts = await runUnlockedNetworkMutation(
       ctx.session,
@@ -262,7 +333,7 @@ const handleImportOwnAccounts: RouterHandler = async (ctx, messageType, message)
         return importSeedAccounts({
           mnemonic: foundingPhrase,
           networkId: input.networkId,
-          selections: input.selections,
+          selections,
           vaultPassphrase,
         });
       },
@@ -315,6 +386,7 @@ const handleImportAccount: RouterHandler = async (ctx, messageType, message) => 
 export const handleAccountCreationOps: RouterHandler = async (ctx, messageType, message, sender) =>
   (await handleCreateAccount(ctx, messageType, message, sender)) ??
   (await handleAddAccount(ctx, messageType, message, sender)) ??
+  (await handleQuantumCreate(ctx, messageType, message, sender)) ??
   (await handleCreateKeyVault(ctx, messageType, message, sender)) ??
   (await handleImportSeedAccounts(ctx, messageType, message, sender)) ??
   (await handleImportOwnAccounts(ctx, messageType, message, sender)) ??

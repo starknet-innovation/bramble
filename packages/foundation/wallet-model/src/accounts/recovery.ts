@@ -9,6 +9,7 @@ import {
   type RecoverableAccountRef,
   recoveryLadderIndex,
 } from "./accounts";
+import { isPqMode, isPqScheme, PQ_MODE_HYBRID, type PqMode, type PqScheme } from "./post-quantum";
 
 /** Shared recovery bounds consumed by input validation, scanning, and UI. */
 export const RECOVERY_SCAN_LIMITS = {
@@ -46,6 +47,12 @@ export const RESERVED_AGENT_ACCOUNT_INDEX = 0x41474e54;
  * key), matched instead by its on-chain owner key. The coordinate still says
  * which key signs; the record keeps this address. The background re-reads the
  * owner and refuses the restore unless that key still controls it.
+ *
+ * `pqUpgraded` marks an own OpenZeppelin account that was upgraded in place
+ * to quantum protection (issue 1140): same address, the signer the chain
+ * reports. The background sets it from the chain before the write, whatever
+ * the request said, and the vault re-derives the key, so the account is never
+ * restored to sign Stark-only.
  */
 export type RecoveryAccountSelection = {
   readonly accountContractType: AccountContractType;
@@ -53,7 +60,45 @@ export type RecoveryAccountSelection = {
   readonly address?: string;
   readonly classHash?: string;
   readonly derivation?: RecoveryDerivationKind;
+  readonly pq?: RecoveryPqCoordinate;
+  readonly pqUpgraded?: RecoveryPqUpgrade;
 };
+
+/** The signer an own account upgraded in place holds on chain (issue 1140). */
+export type RecoveryPqUpgrade = { readonly mode: PqMode; readonly scheme: PqScheme };
+
+/** Exact validator for a {@link RecoveryPqUpgrade} from an untrusted message. */
+export const isRecoveryPqUpgrade = (value: unknown): value is RecoveryPqUpgrade =>
+  isRecord(value) &&
+  hasOnlyKnownKeys(value, ["mode", "scheme"]) &&
+  isPqScheme(value["scheme"]) &&
+  isPqMode(value["mode"]);
+
+/**
+ * A created protected account's post-quantum coordinate (issue 1140). Its
+ * address commits to the key of `addressScheme`, the scheme it was created
+ * with; `scheme` and `mode` are the signer the chain reports today (a key
+ * rotation or a switch to post-quantum only keeps the address). An undeployed
+ * account still has its creation signer: `addressScheme`, hybrid. Only this
+ * wallet's own OpenZeppelin ladder creates one, so only that family carries it.
+ */
+export type RecoveryPqCoordinate = {
+  readonly addressScheme: PqScheme;
+  readonly mode: PqMode;
+  readonly scheme: PqScheme;
+};
+
+/** Exact validator for a {@link RecoveryPqCoordinate} from an untrusted message. */
+export const isRecoveryPqCoordinate = (value: unknown): value is RecoveryPqCoordinate =>
+  isRecord(value) &&
+  hasOnlyKnownKeys(value, ["addressScheme", "mode", "scheme"]) &&
+  isPqScheme(value["addressScheme"]) &&
+  isPqScheme(value["scheme"]) &&
+  isPqMode(value["mode"]);
+
+/** The signer an undeployed created account has: its creation scheme, hybrid. */
+export const isCreationPqCoordinate = (pq: RecoveryPqCoordinate): boolean =>
+  pq.scheme === pq.addressScheme && pq.mode === PQ_MODE_HYBRID;
 
 /**
  * Which key ladder a selection's index walks. Absent means the family's own
@@ -105,6 +150,7 @@ export type RecoveryAccountCandidate = {
   readonly byAddress?: true;
   readonly deployed: boolean;
   readonly funded: boolean;
+  readonly pq?: RecoveryPqCoordinate;
   readonly privacyPool?: "other-wallet";
   readonly restriction?: RecoverySigningRestriction;
 };
@@ -153,12 +199,29 @@ export const isRecoveryAccountSelection = (value: unknown): value is RecoveryAcc
     "address",
     "classHash",
     "derivation",
+    "pq",
+    "pqUpgraded",
   ]) &&
   isAccountContractType(value["accountContractType"]) &&
   isSelectableAddress(value["accountContractType"], value["address"]) &&
   isRecoveryAccountIndex(value["accountIndex"]) &&
   hasSelectableClass(value["accountContractType"], value["classHash"]) &&
-  hasSelectableDerivation(value["accountContractType"], value["derivation"]);
+  hasSelectableDerivation(value["accountContractType"], value["derivation"]) &&
+  hasSelectablePq(value);
+
+// A post-quantum coordinate names this wallet's own OpenZeppelin ladder and
+// nothing else: no vendor class, no address found by owner match. An upgrade
+// marker is the plain account of that ladder, so it never rides with `pq`.
+const hasSelectablePq = (value: Record<string, unknown>): boolean =>
+  (value["pq"] === undefined ||
+    (value["accountContractType"] === "openzeppelin" &&
+      value["address"] === undefined &&
+      isRecoveryPqCoordinate(value["pq"]))) &&
+  (value["pqUpgraded"] === undefined ||
+    (value["accountContractType"] === "openzeppelin" &&
+      value["address"] === undefined &&
+      value["pq"] === undefined &&
+      isRecoveryPqUpgrade(value["pqUpgraded"])));
 
 // An address found by owner match is canonical and names an Argent or Braavos
 // account: the families whose owner key the import-by-address reader matches.
@@ -196,6 +259,9 @@ export const recoverySelectionKey = (selection: RecoveryAccountSelection): strin
     // An address found by owner match is its own account: the same coordinate
     // also derives a counterfactual address the scan may list beside it.
     ...(selection.address === undefined ? [] : [selection.address]),
+    // A created protected account sits at its own address beside the plain
+    // account of the same index, one per creation scheme.
+    ...(selection.pq === undefined ? [] : [`pq${selection.pq.addressScheme}`]),
   ].join(":");
 
 /**
@@ -274,6 +340,7 @@ export const isRecoveryAccountCandidate = (value: unknown): value is RecoveryAcc
     "byAddress",
     "deployed",
     "funded",
+    "pq",
     "privacyPool",
     "restriction",
   ]) &&
@@ -282,7 +349,8 @@ export const isRecoveryAccountCandidate = (value: unknown): value is RecoveryAcc
   typeof value["deployed"] === "boolean" &&
   typeof value["funded"] === "boolean" &&
   (value["privacyPool"] === undefined || value["privacyPool"] === "other-wallet") &&
-  (value["restriction"] === undefined || isRecoverySigningRestriction(value["restriction"]));
+  (value["restriction"] === undefined || isRecoverySigningRestriction(value["restriction"])) &&
+  (value["pq"] === undefined || isRecoveryPqCoordinate(value["pq"]));
 
 /**
  * Why an account pasted by its address (issue 398) cannot be imported, one per

@@ -30,6 +30,7 @@ import { t } from "../../../i18n/messages";
 import type { RenderData } from "../../app/rendering/render-cache";
 import type { SidepanelWallet } from "../../runtime/runtime";
 import { errorDetails, isPopupSurface, renderFragment, showToast } from "../../shared/dom";
+import { createAddAccountQuantum } from "./add-account-quantum";
 import { createLedgerOnboardRuntime } from "./onboard-runtime";
 import { ledgerSurfaceNotice, ledgerSurfaceSwitched } from "./onboard-views";
 import type { LedgerConnector } from "./sign-session";
@@ -65,6 +66,8 @@ export const createLedgerOnboardEntry = (deps: {
   readonly openImportSeed: () => void;
   readonly openFindAccounts: () => void;
   readonly openMultisig: () => void;
+  /** Opens Deploy, after the Quantum protection switch creates an account. */
+  readonly openDeploy: () => void;
   readonly refresh: () => Promise<void>;
   readonly wallet: SidepanelWallet;
 }): LedgerOnboardEntry => {
@@ -113,6 +116,18 @@ export const createLedgerOnboardEntry = (deps: {
     );
   };
 
+  const dismiss = (): void => {
+    mount.replaceChildren();
+    mount.hidden = true;
+  };
+
+  const quantum = createAddAccountQuantum({
+    close: dismiss,
+    networkId: () => cache.status.networkId,
+    openDeploy: deps.openDeploy,
+    wallet,
+  });
+
   const runtime = createLedgerOnboardRuntime({
     addHd,
     connector,
@@ -131,14 +146,10 @@ export const createLedgerOnboardEntry = (deps: {
     openImportSeed,
     openFindAccounts,
     openMultisig,
+    quantum,
     refresh,
     wallet,
   });
-
-  const dismiss = (): void => {
-    mount.replaceChildren();
-    mount.hidden = true;
-  };
 
   // Renders the surface notice into the shared overlay and wires its two
   // controls. Returns true when it took over, so callers stop before starting
@@ -176,7 +187,11 @@ export const createLedgerOnboardEntry = (deps: {
       if (blockedByPopupSurface()) {
         return;
       }
+      quantum.reset();
       runtime.startAddAccount();
+      void quantum.loadFlag().then((shown) => {
+        if (shown) runtime.repaintChooser();
+      });
     },
     startLedgerSetup: (networkId, vaultPassphrase) => {
       if (blockedByPopupSurface()) {

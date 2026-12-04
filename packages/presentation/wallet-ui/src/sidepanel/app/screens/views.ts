@@ -61,6 +61,7 @@ import type {
 import { privacyFlow } from "../../journeys/privacy/privacy-views";
 import type { SendIntent } from "../../journeys/send/send-model";
 import type { ExperimentalFeaturesState } from "../../journeys/settings/experimental-features-runtime";
+import type { QuantumProtectionState } from "../../journeys/settings/quantum-protection-ui";
 import { revealFlow } from "../../journeys/settings/reveal-ui";
 import { settingsScreen } from "../../journeys/settings/settings-views";
 import {
@@ -276,6 +277,8 @@ export const dashboard = (
   staking: StakingState = STAKING_LOADING,
   nftCoverage: NftCoverage = "none",
   experimentalFeatures: ExperimentalFeaturesState = "loading",
+  quantumProtection: QuantumProtectionState = { kind: "unavailable" },
+  quantumRowShown = false,
 ): string => {
   const account = activeAccount(status);
   const currency = preferences?.displayCurrency ?? DEFAULT_CURRENCY;
@@ -340,6 +343,7 @@ export const dashboard = (
     expandedGroupId,
     experimentalFeatures,
     fundedForFees,
+    quantumProtection,
     multisigs,
     preferences,
     prices,
@@ -422,7 +426,7 @@ export const dashboard = (
             relays,
           )
         : activeView === "settings"
-          ? settingsScreen(status, preferences)
+          ? settingsScreen(status, preferences, undefined, quantumRowShown)
           : homeScreen(
               status,
               account,

@@ -3,6 +3,7 @@ import { isAccountContractType, type LedgerAccountRef } from "@bramble/wallet-mo
 import { LEDGER_EIP2645_APPLICATION, ledgerAccountPath } from "@bramble/wallet-model/ledger-path";
 import {
   addAccountChooser,
+  addAccountQuantumMarkup,
   bindOnboarding,
   createSidepanelRuntime,
   DEFAULT_BACKUP_VERIFY_POSITIONS,
@@ -318,6 +319,30 @@ export const ledgerOnboardingScenario: WalletScenario = {
       narrative:
         "Standard, Ledger, shared, and import routes are explicit; one click on a tile routes immediately.",
       state: { choices: 4, secretBoundary: "visible" },
+    },
+    {
+      content: () =>
+        addAccountChooser(true, {
+          markup: addAccountQuantumMarkup({ busy: false, on: false, scheme: 1 }),
+          protectedOn: false,
+        }),
+      id: "method-quantum-off",
+      label: "Choose account method (Quantum protection off)",
+      narrative:
+        "With pq.accounts on, a Quantum protection switch sits under the routes; off, the sheet is unchanged.",
+      state: { choices: 4, quantum: "off" },
+    },
+    {
+      content: () =>
+        addAccountChooser(true, {
+          markup: addAccountQuantumMarkup({ busy: false, on: true, scheme: 1 }),
+          protectedOn: true,
+        }),
+      id: "method-quantum-on",
+      label: "Choose account method (Quantum protection on)",
+      narrative:
+        "On, only a new protected account can be created: the protection type, its fee per transaction, and one control.",
+      state: { choices: 0, quantum: "on", scheme: "SLH-DSA" },
     },
     {
       content: () => addAccountChooser(false),
