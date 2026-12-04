@@ -43,7 +43,7 @@ import {
 } from "./pq-activation-lock";
 import type { WalletStatusReader } from "./wallet-reader";
 
-export { PQ_TURNING_ON, PqSigningRefusal };
+export { PQ_TURNING_ON };
 
 /** After this long unsettled, a pending turn-on asks to be checked later. */
 export const PQ_PENDING_TTL_MS = 30 * 60_000;
