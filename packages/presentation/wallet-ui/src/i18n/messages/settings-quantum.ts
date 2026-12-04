@@ -19,6 +19,8 @@ const en = {
   "settings.quantum.importedHint":
     "Accounts imported from Argent or Braavos can't turn this on. Create a protected account and send your funds there.",
   "settings.quantum.lattice": "Lattice-based (Falcon-512)",
+  "settings.quantum.newHint":
+    "Every transaction from the new account will also need a post-quantum key.",
   "settings.quantum.on": "On · {scheme}",
   "settings.quantum.schemeLabel": "Protection type",
   "settings.quantum.signing": "Signing. This takes a few seconds.",
@@ -46,6 +48,7 @@ export const settingsQuantumMessages = {
     "settings.quantum.importedHint":
       "从 Argent 或 Braavos 导入的账户无法开启此功能。请创建一个受保护账户，并把资金转过去。",
     "settings.quantum.lattice": "基于格（Falcon-512）",
+    "settings.quantum.newHint": "新账户的每笔交易还将需要一个抗量子密钥。",
     "settings.quantum.on": "已开启 · {scheme}",
     "settings.quantum.schemeLabel": "保护类型",
     "settings.quantum.signing": "正在签名，需要几秒钟。",

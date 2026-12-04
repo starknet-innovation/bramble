@@ -41,7 +41,12 @@ const schemeName = (scheme: QuantumScheme): string =>
 const schemeFee = (scheme: QuantumScheme): string =>
   t(scheme === 1 ? "settings.quantum.feeSlh" : "settings.quantum.feeFalcon");
 
-const schemeChoice = (selected: QuantumScheme, disabled: boolean): string =>
+/**
+ * The protection-type choice and its per-transaction fee, shared by Settings
+ * and the Add account sheet so the fee copy lives in one place. Each segment
+ * carries `data-quantum-scheme`; the caller binds the clicks.
+ */
+export const schemeChoice = (selected: QuantumScheme, disabled: boolean): string =>
   `<div class="stack-tight">
     ${segmentedControl(
       t("settings.quantum.schemeLabel"),

@@ -26,6 +26,7 @@ import { addressLabel } from "@bramble/wallet-model/networks";
 import { t, th } from "../../../i18n/messages";
 import { icon } from "../../shared/icons";
 import { accountsDetectedText } from "../../shared/parts";
+import type { AddAccountQuantumView } from "./add-account-quantum";
 import type { LedgerOnboardAddKind } from "./onboard-session";
 import {
   type LedgerCandidate,
@@ -76,8 +77,22 @@ const chooserOption = (
  * accounts. Each tile routes on its own click. `ledgerAvailable` false omits
  * the Ledger route on a runtime that cannot reach a device; it defaults to true
  * so a caller that does not report capability keeps the offered state.
+ * `quantum` (only while the `pq.accounts` flag is on) adds the Quantum
+ * protection switch; while it is on, only a new protected account can be
+ * created here, so the other routes are left out.
  */
-export const addAccountChooser = (ledgerAvailable = true): string => {
+export const addAccountChooser = (
+  ledgerAvailable = true,
+  quantum?: AddAccountQuantumView,
+): string => {
+  const routes = quantum?.protectedOn
+    ? ""
+    : `<div class="add-account-chooser" role="group" aria-label="${th("ledger.add.group")}">
+      ${chooserOption("regular", "wallet", t("ledger.add.regular"), t("ledger.add.regularHint"))}
+      ${ledgerAvailable ? chooserOption("ledger", "shield", t("ledger.add.ledger"), t("ledger.add.ledgerHint")) : ""}
+      ${chooserOption("multisig", "users", t("ledger.add.multisig"), t("ledger.add.multisigHint"))}
+      ${chooserOption("import", "link", t("ledger.add.import"), t("ledger.add.importHint"))}
+    </div>`;
   return `
   <div class="onboard-hero add-account-hero">
     <header class="add-account-header">
@@ -89,12 +104,8 @@ export const addAccountChooser = (ledgerAvailable = true): string => {
         variant: "ghost",
       })}
     </header>
-    <div class="add-account-chooser" role="group" aria-label="${th("ledger.add.group")}">
-      ${chooserOption("regular", "wallet", t("ledger.add.regular"), t("ledger.add.regularHint"))}
-      ${ledgerAvailable ? chooserOption("ledger", "shield", t("ledger.add.ledger"), t("ledger.add.ledgerHint")) : ""}
-      ${chooserOption("multisig", "users", t("ledger.add.multisig"), t("ledger.add.multisigHint"))}
-      ${chooserOption("import", "link", t("ledger.add.import"), t("ledger.add.importHint"))}
-    </div>
+    ${routes}
+    ${quantum ? `<div class="add-account-quantum stack-tight">${quantum.markup}</div>` : ""}
   </div>`;
 };
 
