@@ -80,4 +80,16 @@ describe("post-quantum recovery coordinates", () => {
     expect(isCreationPqCoordinate({ ...pq, mode: 2 })).toBe(false);
     expect(isCreationPqCoordinate({ ...pq, scheme: 2 })).toBe(false);
   });
+
+  test("an upgrade marker rides only on a plain own OpenZeppelin pick", () => {
+    const pqUpgraded = { mode: 1, scheme: 2 };
+    expect(isRecoveryAccountSelection({ ...plain, pqUpgraded })).toBe(true);
+    expect(isRecoveryAccountSelection({ ...plain, pq, pqUpgraded })).toBe(false);
+    expect(
+      isRecoveryAccountSelection({ accountContractType: "argent", accountIndex: 3, pqUpgraded }),
+    ).toBe(false);
+    for (const bad of [{ mode: 3, scheme: 1 }, { scheme: 1 }, { extra: 1, mode: 1, scheme: 1 }]) {
+      expect(isRecoveryAccountSelection({ ...plain, pqUpgraded: bad })).toBe(false);
+    }
+  });
 });

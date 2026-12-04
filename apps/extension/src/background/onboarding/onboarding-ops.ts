@@ -51,7 +51,7 @@ import { type ActiveStateCoordinator, networkRpcUrls } from "../runtime/runtime-
 import type { RuntimeResponse } from "../runtime/runtime-types";
 import { captureSessionAuthorization, type UnlockSession } from "../runtime/session";
 import { findAccountByAddress, verifyAddressSelections } from "./address-import";
-import { scanPqRecoveryIndex, verifyPqSelections } from "./pq-discovery";
+import { resolvePqSelections, scanPqRecoveryIndex } from "./pq-discovery";
 import type { RecoveryDiscoveryCache } from "./recovery-cache";
 
 type OnboardingOpsDeps = {
@@ -403,10 +403,13 @@ const recoverAccounts = async (
   const recover = deps.wallet.recoverAccounts;
   if (!input) return { error: "invalid recover accounts request" };
   if (!recover) return { error: "wallet unavailable" };
-  // An account picked by its address is re-proved before anything is written.
-  const refusal =
-    (await verifyAddressSelections(deps, input)) ?? (await verifyPqSelections(deps, input));
+  // An account picked by its address is re-proved before anything is written,
+  // and every pick is checked for quantum protection (issue 1140).
+  const refusal = await verifyAddressSelections(deps, input);
   if (refusal) return refusal;
+  const resolved = await resolvePqSelections(deps, input);
+  if ("error" in resolved) return resolved;
+  const { selections } = resolved;
   // The unlock lands inside the coordinator task, as every other vault-creation
   // path does: a queued task (a Ready-key import holding the old session's
   // authorization) must see the new generation the moment it runs, never a
@@ -418,7 +421,7 @@ const recoverAccounts = async (
       deps.preferencesStore,
       deps.wallet,
       input.networkId,
-      () => recover(input),
+      () => recover({ ...input, selections }),
     );
     deps.session.unlock(input.vaultPassphrase);
     return recovered;

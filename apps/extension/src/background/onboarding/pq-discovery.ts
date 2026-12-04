@@ -170,35 +170,98 @@ const pqPickHolds = async (
   return sameKey(signer.key, expected.publicKey);
 };
 
+/** Refusal when an own account is protected by a key this phrase doesn't hold. */
+export const PQ_FOREIGN_KEY_REFUSAL =
+  "This account is protected by a key this phrase doesn't hold, so it can't be restored here.";
+
+// An own OpenZeppelin pick at its plain address: upgraded in place or not.
+// Protected with this phrase's key → the signer the vault must record with it;
+// protected with any other key → refused; otherwise restored as it is.
+const resolveUpgrade = async (
+  deps: PqResolveDeps,
+  scan: {
+    readonly pqClass: string;
+    readonly preview: PqPreview;
+    readonly rpcUrls: readonly string[];
+  },
+  coordinate: PqScanInput,
+  selection: RecoveryAccountSelection,
+): Promise<RecoveryAccountSelection | { readonly error: string }> => {
+  const { pqUpgraded: _ignored, ...plain } = selection;
+  if (
+    selection.accountContractType !== "openzeppelin" ||
+    selection.address !== undefined ||
+    selection.pq !== undefined ||
+    deps.wallet.previewAccount === undefined
+  ) {
+    return plain;
+  }
+  const account = await deps.wallet.previewAccount({
+    accountContractType: "openzeppelin",
+    accountIndex: selection.accountIndex,
+    mnemonic: coordinate.mnemonic,
+    networkId: coordinate.networkId,
+  });
+  const signer = await (deps.pqChain ?? readPqChain)(scan.rpcUrls, account.address, scan.pqClass);
+  if (signer.status !== "protected") return plain;
+  const expected = await scan.preview({
+    ...coordinate,
+    accountIndex: selection.accountIndex,
+    scheme: signer.scheme,
+  });
+  return sameKey(signer.key, expected.publicKey)
+    ? { ...plain, pqUpgraded: { mode: signer.mode, scheme: signer.scheme } }
+    : { error: PQ_FOREIGN_KEY_REFUSAL };
+};
+
+/** Collaborators of {@link resolvePqSelections}. */
+type PqResolveDeps = PqDiscoveryDeps & {
+  readonly preferencesStore: Pick<WalletPreferencesStore, "read">;
+  readonly wallet: Pick<WalletStatusReader, "previewAccount" | "previewPqAccount">;
+};
+
 /**
- * Re-proves every post-quantum selection against the chain before a restore
- * writes. A deployed account must run the post-quantum class with exactly the
- * selected scheme and mode, and hold this phrase's key for that scheme; an
- * undeployed one must still be at its creation signer. Returns a refusal, or
- * null when every selection holds. RPC failures propagate (fail closed).
+ * Re-proves every selection against the chain before a restore writes, and
+ * returns the selections the vault must write.
+ *
+ * - A created protected pick (`pq`) must still run the post-quantum class
+ *   with exactly the selected scheme and mode and hold this phrase's key for
+ *   that scheme; an undeployed one must still be at its creation signer.
+ * - An own OpenZeppelin pick upgraded in place gains `pqUpgraded` from the
+ *   chain, so the vault records its signer in the same write; one protected
+ *   by a key this phrase doesn't hold is refused. Any `pqUpgraded` in the
+ *   request is discarded: only the chain sets it.
+ *
+ * Networks without the post-quantum class pass selections through with no
+ * `pqUpgraded`. RPC failures propagate (fail closed). Independent of the
+ * `pq.accounts` flag, which gates UI only.
  */
-export const verifyPqSelections = async (
-  deps: PqDiscoveryDeps & { readonly preferencesStore: Pick<WalletPreferencesStore, "read"> },
+export const resolvePqSelections = async (
+  deps: PqResolveDeps,
   input: PqScanInput & { readonly selections: readonly RecoveryAccountSelection[] },
-): Promise<{ readonly error: string } | null> => {
-  const picks = input.selections.flatMap((selection) =>
-    selection.pq === undefined ? [] : [{ accountIndex: selection.accountIndex, pq: selection.pq }],
-  );
-  if (picks.length === 0) return null;
+): Promise<{ readonly error: string } | { readonly selections: RecoveryAccountSelection[] }> => {
+  const stripped = input.selections.map(({ pqUpgraded: _ignored, ...selection }) => selection);
   const pqClass = pqAccountClassHash(input.networkId);
   const preview = deps.wallet.previewPqAccount;
-  if (pqClass === null || preview === undefined) return { error: PQ_RESTORE_REFUSAL };
+  const hasCreated = input.selections.some((selection) => selection.pq !== undefined);
+  if (pqClass === null || preview === undefined) {
+    return hasCreated ? { error: PQ_RESTORE_REFUSAL } : { selections: stripped };
+  }
   const preferences = await deps.preferencesStore.read();
   const rpcUrls = networkRpcUrls(STARKNET_NETWORKS[input.networkId], preferences);
+  const scan = { pqClass, preview, rpcUrls };
   const coordinate = { mnemonic: input.mnemonic, networkId: input.networkId };
-  for (const { accountIndex, pq } of picks) {
-    const holds = await pqPickHolds(
-      deps,
-      { pqClass, preview, rpcUrls },
-      { ...coordinate, accountIndex },
-      pq,
-    );
-    if (!holds) return { error: PQ_RESTORE_REFUSAL };
+  const selections: RecoveryAccountSelection[] = [];
+  for (const selection of stripped) {
+    if (selection.pq !== undefined) {
+      const at = { ...coordinate, accountIndex: selection.accountIndex };
+      if (!(await pqPickHolds(deps, scan, at, selection.pq))) return { error: PQ_RESTORE_REFUSAL };
+      selections.push(selection);
+      continue;
+    }
+    const resolved = await resolveUpgrade(deps, scan, coordinate, selection);
+    if ("error" in resolved) return resolved;
+    selections.push(resolved);
   }
-  return null;
+  return { selections };
 };

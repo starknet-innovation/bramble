@@ -13,7 +13,7 @@ import { type AccountDerivationResult, deriveAccount } from "../accounts/account
 import type { EncryptedStore } from "../encrypted-store";
 import type { KmsPort } from "../kms-port";
 import { isVaultV15, type Vault } from "../schema/schema";
-import { derivePqSelection } from "./service-pq-recovery";
+import { derivePqSelection, derivePqUpgradeSigner } from "./service-pq-recovery";
 import { requireVaultCapacity } from "./vault-capacity";
 
 /** Privileged recovery input; the phrase and unlock credential never leave this boundary. */
@@ -42,7 +42,7 @@ const deriveSelection = async (
   if (selection.pq !== undefined) {
     return derivePqSelection(kms, { ...selection, pq: selection.pq }, base);
   }
-  const { address, ...coordinate } = selection;
+  const { address, pqUpgraded, ...coordinate } = selection;
   const derived = await deriveAccount(kms, {
     ...coordinate,
     // Stamp the family default (issue 505): the vault's own default stays
@@ -51,6 +51,16 @@ const deriveSelection = async (
     derivation: selectionDerivation(selection),
     ...base,
   });
+  // An own account upgraded in place keeps its address and gains its signer
+  // in the same write, so it is never restored to sign Stark-only.
+  if (pqUpgraded !== undefined) {
+    const pqSigner = await derivePqUpgradeSigner(kms, pqUpgraded, {
+      accountIndex: selection.accountIndex,
+      mnemonic: base.mnemonic,
+      networkId: base.networkId,
+    });
+    return { ...derived, pqSigner };
+  }
   return address === undefined
     ? derived
     : {

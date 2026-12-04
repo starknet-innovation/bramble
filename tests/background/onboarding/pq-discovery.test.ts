@@ -3,17 +3,20 @@
  * The scan lists a scheme's address only when the chain shows it funded or
  * deployed under the post-quantum class, with the signer the chain reports;
  * the restore check refuses any pick whose signer no longer matches the chain
- * or this phrase's key, and Mainnet (no post-quantum class) scans nothing.
+ * or this phrase's key, and Mainnet (no post-quantum class) scans nothing. A
+ * plain own pick upgraded in place gains the signer the chain holds, or is
+ * refused when that key is not this phrase's; a requested marker is ignored.
  */
 import { describe, expect, test } from "bun:test";
 import type { RecoverableAccountRef } from "@bramble/wallet-model/accounts";
 import type { RecoveryAccountSelection } from "@bramble/wallet-model/recovery";
 import {
+  PQ_FOREIGN_KEY_REFUSAL,
   PQ_RESTORE_REFUSAL,
   type PqChainSigner,
   type PqDiscoveryDeps,
+  resolvePqSelections,
   scanPqRecoveryIndex,
-  verifyPqSelections,
 } from "../../../apps/extension/src/background/onboarding/pq-discovery";
 
 const KEYS: Record<number, readonly string[]> = { 1: ["0xa1", "0xa2"], 2: ["0xb1"] };
@@ -38,9 +41,7 @@ type World = {
 const deps = (
   world: World,
   calls: string[] = [],
-): PqDiscoveryDeps & {
-  readonly preferencesStore: { read: () => Promise<never> };
-} => ({
+): Parameters<typeof resolvePqSelections>[0] & PqDiscoveryDeps => ({
   pqChain: async (_rpc, address) => {
     calls.push(`chain:${address}`);
     return world.signers?.[address] ?? { status: "unprotected" };
@@ -55,6 +56,10 @@ const deps = (
         : [{ balance: "0", formatted: "0", symbol: "STRK" }],
   } as unknown as PqDiscoveryDeps["runtimeRpc"],
   wallet: {
+    previewAccount: async ({ accountIndex }) => {
+      calls.push(`plain:${accountIndex}`);
+      return { ...accountFor(9, accountIndex ?? 0) };
+    },
     previewPqAccount: async ({ accountIndex, scheme }) => {
       calls.push(`preview:${scheme}:${accountIndex}`);
       return { account: accountFor(scheme, accountIndex), publicKey: KEYS[scheme] ?? [] };
@@ -126,6 +131,8 @@ const pick = (pq: RecoveryAccountSelection["pq"]): RecoveryAccountSelection => (
   ...(pq ? { pq } : {}),
 });
 
+const ok = (selections: readonly RecoveryAccountSelection[]) => ({ selections: [...selections] });
+
 describe("re-proving post-quantum picks before a restore", () => {
   const protectedFalcon = {
     deployed: [slh],
@@ -134,7 +141,9 @@ describe("re-proving post-quantum picks before a restore", () => {
 
   test("passes when the chain holds exactly the picked signer and this phrase's key", async () => {
     const selections = [pick({ addressScheme: 1, mode: 2, scheme: 2 })];
-    expect(await verifyPqSelections(deps(protectedFalcon), { ...input, selections })).toBeNull();
+    expect(await resolvePqSelections(deps(protectedFalcon), { ...input, selections })).toEqual(
+      ok(selections),
+    );
   });
 
   test("refuses a pick whose scheme, mode or key no longer matches", async () => {
@@ -143,7 +152,7 @@ describe("re-proving post-quantum picks before a restore", () => {
       { addressScheme: 1, mode: 2, scheme: 1 },
     ] as const) {
       expect(
-        await verifyPqSelections(deps(protectedFalcon), { ...input, selections: [pick(pq)] }),
+        await resolvePqSelections(deps(protectedFalcon), { ...input, selections: [pick(pq)] }),
       ).toEqual({ error: PQ_RESTORE_REFUSAL });
     }
     const otherKey = {
@@ -151,7 +160,7 @@ describe("re-proving post-quantum picks before a restore", () => {
       signers: { [slh]: { key: ["0xff"], mode: 2, scheme: 2, status: "protected" } },
     } as World;
     expect(
-      await verifyPqSelections(deps(otherKey), {
+      await resolvePqSelections(deps(otherKey), {
         ...input,
         selections: [pick({ addressScheme: 1, mode: 2, scheme: 2 })],
       }),
@@ -159,32 +168,83 @@ describe("re-proving post-quantum picks before a restore", () => {
   });
 
   test("an undeployed pick must be at its creation signer", async () => {
+    const creation = [pick({ addressScheme: 1, mode: 1, scheme: 1 })];
+    expect(await resolvePqSelections(deps({}), { ...input, selections: creation })).toEqual(
+      ok(creation),
+    );
     expect(
-      await verifyPqSelections(deps({}), {
-        ...input,
-        selections: [pick({ addressScheme: 1, mode: 1, scheme: 1 })],
-      }),
-    ).toBeNull();
-    expect(
-      await verifyPqSelections(deps({}), {
+      await resolvePqSelections(deps({}), {
         ...input,
         selections: [pick({ addressScheme: 1, mode: 2, scheme: 1 })],
       }),
     ).toEqual({ error: PQ_RESTORE_REFUSAL });
   });
 
-  test("plain picks pass untouched and Mainnet refuses a post-quantum pick", async () => {
+  test("Mainnet refuses a post-quantum pick and reads nothing for a plain one", async () => {
     const calls: string[] = [];
+    const plain = { ...pick(undefined), pqUpgraded: { mode: 1, scheme: 1 } } as const;
     expect(
-      await verifyPqSelections(deps({}, calls), { ...input, selections: [pick(undefined)] }),
-    ).toBeNull();
+      await resolvePqSelections(deps({}, calls), {
+        ...input,
+        networkId: "SN_MAIN",
+        selections: [plain],
+      }),
+    ).toEqual(ok([pick(undefined)]));
     expect(calls).toEqual([]);
     expect(
-      await verifyPqSelections(deps({}), {
+      await resolvePqSelections(deps({}), {
         ...input,
         networkId: "SN_MAIN",
         selections: [pick({ addressScheme: 1, mode: 1, scheme: 1 })],
       }),
     ).toEqual({ error: PQ_RESTORE_REFUSAL });
+  });
+});
+
+describe("own accounts upgraded in place", () => {
+  const plainAddress = accountFor(9, 2).address;
+  const upgraded = (key: readonly string[]) =>
+    ({
+      deployed: [plainAddress],
+      signers: { [plainAddress]: { key, mode: 1, scheme: 2, status: "protected" } },
+    }) as World;
+
+  test("a plain pick the chain shows protected with this phrase's key gains that signer", async () => {
+    const calls: string[] = [];
+    expect(
+      await resolvePqSelections(deps(upgraded(KEYS[2] ?? []), calls), {
+        ...input,
+        selections: [pick(undefined)],
+      }),
+    ).toEqual(ok([{ ...pick(undefined), pqUpgraded: { mode: 1, scheme: 2 } }]));
+    expect(calls).toEqual(["plain:2", `chain:${plainAddress}`, "preview:2:2"]);
+  });
+
+  test("a plain pick protected by another key is refused, never restored Stark-only", async () => {
+    expect(
+      await resolvePqSelections(deps(upgraded(["0xff"])), {
+        ...input,
+        selections: [pick(undefined)],
+      }),
+    ).toEqual({ error: PQ_FOREIGN_KEY_REFUSAL });
+  });
+
+  test("an unprotected plain pick is unchanged, and a requested marker is dropped", async () => {
+    const requested = { ...pick(undefined), pqUpgraded: { mode: 2, scheme: 1 } } as const;
+    expect(await resolvePqSelections(deps({}), { ...input, selections: [requested] })).toEqual(
+      ok([pick(undefined)]),
+    );
+  });
+
+  test("a chain read failure refuses the restore (fails closed)", async () => {
+    const failing = {
+      ...deps({}),
+      pqChain: async () => {
+        throw new Error("rpc down");
+      },
+    };
+    await expect(
+      resolvePqSelections(failing, { ...input, selections: [pick(undefined)] }),
+    ).rejects.toThrow("rpc down");
   });
 });

@@ -13,7 +13,7 @@ import {
   isStarknetNetworkId,
   type StarknetNetworkId,
 } from "@bramble/wallet-model/networks";
-import { isPqScheme, type PqScheme } from "@bramble/wallet-model/post-quantum";
+import { isPqScheme, type PqScheme, pqAccountClassHash } from "@bramble/wallet-model/post-quantum";
 import {
   ADDRESS_IMPORT_REFUSALS,
   type RecoveryAccountSelection,
@@ -27,7 +27,7 @@ import { readCreateKeyVaultInput, readImportAccountInput } from "../accounts/imp
 import { verifyReadyKeyClasses } from "../accounts/ready-key-accounts";
 import { verifyKeyAddressPick } from "../accounts/ready-key-address";
 import { verifyAddressSelections } from "../onboarding/address-import";
-import { verifyPqSelections } from "../onboarding/pq-discovery";
+import { resolvePqSelections } from "../onboarding/pq-discovery";
 import {
   runUnlockedNetworkMutation,
   runVaultCreationWithNetwork,
@@ -234,15 +234,17 @@ const handleImportSeedAccounts: RouterHandler = async (ctx, messageType, message
   }
   // An account picked by its address is re-proved before the guarded write,
   // which locks the session on any error.
-  const refusal =
-    (await verifyAddressSelections(ctx, input)) ?? (await verifyPqSelections(ctx, input));
+  const refusal = await verifyAddressSelections(ctx, input);
   if (refusal) return refusal;
+  const resolved = await resolvePqSelections(ctx, input);
+  if ("error" in resolved) return resolved;
+  const { selections } = resolved;
   return ctx.activeStateCoordinator.run(async () => {
     const accounts = await runUnlockedNetworkMutation(
       ctx.session,
       ctx.preferencesStore,
       input.networkId,
-      (vaultPassphrase) => importSeedAccounts({ ...input, vaultPassphrase }),
+      (vaultPassphrase) => importSeedAccounts({ ...input, selections, vaultPassphrase }),
     );
     return accounts ? { accounts, ok: true } : { error: "wallet locked" };
   });
@@ -255,28 +257,43 @@ type OwnAddressProof = {
   readonly mnemonic: string;
 };
 
-// Re-proves the own-phrase picks made by address before the guarded write,
-// reading the phrase through the live session as the import itself does, and
-// returns what the proof was bound to (null when no pick carries an address).
+// Re-proves the own-phrase picks before the guarded write, reading the phrase
+// through the live session as the import itself does, and returns what the
+// proof was bound to and the selections to write (null when nothing needed
+// the chain: no pick by address or protected, on a network without the
+// post-quantum class, issue 1140).
 const proveOwnAddressSelections = async (
   ctx: RouterContext,
   input: {
     readonly networkId: StarknetNetworkId;
     readonly selections: readonly RecoveryAccountSelection[];
   },
-): Promise<{ readonly error: string } | { readonly proof: OwnAddressProof | null }> => {
-  if (input.selections.every((selection) => selection.address === undefined && !selection.pq)) {
-    return { proof: null };
+): Promise<
+  | { readonly error: string }
+  | {
+      readonly proof: OwnAddressProof | null;
+      readonly selections: readonly RecoveryAccountSelection[];
+    }
+> => {
+  if (
+    pqAccountClassHash(input.networkId) === null &&
+    input.selections.every((selection) => selection.address === undefined && !selection.pq)
+  ) {
+    return {
+      proof: null,
+      selections: input.selections.map(({ pqUpgraded: _ignored, ...selection }) => selection),
+    };
   }
   const passphrase = ctx.session.peekPassphrase();
   if (!passphrase) return { error: "wallet locked" };
   const authorized = captureSessionAuthorization(ctx.session);
   const { mnemonic } = await ctx.wallet.readVault(passphrase);
   if (mnemonic === null) return { error: "This wallet has no recovery phrase to scan" };
-  const refusal =
-    (await verifyAddressSelections(ctx, { ...input, mnemonic })) ??
-    (await verifyPqSelections(ctx, { ...input, mnemonic }));
-  return refusal ?? { proof: { authorized, mnemonic } };
+  const refusal = await verifyAddressSelections(ctx, { ...input, mnemonic });
+  if (refusal) return refusal;
+  const resolved = await resolvePqSelections(ctx, { ...input, mnemonic });
+  if ("error" in resolved) return resolved;
+  return { proof: { authorized, mnemonic }, selections: resolved.selections };
 };
 
 const handleImportOwnAccounts: RouterHandler = async (ctx, messageType, message) => {
@@ -293,7 +310,7 @@ const handleImportOwnAccounts: RouterHandler = async (ctx, messageType, message)
   }
   const proved = await proveOwnAddressSelections(ctx, input);
   if ("error" in proved) return proved;
-  const { proof } = proved;
+  const { proof, selections } = proved;
   return ctx.activeStateCoordinator.run(async () => {
     const accounts = await runUnlockedNetworkMutation(
       ctx.session,
@@ -316,7 +333,7 @@ const handleImportOwnAccounts: RouterHandler = async (ctx, messageType, message)
         return importSeedAccounts({
           mnemonic: foundingPhrase,
           networkId: input.networkId,
-          selections: input.selections,
+          selections,
           vaultPassphrase,
         });
       },

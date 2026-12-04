@@ -19,6 +19,7 @@ import {
 import type {
   RecoveryAccountSelection,
   RecoveryPqCoordinate,
+  RecoveryPqUpgrade,
 } from "@bramble/wallet-model/recovery";
 import { type AccountDerivationResult, deriveAccount } from "../accounts/accounts";
 import type { KmsPort } from "../kms-port";
@@ -120,4 +121,20 @@ export const derivePqSelection = async (
       scheme: selection.pq.scheme,
     },
   };
+};
+
+/**
+ * The signer of an own account upgraded in place, for a restore. The chain's
+ * scheme and mode were checked by the background against this phrase's key
+ * before this write; the key itself is re-derived here, never taken from the
+ * request, and the address stays the plain account's.
+ */
+export const derivePqUpgradeSigner = async (
+  kms: KmsPort,
+  upgrade: RecoveryPqUpgrade,
+  base: Pick<PqBase, "accountIndex" | "mnemonic" | "networkId">,
+): Promise<PqSignerRef> => {
+  const { derive } = pqDerivation(kms, base.networkId);
+  const publicKey = await derive(base.mnemonic, upgrade.scheme, base.accountIndex);
+  return { mode: upgrade.mode, origin: "upgraded", publicKey, scheme: upgrade.scheme };
 };

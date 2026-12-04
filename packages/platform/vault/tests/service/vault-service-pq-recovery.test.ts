@@ -4,7 +4,9 @@
  * commits to, with its signer recorded in the same write — on first-run
  * recovery and on a phrase import alike. The key is re-derived for the scheme
  * the chain reports, and a Krusty without post-quantum signers refuses before
- * any write rather than restoring an account that would sign Stark-only.
+ * any write rather than restoring an account that would sign Stark-only. An
+ * own account upgraded in place keeps its plain address and gains the signer
+ * the chain reports, re-derived here, in the same write.
  */
 import { describe, expect, test } from "bun:test";
 import { RefusedBeforeWrite } from "@bramble/core/errors";
@@ -179,5 +181,60 @@ describe("recovering created protected accounts", () => {
     });
     expect(preview.account.address).toBe(account.address);
     expect(preview.publicKey).toEqual(signer?.publicKey ?? []);
+  });
+
+  test("an own account upgraded in place restores at its address with its signer", async () => {
+    const restored = service();
+    const [first] = await restored.recoverAccounts({
+      mnemonic,
+      networkId: "SN_SEPOLIA",
+      selections: [
+        {
+          accountContractType: "openzeppelin",
+          accountIndex: 1,
+          pqUpgraded: { mode: 1, scheme: 2 },
+        },
+      ],
+      vaultPassphrase: passphrase,
+    });
+    const plain = await service().previewAccount({
+      accountContractType: "openzeppelin",
+      accountIndex: 1,
+      mnemonic,
+      networkId: "SN_SEPOLIA",
+    });
+    expect(first?.address).toBe(plain.address);
+    const preview = await service().previewPqAccount({
+      accountIndex: 1,
+      mnemonic,
+      networkId: "SN_SEPOLIA",
+      scheme: 2,
+    });
+    const signers = await restored.readPqSigners(passphrase);
+    expect(signers[first?.id ?? ""]).toEqual({
+      mode: 1,
+      origin: "upgraded",
+      publicKey: preview.publicKey,
+      scheme: 2,
+    });
+  });
+
+  test("an upgraded pick is refused before any write when Krusty has no post-quantum signer", async () => {
+    const restored = service(perIndex(fakeKms()));
+    await expect(
+      restored.recoverAccounts({
+        mnemonic,
+        networkId: "SN_SEPOLIA",
+        selections: [
+          {
+            accountContractType: "openzeppelin",
+            accountIndex: 1,
+            pqUpgraded: { mode: 1, scheme: 1 },
+          },
+        ],
+        vaultPassphrase: passphrase,
+      }),
+    ).rejects.toBeInstanceOf(RefusedBeforeWrite);
+    expect((await restored.readVault(passphrase).catch(() => null))?.accounts ?? []).toEqual([]);
   });
 });
