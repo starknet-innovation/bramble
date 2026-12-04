@@ -17,6 +17,10 @@ import {
 import { UNDEPLOYED_BRAAVOS_REFUSAL } from "@bramble/wallet-model/account-families";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
 import { pqAccountClassHash } from "@bramble/wallet-model/post-quantum";
+import {
+  PQ_TURNING_ON,
+  PqSigningRefusal,
+} from "../../../apps/extension/src/background/accounts/pq-activation-lock";
 import type { RuntimeRpc } from "../../../apps/extension/src/background/runtime/runtime-rpc";
 import { reviewWalletFundedFees } from "../../../apps/extension/src/background/transactions/transfer-fee-review";
 import { invokeAccount } from "../../support/invoke-approval-harness";
@@ -79,5 +83,19 @@ describe("undeployed created protected accounts", () => {
     expect(() => refuseUndeployedBraavos(invokeAccount, false)).not.toThrow();
     expect(isDeployFirstAccount(protectedAccount)).toBe(true);
     expect(isDeployFirstAccount(invokeAccount)).toBe(false);
+  });
+});
+
+describe("a signing-policy refusal during a fee review", () => {
+  test("keeps its words instead of degrading to fee unavailable", async () => {
+    const rpc = makeRuntimeRpc({
+      async estimateInvokeFee() {
+        throw new PqSigningRefusal(PQ_TURNING_ON);
+      },
+      async getDeploymentStatus() {
+        return true;
+      },
+    });
+    await expect(review(rpc, invokeAccount as AccountRef)).rejects.toThrow(PQ_TURNING_ON);
   });
 });

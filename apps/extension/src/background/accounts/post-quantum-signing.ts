@@ -30,7 +30,7 @@ import type { AccountRef } from "@bramble/wallet-model/accounts";
 import { pqAccountClassHash } from "@bramble/wallet-model/post-quantum";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
 import type { PassiveUnlockSession } from "../runtime/session";
-import { PQ_ACTIVATION_LOCKS, PQ_TURNING_ON } from "./pq-activation-lock";
+import { PQ_ACTIVATION_LOCKS, PQ_TURNING_ON, PqSigningRefusal } from "./pq-activation-lock";
 import {
   canBeProtected,
   type GuardedAccount,
@@ -101,7 +101,7 @@ const generationChecked = (
   const id = input.account.id;
   const current = () => {
     if (locks.generation(id) !== generation || locks.isActivating(id)) {
-      throw new WalletError(PQ_TURNING_ON);
+      throw new PqSigningRefusal(PQ_TURNING_ON);
     }
   };
   const checked: InvokeInput["signHash"] = async (messageHash) => {
@@ -146,7 +146,7 @@ const signedCall = async <T>(
   }
   const policy = requireSignable(await signingPolicy(deps, input.account, vaultPassphrase));
   if (policy.kind === "pq") {
-    if (!PQ_SIGNING_METHODS.has(name)) throw new WalletError(PQ_LANE_UNAVAILABLE);
+    if (!PQ_SIGNING_METHODS.has(name)) throw new PqSigningRefusal(PQ_LANE_UNAVAILABLE);
     return call({
       ...input,
       pq: {
@@ -159,9 +159,9 @@ const signedCall = async <T>(
   try {
     return await call({ ...input, signHash: generationChecked(deps, input, policy.generation) });
   } catch (error) {
-    const ours = error instanceof WalletError && error.message === PQ_TURNING_ON;
+    const ours = error instanceof PqSigningRefusal;
     if (!ours && (await reconcileProtected(deps, input.account, vaultPassphrase))) {
-      throw new WalletError(PQ_REVIEW_AGAIN);
+      throw new PqSigningRefusal(PQ_REVIEW_AGAIN);
     }
     throw error;
   }

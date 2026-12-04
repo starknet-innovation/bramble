@@ -17,6 +17,12 @@ import { WalletError } from "@bramble/core/errors";
 /** Refusal while a broadcast turn-on is not yet settled, or is starting. */
 export const PQ_TURNING_ON = "Quantum protection is still turning on. Try again in a minute.";
 
+/**
+ * A signing-policy refusal (issue 1140): nothing was signed, and the message
+ * is reader copy. Typed so a fee review shows it instead of "fee unavailable".
+ */
+export class PqSigningRefusal extends WalletError {}
+
 /** The per-account turn-on locks; see the module comment. */
 export type PqActivationLocks = {
   /**
@@ -40,7 +46,7 @@ export const createPqActivationLocks = (): PqActivationLocks => {
   const holders = new Map<string, object>();
   return {
     begin(accountId, signer) {
-      if (holders.has(accountId)) throw new WalletError(PQ_TURNING_ON);
+      if (holders.has(accountId)) throw new PqSigningRefusal(PQ_TURNING_ON);
       holders.set(accountId, signer);
       generations.set(accountId, (generations.get(accountId) ?? 0) + 1);
       return () => {

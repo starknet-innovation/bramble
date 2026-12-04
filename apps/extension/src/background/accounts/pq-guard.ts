@@ -18,7 +18,6 @@
  * compare-and-set on the pending hash, and a conflict re-reads and decides
  * again. Independent of the `pq.accounts` flag, which gates UI only.
  */
-import { WalletError } from "@bramble/core/errors";
 import type { WalletPreferencesStore } from "@bramble/settings/preferences";
 import {
   type PqOnChainState,
@@ -36,10 +35,15 @@ import {
 } from "@bramble/wallet-model/post-quantum";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
 import { networkRpcUrls } from "../runtime/runtime-state";
-import { PQ_ACTIVATION_LOCKS, PQ_TURNING_ON, type PqActivationLocks } from "./pq-activation-lock";
+import {
+  PQ_ACTIVATION_LOCKS,
+  PQ_TURNING_ON,
+  type PqActivationLocks,
+  PqSigningRefusal,
+} from "./pq-activation-lock";
 import type { WalletStatusReader } from "./wallet-reader";
 
-export { PQ_TURNING_ON };
+export { PQ_TURNING_ON, PqSigningRefusal };
 
 /** After this long unsettled, a pending turn-on asks to be checked later. */
 export const PQ_PENDING_TTL_MS = 30 * 60_000;
@@ -233,6 +237,6 @@ export const reconcileProtected = async (
 export const requireSignable = (
   policy: SigningPolicy,
 ): Exclude<SigningPolicy, { kind: "blocked" }> => {
-  if (policy.kind === "blocked") throw new WalletError(policy.reason);
+  if (policy.kind === "blocked") throw new PqSigningRefusal(policy.reason);
   return policy;
 };
