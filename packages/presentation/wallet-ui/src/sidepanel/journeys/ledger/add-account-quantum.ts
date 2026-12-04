@@ -95,20 +95,33 @@ export const createAddAccountQuantum = (deps: AddAccountQuantumDeps): AddAccount
   let on = false;
   let busy = false;
   let scheme: QuantumScheme = 1;
+  // Each opening of the sheet is a generation: a flag read or a creation that
+  // finishes after the sheet was reset belongs to an earlier opening, and its
+  // answer is dropped. A creation in flight outlives a reset, so a second one
+  // can never start beside it.
+  let opening = 0;
+  let creating = false;
 
-  const markup = (): string => addAccountQuantumMarkup({ busy, on, scheme });
+  const markup = (): string => addAccountQuantumMarkup({ busy: busy || creating, on, scheme });
 
   const create = async (mount: HTMLElement, repaint: () => void): Promise<void> => {
+    if (creating) return;
+    const started = opening;
+    creating = true;
     busy = true;
     repaint();
     try {
       await deps.wallet.createQuantumAccount(deps.networkId(), scheme);
     } catch (error) {
+      creating = false;
+      if (started !== opening) return;
       busy = false;
       showToast(errorDetails(error, "add account failed"), failureTone(error), mount);
       repaint();
       return;
     }
+    creating = false;
+    if (started !== opening) return;
     busy = false;
     on = false;
     showToast(t("settings.quantum.created"), "success", mount);
@@ -137,21 +150,25 @@ export const createAddAccountQuantum = (deps: AddAccountQuantumDeps): AddAccount
       mount
         .querySelector<HTMLButtonElement>("[data-quantum-create]")
         ?.addEventListener("click", () => {
-          if (!busy) void create(mount, repaint);
+          if (!busy && !creating) void create(mount, repaint);
         });
     },
     async loadFlag() {
       const timeout = deps.timeout ?? defaultTimeout;
-      shown = await Promise.race([
+      const started = opening;
+      const answer = await Promise.race([
         Promise.resolve()
           .then(() => deps.wallet.loadExperimentalFeatures())
           .then((features) => features.flags["pq.accounts"] === true)
           .catch(() => false),
         timeout(QUANTUM_FLAG_WAIT_MS).then(() => false),
       ]);
+      if (started !== opening) return false;
+      shown = answer;
       return shown;
     },
     reset() {
+      opening += 1;
       shown = false;
       on = false;
       busy = false;

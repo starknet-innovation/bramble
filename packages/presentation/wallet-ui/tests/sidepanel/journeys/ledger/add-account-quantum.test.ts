@@ -164,3 +164,42 @@ describe("add account quantum switch", () => {
     expect(h.quantum.view()).toBeUndefined();
   });
 });
+
+describe("an earlier opening's answers are dropped (fix verification)", () => {
+  test("a flag read that finishes after a reset does not show the switch", async () => {
+    let answer: (value: boolean) => void = () => undefined;
+    const h = harness(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    h.quantum.reset();
+    const stale = h.quantum.loadFlag();
+    await tick();
+    h.quantum.reset();
+    answer(true);
+    expect(await stale).toBe(false);
+    expect(h.quantum.view()).toBeUndefined();
+  });
+
+  test("a creation that finishes after a reset neither closes nor opens Deploy", async () => {
+    let finish: () => void = () => undefined;
+    const h = harness(
+      async () => true,
+      () => new Promise<string>((resolve) => (finish = () => resolve("0xacc"))),
+    );
+    h.quantum.reset();
+    await h.quantum.loadFlag();
+    h.repaint();
+    click(h.mount, "[data-quantum-switch]");
+    click(h.mount, "[data-quantum-create]");
+    await tick();
+    // The sheet closes and opens again while the first creation is in flight.
+    h.quantum.reset();
+    await h.quantum.loadFlag();
+    h.repaint();
+    // The new opening stays busy: no second creation can start beside it.
+    expect(h.mount.querySelector<HTMLButtonElement>("[data-quantum-switch]")?.disabled).toBe(true);
+    finish();
+    await tick();
+    expect(h.calls.created).toHaveLength(1);
+    expect(h.calls.closed).toBe(0);
+    expect(h.calls.deployed).toBe(0);
+  });
+});
