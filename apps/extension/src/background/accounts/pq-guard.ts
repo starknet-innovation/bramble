@@ -19,11 +19,7 @@
  * again. Independent of the `pq.accounts` flag, which gates UI only.
  */
 import type { WalletPreferencesStore } from "@bramble/settings/preferences";
-import {
-  type PqOnChainState,
-  readPqOnChainState,
-  readPqPublicKey,
-} from "@bramble/starknet/post-quantum-account";
+import { type PqOnChainState, readPqObservation } from "@bramble/starknet/post-quantum-account";
 import { withRpcFallback } from "@bramble/starknet/provider";
 import { systemClock } from "@bramble/transactions/activity";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
@@ -60,15 +56,12 @@ export type QuantumChainRead = (
   pqClassHash: string,
 ) => Promise<{ readonly key: readonly string[]; readonly state: PqOnChainState }>;
 
-/** The production chain read: class, scheme and mode, then the key if protected. */
+/**
+ * The production chain read: class, scheme, mode and (if protected) key, all
+ * at one pinned block, with endpoint failover.
+ */
 export const readQuantumChain: QuantumChainRead = (rpcUrls, address, pqClassHash) =>
-  withRpcFallback(rpcUrls, async (provider) => {
-    const state = await readPqOnChainState(provider, address, pqClassHash);
-    return {
-      key: state.status === "protected" ? await readPqPublicKey(provider, address) : [],
-      state,
-    };
-  });
+  withRpcFallback(rpcUrls, (provider) => readPqObservation(provider, address, pqClassHash));
 
 /** Collaborators of {@link signingPolicy}; `chain`, `locks` and `now` default to production. */
 export type PqGuardDeps = {

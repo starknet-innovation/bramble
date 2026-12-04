@@ -11,6 +11,7 @@ import {
   pqAccountDeployment,
   pqKeyProofHash,
   pqUpgradeCalls,
+  readPqObservation,
   readPqOnChainState,
   readPqPublicKey,
   withPqValidationGas,
@@ -172,5 +173,74 @@ describe("fees and recovery reads", () => {
     ]);
     await expect(readPqPublicKey(reply(["0x0"]), ACCOUNT)).resolves.toEqual([]);
     await expect(readPqPublicKey(reply(["0x3", "0xa"]), ACCOUNT)).rejects.toThrow();
+  });
+});
+
+describe("one consistent observation", () => {
+  const BLOCK = { block_hash: "0xb10c", block_number: 7 };
+  // Answers per block: "latest" says another mode and key than the pinned
+  // block, so a read that strays from the pin shows up in the result.
+  const pinnedProvider = (seen: string[], options: { readonly skewOnce?: boolean } = {}) => {
+    let skew = options.skewOnce ?? false;
+    return {
+      callContract: async (
+        { entrypoint }: { entrypoint: string },
+        blockId: string,
+      ): Promise<string[]> => {
+        seen.push(`${entrypoint}@${blockId}`);
+        const pinned = blockId === BLOCK.block_hash;
+        if (entrypoint === "get_pq_scheme") return ["0x1"];
+        if (entrypoint === "get_pq_mode") return [pinned ? "0x1" : "0x2"];
+        return pinned ? ["0x2", "0xa", "0xb"] : ["0x2", "0xc", "0xd"];
+      },
+      getBlockLatestAccepted: async () => BLOCK,
+      getClassHashAt: async (_address: string, blockId: string) => {
+        seen.push(`class@${blockId}`);
+        if (skew) {
+          skew = false;
+          throw Object.assign(new Error("Block not found"), {
+            baseError: { code: 24, message: "Block not found" },
+          });
+        }
+        return CLASS;
+      },
+    } as unknown as RpcProvider;
+  };
+
+  test("class, scheme, mode and key are all read at one pinned block", async () => {
+    const seen: string[] = [];
+    const observed = await readPqObservation(pinnedProvider(seen), ACCOUNT, CLASS);
+    expect(observed).toEqual({
+      key: ["0xa", "0xb"],
+      state: { mode: 1, scheme: 1, status: "protected" },
+    });
+    expect(seen.every((read) => read.endsWith(`@${BLOCK.block_hash}`))).toBe(true);
+    expect(seen).toHaveLength(4);
+  });
+
+  test("a node that does not know the pinned block yet is re-pinned, not read at latest", async () => {
+    const seen: string[] = [];
+    const observed = await readPqObservation(
+      pinnedProvider(seen, { skewOnce: true }),
+      ACCOUNT,
+      CLASS,
+    );
+    expect(observed.key).toEqual(["0xa", "0xb"]);
+    expect(seen.some((read) => read.endsWith("@latest"))).toBe(false);
+  });
+
+  test("undeployed only on contract not found at the pinned block", async () => {
+    const provider = {
+      getBlockLatestAccepted: async () => BLOCK,
+      getClassHashAt: async () => {
+        throw Object.assign(new Error("RPC: starknet_getClassHashAt"), {
+          baseError: { code: 20, message: "Contract not found" },
+        });
+      },
+    } as unknown as RpcProvider;
+    expect(await readPqObservation(provider, ACCOUNT, CLASS)).toEqual({
+      key: [],
+      state: { status: "undeployed" },
+    });
   });
 });

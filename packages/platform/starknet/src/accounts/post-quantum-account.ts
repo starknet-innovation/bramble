@@ -23,6 +23,7 @@ import {
   pqConstructorCalldata,
 } from "@bramble/wallet-model/post-quantum";
 import { Account, type Call, hash, num, type RpcProvider, Signer, shortString } from "starknet";
+import { withPinnedBlock } from "../rpc/pinned-block";
 import { isContractNotFoundError } from "../rpc/rpc-not-found";
 
 /** Domain tag of the message a new post-quantum key signs (contract `proof.cairo`). */
@@ -152,9 +153,10 @@ export type PqOnChainState =
   | { readonly status: "undeployed" };
 
 /**
- * Reads the account's class and post-quantum scheme back from the chain. The
- * account counts as protected only when it runs `pqClassHash` AND reports the
- * scheme the wallet set; another class or scheme 0 is "unprotected", never
+ * Reads the account's class and post-quantum scheme back from the chain at
+ * `blockId` ("latest" by default; {@link readPqObservation} pins one block).
+ * The account counts as protected only when it runs `pqClassHash` AND reports
+ * the scheme the wallet set; another class or scheme 0 is "unprotected", never
  * assumed. "Undeployed" only when the node positively answers contract not
  * found; every other RPC failure propagates, never read as undeployed.
  */
@@ -162,8 +164,9 @@ export const readPqOnChainState = async (
   provider: RpcProvider,
   accountAddress: string,
   pqClassHash: string,
+  blockId = "latest",
 ): Promise<PqOnChainState> => {
-  const classHash = await provider.getClassHashAt(accountAddress, "latest").catch((error) => {
+  const classHash = await provider.getClassHashAt(accountAddress, blockId).catch((error) => {
     if (isContractNotFoundError(error)) return null;
     throw error;
   });
@@ -176,11 +179,11 @@ export const readPqOnChainState = async (
   const [schemeResult, modeResult] = await Promise.all([
     provider.callContract(
       { calldata: [], contractAddress: accountAddress, entrypoint: "get_pq_scheme" },
-      "latest",
+      blockId,
     ),
     provider.callContract(
       { calldata: [], contractAddress: accountAddress, entrypoint: "get_pq_mode" },
-      "latest",
+      blockId,
     ),
   ]);
   const scheme = Number(BigInt(schemeResult[0] ?? "0x0"));
@@ -293,10 +296,11 @@ export const pqStarknetAccount = (
 export const readPqPublicKey = async (
   provider: RpcProvider,
   accountAddress: string,
+  blockId = "latest",
 ): Promise<readonly string[]> => {
   const result = await provider.callContract(
     { calldata: [], contractAddress: accountAddress, entrypoint: "get_pq_public_key" },
-    "latest",
+    blockId,
   );
   const length = Number(BigInt(result[0] ?? "0x0"));
   const felts = result.slice(1).map((felt) => canonicalFelt(felt));
@@ -305,3 +309,25 @@ export const readPqPublicKey = async (
   }
   return felts as string[];
 };
+
+/**
+ * One consistent observation of an account's protection: its class, scheme,
+ * mode and (when protected) key, all read at ONE accepted block, so a
+ * settlement or reconcile never records a key next to another block's mode or
+ * scheme. Re-pins when a load-balanced node does not know the block yet
+ * ({@link withPinnedBlock}). "Undeployed" only on a positive contract-not-found
+ * at that block; every other failure propagates.
+ */
+export const readPqObservation = (
+  provider: RpcProvider,
+  accountAddress: string,
+  pqClassHash: string,
+): Promise<{ readonly key: readonly string[]; readonly state: PqOnChainState }> =>
+  withPinnedBlock(provider, async ({ blockHash }) => {
+    const state = await readPqOnChainState(provider, accountAddress, pqClassHash, blockHash);
+    const key =
+      state.status === "protected"
+        ? await readPqPublicKey(provider, accountAddress, blockHash)
+        : [];
+    return { key, state };
+  });

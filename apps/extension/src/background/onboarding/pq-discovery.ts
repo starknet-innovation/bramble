@@ -11,7 +11,7 @@
  * that key itself. Networks without the post-quantum class scan nothing extra.
  */
 import type { TokenConfig, WalletPreferencesStore } from "@bramble/settings/preferences";
-import { readPqOnChainState, readPqPublicKey } from "@bramble/starknet/post-quantum-account";
+import { readPqObservation } from "@bramble/starknet/post-quantum-account";
 import { withRpcFallback } from "@bramble/starknet/provider";
 import { isRecoverableAccountRef } from "@bramble/wallet-model/accounts";
 import { STARKNET_NETWORKS, type StarknetNetworkId } from "@bramble/wallet-model/networks";
@@ -60,12 +60,11 @@ type PqChainRead = (
   pqClassHash: string,
 ) => Promise<PqChainSigner>;
 
+// Class, scheme, mode and key at one pinned block.
 const readPqChain: PqChainRead = (rpcUrls, address, pqClassHash) =>
   withRpcFallback(rpcUrls, async (provider) => {
-    const state = await readPqOnChainState(provider, address, pqClassHash);
-    return state.status === "protected"
-      ? { ...state, key: await readPqPublicKey(provider, address) }
-      : state;
+    const { key, state } = await readPqObservation(provider, address, pqClassHash);
+    return state.status === "protected" ? { ...state, key } : state;
   });
 
 /** Collaborators of the post-quantum scan; `pqChain` defaults to the chain. */
