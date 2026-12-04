@@ -29,6 +29,7 @@ import {
   type RecoveryAccountCandidate,
   type RecoveryAccountSelection,
   type RecoveryPqCoordinate,
+  selectionDerivation,
 } from "@bramble/wallet-model/recovery";
 import { readAccountActivity } from "../accounts/account-activity";
 import type { WalletStatusReader } from "../accounts/wallet-reader";
@@ -49,7 +50,8 @@ export type PqChainSigner =
       readonly scheme: PqScheme;
       readonly status: "protected";
     }
-  | { readonly status: "unprotected" };
+  | { readonly status: "unprotected" }
+  | { readonly status: "undeployed" };
 
 /** Reads an account's post-quantum signer. RPC failures propagate. */
 type PqChainRead = (
@@ -142,9 +144,10 @@ export const scanPqRecoveryIndex = async (
 // "Undeployed" accepts a pick at its creation signer with no chain signer to
 // check, so it is corroborated before it is believed (review finding 5): the
 // first two distinct endpoints must both say so (SNF's own nodes on the
-// built-in networks; never a third-party one), and with a single endpoint a
-// class read on it must fail too. Either saying "deployed" means deployed,
-// and the signer is then checked against the chain. RPC errors propagate.
+// built-in networks; never a third-party one), and with a single endpoint the
+// class read must answer contract not found too. Either saying "deployed"
+// means deployed, and the signer is then checked against the chain. A failed
+// read is never taken for "undeployed": RPC errors propagate.
 const corroboratedUndeployed = async (
   deps: PqDiscoveryDeps,
   scan: { readonly pqClass: string; readonly rpcUrls: readonly string[] },
@@ -159,10 +162,8 @@ const corroboratedUndeployed = async (
     if (deployed) return false;
   }
   if (witnesses.length > 1) return true;
-  return (deps.pqChain ?? readPqChain)(scan.rpcUrls, address, scan.pqClass).then(
-    () => false,
-    () => true,
-  );
+  const state = await (deps.pqChain ?? readPqChain)(scan.rpcUrls, address, scan.pqClass);
+  return state.status === "undeployed";
 };
 
 // Whether the chain still holds exactly the signer a post-quantum pick names.
@@ -193,8 +194,11 @@ export const PQ_FOREIGN_KEY_REFUSAL =
   "This account is protected by a key this phrase doesn't hold, so it can't be restored here.";
 
 // An own OpenZeppelin pick at its plain address: upgraded in place or not.
-// Protected with this phrase's key → the signer the vault must record with it;
-// protected with any other key → refused; otherwise restored as it is.
+// Read at exactly the coordinate the vault restores (its class, key ladder and
+// any owner-matched address), so what is checked is what is written. Protected
+// with this phrase's key → the signer the vault must record with it; protected
+// with any other key, or on a ladder this wallet cannot protect → refused;
+// unprotected or undeployed (contract not found) → restored as it is.
 const resolveUpgrade = async (
   deps: PqResolveDeps,
   scan: {
@@ -206,22 +210,23 @@ const resolveUpgrade = async (
   selection: RecoveryAccountSelection,
 ): Promise<RecoveryAccountSelection | { readonly error: string }> => {
   const { pqUpgraded: _ignored, ...plain } = selection;
-  if (
-    selection.accountContractType !== "openzeppelin" ||
-    selection.address !== undefined ||
-    selection.pq !== undefined ||
-    deps.wallet.previewAccount === undefined
-  ) {
+  if (selection.accountContractType !== "openzeppelin" || selection.pq !== undefined) {
     return plain;
   }
+  if (deps.wallet.previewAccount === undefined) return { error: PQ_RESTORE_REFUSAL };
+  const derivation = selectionDerivation(selection);
   const account = await deps.wallet.previewAccount({
     accountContractType: "openzeppelin",
     accountIndex: selection.accountIndex,
+    ...(selection.classHash === undefined ? {} : { classHash: selection.classHash }),
+    derivation,
     mnemonic: coordinate.mnemonic,
     networkId: coordinate.networkId,
   });
-  const signer = await (deps.pqChain ?? readPqChain)(scan.rpcUrls, account.address, scan.pqClass);
+  const address = selection.address ?? account.address;
+  const signer = await (deps.pqChain ?? readPqChain)(scan.rpcUrls, address, scan.pqClass);
   if (signer.status !== "protected") return plain;
+  if (derivation !== "starknet-bip44") return { error: PQ_FOREIGN_KEY_REFUSAL };
   const expected = await scan.preview({
     ...coordinate,
     accountIndex: selection.accountIndex,
@@ -251,7 +256,9 @@ type PqResolveDeps = PqDiscoveryDeps & {
  *   request is discarded: only the chain sets it.
  *
  * Networks without the post-quantum class pass selections through with no
- * `pqUpgraded`. RPC failures propagate (fail closed). Independent of the
+ * `pqUpgraded`; on one with it, a wallet that cannot preview the accounts
+ * refuses rather than pass an own account through unchecked. RPC failures
+ * propagate (fail closed); only a positive contract-not-found is "undeployed". Independent of the
  * `pq.accounts` flag, which gates UI only.
  */
 export const resolvePqSelections = async (
@@ -262,8 +269,16 @@ export const resolvePqSelections = async (
   const pqClass = pqAccountClassHash(input.networkId);
   const preview = deps.wallet.previewPqAccount;
   const hasCreated = input.selections.some((selection) => selection.pq !== undefined);
-  if (pqClass === null || preview === undefined) {
+  if (pqClass === null) {
     return hasCreated ? { error: PQ_RESTORE_REFUSAL } : { selections: stripped };
+  }
+  // A network with the class but a wallet that cannot check it: an own
+  // account there may be protected, so nothing is passed through unchecked.
+  const needsCheck = input.selections.some(
+    (selection) => selection.pq !== undefined || selection.accountContractType === "openzeppelin",
+  );
+  if (preview === undefined) {
+    return needsCheck ? { error: PQ_RESTORE_REFUSAL } : { selections: stripped };
   }
   const preferences = await deps.preferencesStore.read();
   const rpcUrls = networkRpcUrls(STARKNET_NETWORKS[input.networkId], preferences);

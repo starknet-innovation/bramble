@@ -179,6 +179,8 @@ export type TransferInput = {
    * can still be tracked instead of being reported as not sent.
    */
   readonly onSigned?: InvokeInput["onSigned"];
+  /** A protected account's post-quantum signer; see {@link InvokeInput.pq}. */
+  readonly pq?: InvokeInput["pq"];
   readonly recipient: string;
   /** Separately reviewed ceiling for an automatic account deployment. */
   readonly reviewedDeploymentFee?: FeeEstimate;
@@ -327,6 +329,7 @@ export const submitErc20Transfer = async (
     amount,
     isAuthorized,
     onSigned,
+    pq,
     recipient,
     reviewedDeploymentFee,
     reviewedFee,
@@ -345,6 +348,7 @@ export const submitErc20Transfer = async (
       calls: [call],
       ...(isAuthorized === undefined ? {} : { isAuthorized }),
       ...(onSigned === undefined ? {} : { onSigned }),
+      ...(pq === undefined ? {} : { pq }),
       ...(reviewedDeploymentFee === undefined ? {} : { reviewedDeploymentFee }),
       ...(reviewedFee === undefined ? {} : { reviewedFee }),
       rpcUrls,

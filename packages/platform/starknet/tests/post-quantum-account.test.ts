@@ -129,6 +129,25 @@ describe("on-chain confirmation", () => {
     const state = await readPqOnChainState(provider("0x999", "0x1", "0x1"), ACCOUNT, CLASS);
     expect(state).toEqual({ status: "unprotected" });
   });
+
+  test("undeployed only when the node answers contract not found", async () => {
+    const failing = (error: Error): RpcProvider =>
+      ({
+        getClassHashAt: async () => {
+          throw error;
+        },
+      }) as unknown as RpcProvider;
+    const notFound = Object.assign(new Error("RPC: starknet_getClassHashAt"), {
+      baseError: { code: 20, message: "Contract not found" },
+    });
+    expect(await readPqOnChainState(failing(notFound), ACCOUNT, CLASS)).toEqual({
+      status: "undeployed",
+    });
+    // A timeout or any other failure is never read as undeployed.
+    await expect(
+      readPqOnChainState(failing(new Error("fetch failed")), ACCOUNT, CLASS),
+    ).rejects.toThrow("fetch failed");
+  });
 });
 
 describe("fees and recovery reads", () => {

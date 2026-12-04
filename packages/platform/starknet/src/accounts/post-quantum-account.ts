@@ -23,6 +23,7 @@ import {
   pqConstructorCalldata,
 } from "@bramble/wallet-model/post-quantum";
 import { Account, type Call, hash, num, type RpcProvider, Signer, shortString } from "starknet";
+import { isContractNotFoundError } from "../rpc/rpc-not-found";
 
 /** Domain tag of the message a new post-quantum key signs (contract `proof.cairo`). */
 export const PQ_KEY_PROOF_DOMAIN = "bramble.pq.accept_pq_key.v1";
@@ -147,20 +148,28 @@ export const pqAccountDeployment = (
 /** What the chain says about an account's post-quantum signer. */
 export type PqOnChainState =
   | { readonly status: "protected"; readonly mode: PqMode; readonly scheme: PqScheme }
-  | { readonly status: "unprotected" };
+  | { readonly status: "unprotected" }
+  | { readonly status: "undeployed" };
 
 /**
  * Reads the account's class and post-quantum scheme back from the chain. The
  * account counts as protected only when it runs `pqClassHash` AND reports the
- * scheme the wallet set; anything else (another class, scheme 0, an error) is
- * "unprotected", never assumed. RPC failures propagate.
+ * scheme the wallet set; another class or scheme 0 is "unprotected", never
+ * assumed. "Undeployed" only when the node positively answers contract not
+ * found; every other RPC failure propagates, never read as undeployed.
  */
 export const readPqOnChainState = async (
   provider: RpcProvider,
   accountAddress: string,
   pqClassHash: string,
 ): Promise<PqOnChainState> => {
-  const classHash = await provider.getClassHashAt(accountAddress, "latest");
+  const classHash = await provider.getClassHashAt(accountAddress, "latest").catch((error) => {
+    if (isContractNotFoundError(error)) return null;
+    throw error;
+  });
+  if (classHash === null) {
+    return { status: "undeployed" };
+  }
   if (!sameFelt(classHash, pqClassHash)) {
     return { status: "unprotected" };
   }

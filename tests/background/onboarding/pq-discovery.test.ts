@@ -44,7 +44,9 @@ const deps = (
 ): Parameters<typeof resolvePqSelections>[0] & PqDiscoveryDeps => ({
   pqChain: async (_rpc, address) => {
     calls.push(`chain:${address}`);
-    return world.signers?.[address] ?? { status: "unprotected" };
+    // As the production reader answers: contract not found is "undeployed".
+    if (world.signers?.[address]) return world.signers[address];
+    return world.deployed?.includes(address) ? { status: "unprotected" } : { status: "undeployed" };
   },
   preferencesStore: { read: async () => ({}) as never },
   runtimeRpc: {
@@ -198,6 +200,50 @@ describe("re-proving post-quantum picks before a restore", () => {
         selections: [pick({ addressScheme: 1, mode: 1, scheme: 1 })],
       }),
     ).toEqual({ error: PQ_RESTORE_REFUSAL });
+  });
+});
+
+describe("recovery reads the coordinate it restores (fix verification)", () => {
+  test("an undeployed plain account restores as it is: not-found is undeployed", async () => {
+    // The harness answers like the production reader: no contract → undeployed.
+    expect(
+      await resolvePqSelections(deps({}), { ...input, selections: [pick(undefined)] }),
+    ).toEqual(ok([pick(undefined)]));
+  });
+
+  test("the pick's class and key ladder go to the preview, and an owner match is read", async () => {
+    const seen: unknown[] = [];
+    const calls: string[] = [];
+    const base = deps({}, calls);
+    const spying = {
+      ...base,
+      wallet: {
+        ...base.wallet,
+        previewAccount: async (
+          request: Parameters<NonNullable<typeof base.wallet.previewAccount>>[0],
+        ) => {
+          seen.push(request);
+          return accountFor(9, request.accountIndex ?? 0);
+        },
+      },
+    };
+    const matched = { ...pick(undefined), address: "0xabc", classHash: "0x777" };
+    await resolvePqSelections(spying, { ...input, selections: [matched] });
+    expect(seen).toEqual([
+      expect.objectContaining({ classHash: "0x777", derivation: "starknet-bip44" }),
+    ]);
+    expect(calls).toContain("chain:0xabc");
+  });
+
+  test("a wallet that cannot preview refuses on a network with the class", async () => {
+    const base = deps({});
+    const { previewAccount: _plain, ...noPlain } = base.wallet;
+    const { previewPqAccount: _pq, ...noPq } = base.wallet;
+    for (const wallet of [noPlain, noPq]) {
+      expect(
+        await resolvePqSelections({ ...base, wallet }, { ...input, selections: [pick(undefined)] }),
+      ).toEqual({ error: PQ_RESTORE_REFUSAL });
+    }
   });
 });
 
