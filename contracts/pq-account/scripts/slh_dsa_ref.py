@@ -375,6 +375,8 @@ class Slh:
 
     # --- top level ---
     def keygen(self, sk_seed, sk_prf, pk_seed):
+        for seed in (sk_seed, sk_prf, pk_seed):
+            assert isinstance(seed, bytes) and len(seed) == N, "seeds must be N bytes"
         adrs = Adrs()
         adrs.set_layer(D - 1)
         pk_root = self.xmss_node(sk_seed, 0, HP, pk_seed, adrs)
@@ -409,6 +411,10 @@ class Slh:
         return b"".join([r] + sig_fors + sig_ht)
 
     def verify_internal(self, m, sig, pk):
+        # Only the shape the Cairo verifier can represent: two N-byte halves.
+        if not (isinstance(pk, tuple) and len(pk) == 2
+                and all(isinstance(x, bytes) and len(x) == N for x in pk)):
+            return False
         pk_seed, pk_root = pk
         if len(sig) != (1 + K * (1 + A) + H + D * LEN) * N:
             return False
