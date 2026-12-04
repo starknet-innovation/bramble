@@ -1,0 +1,12 @@
+[package]
+name = "pqbench_interface"
+version.workspace = true
+edition.workspace = true
+cairo-version.workspace = true
+authors = ["OpenZeppelin Community <maintainers@openzeppelin.org>"]
+
+[dependencies]
+starknet.workspace = true
+
+[tool]
+scarb.workspace = true
