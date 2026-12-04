@@ -139,6 +139,32 @@ export const scanPqRecoveryIndex = async (
   return found;
 };
 
+// "Undeployed" accepts a pick at its creation signer with no chain signer to
+// check, so it is corroborated before it is believed (review finding 5): the
+// first two distinct endpoints must both say so (SNF's own nodes on the
+// built-in networks; never a third-party one), and with a single endpoint a
+// class read on it must fail too. Either saying "deployed" means deployed,
+// and the signer is then checked against the chain. RPC errors propagate.
+const corroboratedUndeployed = async (
+  deps: PqDiscoveryDeps,
+  scan: { readonly pqClass: string; readonly rpcUrls: readonly string[] },
+  address: string,
+): Promise<boolean> => {
+  const witnesses = [...new Set(scan.rpcUrls)].slice(0, 2);
+  for (const url of witnesses) {
+    const deployed = await deps.runtimeRpc.getDeploymentStatus({
+      accountAddress: address,
+      rpcUrls: [url],
+    });
+    if (deployed) return false;
+  }
+  if (witnesses.length > 1) return true;
+  return (deps.pqChain ?? readPqChain)(scan.rpcUrls, address, scan.pqClass).then(
+    () => false,
+    () => true,
+  );
+};
+
 // Whether the chain still holds exactly the signer a post-quantum pick names.
 const pqPickHolds = async (
   deps: PqDiscoveryDeps,
@@ -151,11 +177,9 @@ const pqPickHolds = async (
   pq: RecoveryPqCoordinate,
 ): Promise<boolean> => {
   const { account } = await scan.preview({ ...coordinate, scheme: pq.addressScheme });
-  const deployed = await deps.runtimeRpc.getDeploymentStatus({
-    accountAddress: account.address,
-    rpcUrls: scan.rpcUrls,
-  });
-  if (!deployed) return isCreationPqCoordinate(pq);
+  if (await corroboratedUndeployed(deps, scan, account.address)) {
+    return isCreationPqCoordinate(pq);
+  }
   const signer = await (deps.pqChain ?? readPqChain)(scan.rpcUrls, account.address, scan.pqClass);
   if (signer.status !== "protected" || signer.scheme !== pq.scheme || signer.mode !== pq.mode) {
     return false;

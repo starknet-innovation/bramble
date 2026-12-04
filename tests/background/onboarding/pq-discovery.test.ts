@@ -248,3 +248,33 @@ describe("own accounts upgraded in place", () => {
     ).rejects.toThrow("rpc down");
   });
 });
+
+describe("an undeployed pick is corroborated (review finding 5)", () => {
+  test("two endpoints must agree it is undeployed; one saying deployed checks the signer", async () => {
+    const calls: string[] = [];
+    const base = deps(
+      { signers: { [slh]: { key: KEYS[1] ?? [], mode: 2, scheme: 1, status: "protected" } } },
+      calls,
+    );
+    const witnesses: string[] = [];
+    const split = {
+      ...base,
+      runtimeRpc: {
+        ...base.runtimeRpc,
+        // The primary says undeployed; the second endpoint has seen it deployed.
+        getDeploymentStatus: async ({ rpcUrls }: { readonly rpcUrls: readonly string[] }) => {
+          witnesses.push(rpcUrls.join());
+          return witnesses.length > 1;
+        },
+      } as never,
+    };
+    const creation = [pick({ addressScheme: 1, mode: 1, scheme: 1 })];
+    expect(await resolvePqSelections(split, { ...input, selections: creation })).toEqual({
+      error: PQ_RESTORE_REFUSAL,
+    });
+    expect(witnesses).toHaveLength(2);
+    expect(new Set(witnesses).size).toBe(2);
+    expect(witnesses.some((url) => url.includes("cartridge"))).toBe(false);
+    expect(calls).toContain(`chain:${slh}`);
+  });
+});
