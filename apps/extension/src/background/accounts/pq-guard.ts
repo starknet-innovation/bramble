@@ -254,8 +254,8 @@ export const reconcileProtected = async (
   }
 };
 
-/** How long a caller waits on {@link reconcileOnce} before keeping its own error. */
-export const PQ_RECONCILE_TIMEOUT_MS = 8_000;
+// How long a caller waits on reconcileOnce before keeping its own error.
+const PQ_RECONCILE_TIMEOUT_MS = 8_000;
 
 const inFlight = new Map<string, Promise<boolean>>();
 
