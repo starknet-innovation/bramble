@@ -27,6 +27,7 @@ import {
   PQ_MODE_HYBRID,
   type PqScheme,
   pqAccountClassHash,
+  samePqPublicKey,
 } from "@bramble/wallet-model/post-quantum";
 import { submissionUnknownResponse } from "@bramble/wallet-protocol/submission-unknown";
 import { readTypeOnlyInput } from "../routing/message-inputs";
@@ -38,7 +39,7 @@ import {
 import type { RuntimeResponse } from "../runtime/runtime-types";
 import { captureSessionAuthorization } from "../runtime/session";
 import { afterBroadcast, recordSubmittedActivity } from "../transactions/activity-recording";
-import { type QuantumChainRead, readQuantumChain } from "./pq-guard";
+import { type QuantumChainRead, readQuantumChain, requiredPqSigner } from "./pq-guard";
 import { createQuantumPreparations, type QuantumPreparationStore } from "./quantum-preparations";
 import { signerForContext } from "./wallet-ops";
 import type { WalletOpsDeps } from "./wallet-ops-deps";
@@ -113,7 +114,26 @@ const statusResponse = async (deps: QuantumOpsDeps): Promise<RuntimeResponse> =>
   return ownAccountStatus(deps, account, vaultPassphrase, pqClass);
 };
 
-// An own OpenZeppelin account: what the chain shows, against what the vault recorded.
+// The guard settles a turn-on the chain does not show yet: dropped after a
+// revert (now off), still waiting (unknown), never "on" until the chain shows it.
+const settledStatus = async (
+  deps: QuantumOpsDeps,
+  account: AccountRef,
+  vaultPassphrase: string,
+): Promise<RuntimeResponse> => {
+  const guard = { ...deps, ...(deps.quantumChain ? { chain: deps.quantumChain } : {}) };
+  const signer = await requiredPqSigner(guard, account, vaultPassphrase).catch(() => undefined);
+  if (signer === undefined) return { ok: true, quantum: { kind: "unknown" } };
+  return {
+    ok: true,
+    quantum: signer ? { kind: "on", scheme: signer.scheme } : { kind: "off", scheme: 1 },
+  };
+};
+
+// An own OpenZeppelin account: what the chain shows, against what the vault
+// recorded. "On" only when the chain's scheme, mode AND key are the recorded
+// signer's; anything else is reconciled through the vault, which re-derives
+// the key from the phrase, or reported unknown.
 const ownAccountStatus = async (
   deps: QuantumOpsDeps,
   account: AccountRef,
@@ -121,6 +141,7 @@ const ownAccountStatus = async (
   pqClass: string,
 ): Promise<RuntimeResponse> => {
   const recorded = (await deps.wallet.readPqSigners?.(vaultPassphrase))?.[account.id];
+  const pending = (await deps.wallet.readPqPending?.(vaultPassphrase))?.[account.id];
   const chain = await (deps.quantumChain ?? readQuantumChain)(
     await rpcUrlsFor(deps, account.networkId),
     account.address,
@@ -128,10 +149,16 @@ const ownAccountStatus = async (
   ).catch(() => null);
   if (chain === null) return UNREADABLE;
   if (chain.state.status !== "protected") {
+    if (pending) return settledStatus(deps, account, vaultPassphrase);
     // A recorded signer the chain no longer shows is not reported as off.
     return { ok: true, quantum: recorded ? { kind: "unknown" } : { kind: "off", scheme: 1 } };
   }
-  if (recorded?.scheme === chain.state.scheme && recorded.mode === chain.state.mode) {
+  if (
+    !pending &&
+    recorded?.scheme === chain.state.scheme &&
+    recorded.mode === chain.state.mode &&
+    samePqPublicKey(recorded.publicKey, chain.key)
+  ) {
     return { ok: true, quantum: { kind: "on", scheme: recorded.scheme } };
   }
   return recordConfirmed(deps, account, vaultPassphrase, chain);

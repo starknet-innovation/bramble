@@ -14,11 +14,7 @@ import type { TokenConfig, WalletPreferencesStore } from "@bramble/settings/pref
 import { readPqOnChainState, readPqPublicKey } from "@bramble/starknet/post-quantum-account";
 import { withRpcFallback } from "@bramble/starknet/provider";
 import { isRecoverableAccountRef } from "@bramble/wallet-model/accounts";
-import {
-  STARKNET_NETWORKS,
-  type StarknetNetworkId,
-  sameFelt,
-} from "@bramble/wallet-model/networks";
+import { STARKNET_NETWORKS, type StarknetNetworkId } from "@bramble/wallet-model/networks";
 import {
   PQ_MODE_HYBRID,
   PQ_SCHEME_FALCON,
@@ -26,6 +22,7 @@ import {
   type PqMode,
   type PqScheme,
   pqAccountClassHash,
+  samePqPublicKey,
 } from "@bramble/wallet-model/post-quantum";
 import {
   isCreationPqCoordinate,
@@ -77,9 +74,6 @@ export type PqDiscoveryDeps = {
 };
 
 type PqScanInput = { readonly mnemonic: string; readonly networkId: StarknetNetworkId };
-
-const sameKey = (left: readonly string[], right: readonly string[]): boolean =>
-  left.length === right.length && left.every((felt, index) => sameFelt(felt, right[index] ?? ""));
 
 type PqPreview = NonNullable<WalletStatusReader["previewPqAccount"]>;
 
@@ -167,7 +161,7 @@ const pqPickHolds = async (
     return false;
   }
   const expected = await scan.preview({ ...coordinate, scheme: pq.scheme });
-  return sameKey(signer.key, expected.publicKey);
+  return samePqPublicKey(signer.key, expected.publicKey);
 };
 
 /** Refusal when an own account is protected by a key this phrase doesn't hold. */
@@ -209,7 +203,7 @@ const resolveUpgrade = async (
     accountIndex: selection.accountIndex,
     scheme: signer.scheme,
   });
-  return sameKey(signer.key, expected.publicKey)
+  return samePqPublicKey(signer.key, expected.publicKey)
     ? { ...plain, pqUpgraded: { mode: signer.mode, scheme: signer.scheme } }
     : { error: PQ_FOREIGN_KEY_REFUSAL };
 };

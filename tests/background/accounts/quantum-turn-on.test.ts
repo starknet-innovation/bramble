@@ -172,3 +172,29 @@ describe("turning quantum protection on", () => {
     expect(s.sent).toEqual([]);
   });
 });
+
+describe("wallet.quantumStatus (review finding 4)", () => {
+  const status = (deps: QuantumOpsDeps) =>
+    handleQuantumOps(deps, "wallet.quantumStatus", { type: "wallet.quantumStatus" });
+
+  test("on only when the chain's key is the recorded one; a different key is never on", async () => {
+    const s = await setup();
+    await s.turnOn();
+    s.world.protectedOnChain = true;
+    s.world.chainKey = await s.ourKey();
+    expect(await status(s.deps)).toEqual({ ok: true, quantum: { kind: "on", scheme: 1 } });
+    // Same scheme and mode, another key: reconciled through the vault, which
+    // refuses it, so the answer is unknown, not on.
+    s.world.chainKey = ["0xff", "0xfe"];
+    expect(await status(s.deps)).toEqual({ ok: true, quantum: { kind: "unknown" } });
+  });
+
+  test("a pending turn-on reads unknown, then off once it reverts", async () => {
+    const s = await setup();
+    await s.turnOn();
+    expect(await status(s.deps)).toEqual({ ok: true, quantum: { kind: "unknown" } });
+    s.world.txStatus = "reverted";
+    expect(await status(s.deps)).toEqual({ ok: true, quantum: { kind: "off", scheme: 1 } });
+    expect((await s.service.readPqPending(PASS))[s.account.id]).toBeUndefined();
+  });
+});

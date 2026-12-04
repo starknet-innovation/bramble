@@ -10,7 +10,12 @@
  */
 
 import { WalletError } from "@bramble/core/errors";
-import { canonicalFelt, isStarkFieldElement, type StarknetNetworkId } from "../networks/networks";
+import {
+  canonicalFelt,
+  isStarkFieldElement,
+  type StarknetNetworkId,
+  sameFelt,
+} from "../networks/networks";
 
 /** SLH-DSA-128s with BLAKE2s (hash-based; the default scheme). */
 export const PQ_SCHEME_SLH_DSA = 1;
@@ -235,3 +240,10 @@ export const isPqSignerRef = (value: unknown): value is PqSignerRef => {
     isPqPublicKey(record["scheme"], record["publicKey"])
   );
 };
+
+/**
+ * True when two post-quantum public keys are the same key: equal length and
+ * every felt numerically equal (so padding and case never make one key two).
+ */
+export const samePqPublicKey = (left: readonly string[], right: readonly string[]): boolean =>
+  left.length === right.length && left.every((felt, index) => sameFelt(felt, right[index] ?? ""));

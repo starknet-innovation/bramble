@@ -23,6 +23,7 @@ import {
   PQ_MODE_HYBRID,
   type PqMode,
   pqAccountClassHash,
+  samePqPublicKey,
 } from "@bramble/wallet-model/post-quantum";
 import type { EncryptedStore } from "../encrypted-store";
 import type { KmsPort } from "../kms-port";
@@ -81,9 +82,6 @@ const protectable = async (
   }
   return { account, index: accountIndex, mnemonic };
 };
-
-const sameKey = (left: readonly string[], right: readonly string[]): boolean =>
-  left.length === right.length && left.every((felt, index) => sameFelt(felt, right[index] ?? ""));
 
 /** Builds the post-quantum vault methods over the service's own primitives. */
 export const vaultPqMethods = (deps: {
@@ -174,7 +172,7 @@ export const vaultPqMethods = (deps: {
       const vault = await deps.readVaultSnapshot(input.vaultPassphrase);
       const { index, mnemonic } = await protectable(kms, vault, input.accountId);
       const derived = await kms.derivePqPublicKey(mnemonic, input.pending.scheme, index);
-      if (!sameKey(derived, input.pending.publicKey)) {
+      if (!samePqPublicKey(derived, input.pending.publicKey)) {
         throw new WalletError("Quantum protection key does not match this account");
       }
       await writeVault(
@@ -202,7 +200,7 @@ export const vaultPqMethods = (deps: {
       const vault = await deps.readVaultSnapshot(input.vaultPassphrase);
       const { index, mnemonic } = await protectable(kms, vault, input.accountId);
       const derived = await kms.derivePqPublicKey(mnemonic, input.signer.scheme, index);
-      if (!sameKey(derived, input.signer.publicKey)) {
+      if (!samePqPublicKey(derived, input.signer.publicKey)) {
         throw new WalletError("Quantum protection key does not match this account");
       }
       const { [input.accountId]: _settled, ...pqPending } = vault.pqPending ?? {};

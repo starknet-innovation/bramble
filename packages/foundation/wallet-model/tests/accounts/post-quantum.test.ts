@@ -19,6 +19,7 @@ import {
   pqAccountClassHash,
   pqAccountSignatureLength,
   pqConstructorCalldata,
+  samePqPublicKey,
 } from "@bramble/wallet-model/post-quantum";
 
 const felts = (count: number, start = 1): string[] =>
@@ -151,5 +152,11 @@ describe("stored signer record", () => {
   test("public keys must be canonical felts", () => {
     expect(isPqPublicKey(PQ_SCHEME_SLH_DSA, ["0x01", "0x2"])).toBe(false);
     expect(isPqPublicKey(PQ_SCHEME_SLH_DSA, ["0x1", "0x2"])).toBe(true);
+  });
+
+  test("samePqPublicKey compares felts numerically and needs equal length", () => {
+    expect(samePqPublicKey(["0x01", "0xAB"], ["0x1", "0xab"])).toBe(true);
+    expect(samePqPublicKey(["0x1"], ["0x1", "0x2"])).toBe(false);
+    expect(samePqPublicKey(["0x1", "0x2"], ["0x1", "0x3"])).toBe(false);
   });
 });
