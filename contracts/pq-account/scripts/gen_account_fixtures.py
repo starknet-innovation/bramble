@@ -176,6 +176,8 @@ def main():
          slh_a.sign(WORST_TX_HASH)),
         ("slh_a_snip9", "SLH key A over the SNIP-9 outside execution of `FRESH_ACCOUNT`.",
          slh_a.sign(snip9_hash(FRESH_ACCOUNT))),
+        ("falcon_snip9", "Falcon key over the SNIP-9 outside execution of `FRESH_ACCOUNT`.",
+         falcon.sign(snip9_hash(FRESH_ACCOUNT))),
     ]
     for account, account_name in ((UPGRADE_ACCOUNT, "upgrade"), (FRESH_ACCOUNT, "fresh")):
         for key, key_name, scheme in (

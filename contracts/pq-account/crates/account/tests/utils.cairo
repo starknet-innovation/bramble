@@ -6,6 +6,7 @@ use bramble_pq_account::interface::{
     SIGNATURE_FORMAT_VERSION,
 };
 use openzeppelin_interfaces::accounts::{ISRC6Dispatcher, ISRC6DispatcherTrait};
+use openzeppelin_interfaces::src9::OutsideExecution;
 use snforge_std::signature::stark_curve::{
     StarkCurveKeyPair, StarkCurveKeyPairImpl, StarkCurveSignerImpl,
 };
@@ -194,4 +195,16 @@ pub fn with_change(array: Array<felt252>, index: u32, delta: felt252) -> Array<f
         i += 1;
     }
     out
+}
+
+/// The SNIP-9 outside execution the fixtures sign for `FRESH_ACCOUNT` (`SNIP9_HASH`): no
+/// calls, any caller named `ANY_CALLER`.
+pub fn outside_execution() -> OutsideExecution {
+    OutsideExecution {
+        caller: 'ANY_CALLER'.try_into().unwrap(),
+        nonce: fixtures::SNIP9_NONCE,
+        execute_after: 0,
+        execute_before: fixtures::SNIP9_BEFORE,
+        calls: array![].span(),
+    }
 }

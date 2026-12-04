@@ -6,14 +6,12 @@ use openzeppelin_interfaces::accounts::{
     ISRC6CamelOnlyDispatcherTrait, ISRC6_ID,
 };
 use openzeppelin_interfaces::introspection::{ISRC5Dispatcher, ISRC5DispatcherTrait, ISRC5_ID};
-use openzeppelin_interfaces::src9::{
-    ISRC9_V2Dispatcher, ISRC9_V2DispatcherTrait, ISRC9_V2_ID, OutsideExecution,
-};
+use openzeppelin_interfaces::src9::{ISRC9_V2Dispatcher, ISRC9_V2DispatcherTrait, ISRC9_V2_ID};
 use snforge_std::start_cheat_block_timestamp_global;
 use crate::fixtures;
 use crate::utils::{
-    deploy_hybrid_slh, hybrid_signature, hybrid_slh_tx_signature, pq_class, set_tx, stark_key,
-    with_change,
+    deploy_hybrid_slh, hybrid_signature, hybrid_slh_tx_signature, outside_execution, pq_class,
+    set_tx, stark_key, with_change,
 };
 
 #[test]
@@ -60,16 +58,6 @@ fn test_validate_declare() {
     let result = IDeclarerDispatcher { contract_address: account }
         .__validate_declare__(pq_class().into());
     assert_eq!(result, starknet::VALIDATED);
-}
-
-fn outside_execution() -> OutsideExecution {
-    OutsideExecution {
-        caller: 'ANY_CALLER'.try_into().unwrap(),
-        nonce: fixtures::SNIP9_NONCE,
-        execute_after: 0,
-        execute_before: fixtures::SNIP9_BEFORE,
-        calls: array![].span(),
-    }
 }
 
 fn snip9_signature() -> Array<felt252> {
