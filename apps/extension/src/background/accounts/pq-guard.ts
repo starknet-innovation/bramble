@@ -37,13 +37,14 @@ import type { RuntimeRpc } from "../runtime/runtime-rpc";
 import { networkRpcUrls } from "../runtime/runtime-state";
 import {
   PQ_ACTIVATION_LOCKS,
+  PQ_REVIEW_AGAIN,
   PQ_TURNING_ON,
   type PqActivationLocks,
   PqSigningRefusal,
 } from "./pq-activation-lock";
 import type { WalletStatusReader } from "./wallet-reader";
 
-export { PQ_TURNING_ON };
+export { PQ_REVIEW_AGAIN, PQ_TURNING_ON };
 
 /** After this long unsettled, a pending turn-on asks to be checked later. */
 export const PQ_PENDING_TTL_MS = 30 * 60_000;
@@ -51,8 +52,6 @@ export const PQ_PENDING_TTL_MS = 30 * 60_000;
 export const PQ_UNCONFIRMED = "Couldn't confirm this account's quantum protection. Try again.";
 /** Refusal for a turn-on that stayed unsettled past {@link PQ_PENDING_TTL_MS}. */
 export const PQ_NOT_CONFIRMED_YET = "Quantum protection isn't confirmed yet. Try again later.";
-/** A Stark signature refused because the account turned out protected. */
-export const PQ_REVIEW_AGAIN = "This account now has quantum protection. Review it again.";
 
 /** What the chain says about an account: its state and the key it holds. */
 export type QuantumChainRead = (
@@ -109,6 +108,41 @@ type Pending = { readonly since: number; readonly transactionHash: string } & Pi
   "mode" | "publicKey" | "scheme"
 >;
 
+// The chain shows the account protected: records the pending turn-on's signer
+// when the chain holds exactly its scheme, mode and key, then decides again.
+const settleProtected = async (
+  deps: PqGuardDeps,
+  account: GuardedAccount,
+  vaultPassphrase: string,
+  pending: Pending,
+  chain: {
+    readonly key: readonly string[];
+    readonly pqClass: string;
+    readonly state: Extract<PqOnChainState, { status: "protected" }>;
+  },
+): Promise<"retry" | SigningPolicy> => {
+  const { key, pqClass, state } = chain;
+  const matches =
+    state.scheme === pending.scheme &&
+    state.mode === pending.mode &&
+    samePqPublicKey(key, pending.publicKey);
+  if (!matches) return { kind: "blocked", reason: PQ_UNCONFIRMED };
+  const recorded = await deps.wallet.recordPqSigner?.({
+    accountId: account.id,
+    pendingHash: pending.transactionHash,
+    signer: {
+      mode: state.mode,
+      origin: originOf(account, pqClass),
+      publicKey: key,
+      scheme: state.scheme,
+    },
+    vaultPassphrase,
+  });
+  // Ordinary signing in flight for this account aborts from here on.
+  if (recorded) (deps.locks ?? PQ_ACTIVATION_LOCKS).advance(account.id);
+  return "retry";
+};
+
 // Settles one pending turn-on against the chain. "retry" after a write that
 // changed nothing (compare-and-set lost to a newer record) or that settled it.
 const settle = async (
@@ -126,24 +160,11 @@ const settle = async (
   if (chain === null) return { kind: "blocked", reason: PQ_UNCONFIRMED };
   const { state } = chain;
   if (state.status === "protected") {
-    const matches =
-      state.scheme === pending.scheme &&
-      state.mode === pending.mode &&
-      samePqPublicKey(chain.key, pending.publicKey);
-    if (!matches) return { kind: "blocked", reason: PQ_UNCONFIRMED };
-    const signer = {
-      mode: state.mode,
-      origin: originOf(account, pqClass),
-      publicKey: chain.key,
-      scheme: state.scheme,
-    };
-    await deps.wallet.recordPqSigner?.({
-      accountId: account.id,
-      pendingHash: pending.transactionHash,
-      signer,
-      vaultPassphrase,
+    return settleProtected(deps, account, vaultPassphrase, pending, {
+      key: chain.key,
+      pqClass,
+      state,
     });
-    return "retry";
   }
   const statuses = await deps.runtimeRpc
     ?.getTransactionStatuses({ hashes: [pending.transactionHash], rpcUrls })
@@ -227,7 +248,14 @@ export const reconcileProtected = async (
       scheme: state.scheme,
     };
     // The vault re-derives the key from the phrase and refuses any other.
-    return await deps.wallet.recordPqSigner({ accountId: account.id, signer, vaultPassphrase });
+    const recorded = await deps.wallet.recordPqSigner({
+      accountId: account.id,
+      signer,
+      vaultPassphrase,
+    });
+    // Ordinary signatures in flight for this account abort from here on.
+    if (recorded) (deps.locks ?? PQ_ACTIVATION_LOCKS).advance(account.id);
+    return recorded;
   } catch {
     return false;
   }

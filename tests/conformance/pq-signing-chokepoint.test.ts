@@ -7,7 +7,9 @@
  * 1. The vault: every software Stark signature in the extension reaches the
  *    vault's `signHash` through exactly one call site, and the vault refuses
  *    a bare `[r, s]` for an account with a recorded signer or a pending
- *    turn-on.
+ *    turn-on. That one signer is also bound to the account's turn-on
+ *    generation: a signature already in flight (an off-chain one included)
+ *    is refused if a turn-on starts or a signer is recorded meanwhile.
  * 2. The runtime RPC: every method of the production runtime RPC, called with
  *    a signing input for a protected account, either carries the account's
  *    post-quantum signer or is refused; for an account turning on, every one
@@ -24,8 +26,12 @@ import {
   type PqSigningDeps,
   withPostQuantumSigning,
 } from "../../apps/extension/src/background/accounts/post-quantum-signing";
-import { createPqActivationLocks } from "../../apps/extension/src/background/accounts/pq-activation-lock";
-import { PQ_TURNING_ON } from "../../apps/extension/src/background/accounts/pq-guard";
+import {
+  createPqActivationLocks,
+  PQ_REVIEW_AGAIN,
+  PQ_TURNING_ON,
+} from "../../apps/extension/src/background/accounts/pq-activation-lock";
+import { accountHashSigner } from "../../apps/extension/src/background/ledger/account-hash-signer";
 import {
   defaultRuntimeRpc,
   type RuntimeRpc,
@@ -59,6 +65,60 @@ describe("1. the vault is the only software Stark signer", () => {
   // The vault's refusal itself is pinned in
   // packages/platform/vault/tests/service/vault-service-pq.test.ts
   // ("a bare Stark signature is refused for an account turning on or protected").
+});
+
+describe("1b. the one Stark signer stops when protection changes mid-flight", () => {
+  const account = {
+    accountContractType: "openzeppelin",
+    derivation: { accountIndex: 0, addressIndex: 0, kind: "starknet-bip44" },
+    id: ID,
+    publicKeyX: "0xabc",
+  } as unknown as Parameters<typeof accountHashSigner>[1];
+  const live = { generation: () => 1, isUnlocked: () => true, peekPassphrase: () => PASS };
+  // The vault answers only after `gate` resolves, so the test can act while
+  // a signature is in flight.
+  const signerWith = (locks: ReturnType<typeof createPqActivationLocks>, gate: Promise<void>) =>
+    accountHashSigner(
+      {
+        pqLocks: locks,
+        session: live as never,
+        wallet: {
+          signHash: async () => {
+            await gate;
+            return { publicKey: "0xabc", r: "0x1", s: "0x2" };
+          },
+        } as never,
+      },
+      account,
+      PASS,
+    );
+
+  test("a signer recorded while a signature is in flight refuses it", async () => {
+    const locks = createPqActivationLocks();
+    let open = () => {};
+    const sign = signerWith(locks, new Promise((resolve) => (open = () => resolve())))("0x5");
+    locks.advance(ID); // a reconcile or a settled turn-on recorded the signer
+    open();
+    await expect(sign).rejects.toThrow(PQ_REVIEW_AGAIN);
+  });
+
+  test("an off-chain signature built before a turn-on starts is refused", async () => {
+    const locks = createPqActivationLocks();
+    const typedData = signerWith(locks, Promise.resolve());
+    const release = locks.begin(ID, {});
+    await expect(typedData("0x6")).rejects.toThrow(PQ_TURNING_ON);
+    release();
+    // After the turn-on, the generation has moved: the old signer stays refused.
+    await expect(typedData("0x6")).rejects.toThrow(PQ_REVIEW_AGAIN);
+  });
+
+  test("the turn-on's own registered signer still signs while it holds the lock", async () => {
+    const locks = createPqActivationLocks();
+    const turnOn = signerWith(locks, Promise.resolve());
+    const release = locks.begin(ID, turnOn);
+    await expect(turnOn("0x7")).resolves.toMatchObject({ r: "0x1", s: "0x2" });
+    release();
+  });
 });
 
 const signingInput = () => ({

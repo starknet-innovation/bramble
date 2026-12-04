@@ -31,7 +31,7 @@ import type { AccountRef } from "@bramble/wallet-model/accounts";
 import { pqAccountClassHash } from "@bramble/wallet-model/post-quantum";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
 import type { PassiveUnlockSession } from "../runtime/session";
-import { PQ_ACTIVATION_LOCKS, PQ_TURNING_ON, PqSigningRefusal } from "./pq-activation-lock";
+import { assertOrdinarySigner, PQ_ACTIVATION_LOCKS, PqSigningRefusal } from "./pq-activation-lock";
 import {
   canBeProtected,
   type GuardedAccount,
@@ -94,19 +94,15 @@ const fullSigner = (
   };
 };
 
-// The Stark signer, aborted if a turn-on started since the policy was read.
+// The Stark signer, aborted if a turn-on started or a signer was recorded
+// since the policy was read.
 const generationChecked = (
   deps: PqSigningDeps,
   input: SigningInput,
   generation: number,
 ): InvokeInput["signHash"] => {
   const locks = deps.locks ?? PQ_ACTIVATION_LOCKS;
-  const id = input.account.id;
-  const current = () => {
-    if (locks.generation(id) !== generation || locks.isActivating(id)) {
-      throw new PqSigningRefusal(PQ_TURNING_ON);
-    }
-  };
+  const current = () => assertOrdinarySigner(locks, input.account.id, generation);
   const checked: InvokeInput["signHash"] = async (messageHash) => {
     current();
     const signature = await input.signHash(messageHash);

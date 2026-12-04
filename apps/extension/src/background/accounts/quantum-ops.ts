@@ -100,6 +100,8 @@ const recordConfirmed = async (
       vaultPassphrase,
     })
     .catch(() => false);
+  // Ordinary signatures in flight for this account abort from here on.
+  if (recorded) (deps.pqLocks ?? PQ_ACTIVATION_LOCKS).advance(account.id);
   return { ok: true, quantum: recorded ? { kind: "on", scheme } : { kind: "unknown" } };
 };
 
