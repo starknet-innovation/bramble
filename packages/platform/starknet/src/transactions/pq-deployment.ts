@@ -91,11 +91,14 @@ export const estimatePqDeploymentFee = (
 
 /**
  * Deploys a new protected account within `reviewedFee`. Returns the accepted
- * transaction hash; refuses before signing when the fee was not reviewed or
- * has outrun the review.
+ * transaction hash; refuses before signing when the fee was not reviewed, has
+ * outrun the review, or `isAuthorized` (the session that reviewed it) no
+ * longer holds right before signing and sending. The signer is expected to
+ * recheck it once signing finishes, since that takes seconds.
  */
 export const submitPqDeployment = (
   input: PqDeployableAccount & {
+    readonly isAuthorized?: () => boolean;
     readonly reviewedFee: FeeEstimate | undefined;
     readonly signAccountHash: PqAccountHashSigner;
   },
@@ -119,6 +122,9 @@ export const submitPqDeployment = (
       const authorized = authorizedSpendFor(estimate, "standard");
       if (!authorized || exceedsReviewedFee(input.reviewedFee, authorized)) {
         throw new WalletError(REVIEWED_DEPLOYMENT_FEE_EXCEEDED);
+      }
+      if (input.isAuthorized && !input.isAuthorized()) {
+        throw new WalletError("wallet locked");
       }
       const submitted = await starknetAccount.deployAccount(payloadFor(input), {
         resourceBounds: estimate.resourceBounds,

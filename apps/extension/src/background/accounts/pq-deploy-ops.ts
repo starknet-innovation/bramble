@@ -100,17 +100,21 @@ export const submitReviewedPqDeployment = async (
   };
   const sign = async (messageHash: string): Promise<readonly string[]> => {
     if (!isAuthorized()) throw new WalletError("wallet locked");
-    return signAccountHash({
+    const signature = await signAccountHash({
       accountId: account.id,
       messageHash,
       vaultPassphrase: input.vaultPassphrase,
     });
+    // Signing takes seconds: a lock or re-unlock meanwhile voids the
+    // signature here, before starknet.js sends it.
+    if (!isAuthorized()) throw new WalletError("wallet locked");
+    return signature;
   };
   if (!input.reviewedFee) {
     return requiredFeeReview(() => rpc.estimate(deployable, rpcUrls, sign));
   }
   const hash = await rpc.submit(
-    { ...deployable, reviewedFee: input.reviewedFee, signAccountHash: sign },
+    { ...deployable, isAuthorized, reviewedFee: input.reviewedFee, signAccountHash: sign },
     rpcUrls,
   );
   await recordSubmittedActivity(deps.activity, {

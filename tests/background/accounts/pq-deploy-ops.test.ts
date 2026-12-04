@@ -3,7 +3,8 @@
  * signer recorded as "created" routes here; the review quotes without
  * submitting; the submission passes the reviewed fee and the vault's full
  * account signer, files the deploy in Activity, and never signs once the
- * reviewing session has changed; an already deployed account is refused.
+ * reviewing session has changed, nor sends a signature that finished after it
+ * changed; an already deployed account is refused.
  */
 import { describe, expect, test } from "bun:test";
 import { createPreferencesStore } from "@bramble/settings/preferences";
@@ -106,6 +107,45 @@ describe("pq deploy ops", () => {
       }),
     ).rejects.toThrow("wallet locked");
     expect(calls.signed).toEqual([]);
+  });
+
+  test("a lock during the seconds-long signature voids it before it is sent", async () => {
+    const { calls, deps } = harness();
+    let authorized = true;
+    const sent: unknown[] = [];
+    const locking = {
+      ...deps,
+      pqDeploymentRpc: {
+        estimate: deps.pqDeploymentRpc?.estimate ?? (async () => FEE),
+        submit: async (
+          input: Parameters<NonNullable<PqDeployDeps["pqDeploymentRpc"]>["submit"]>[0],
+        ) => {
+          expect(input.isAuthorized?.()).toBe(true);
+          await input.signAccountHash("0xdef");
+          sent.push(input);
+          return HASH;
+        },
+      },
+      wallet: {
+        ...deps.wallet,
+        signAccountHash: async ({ messageHash }: { readonly messageHash: string }) => {
+          calls.signed.push(messageHash);
+          authorized = false; // the wallet locks while the signature is computed
+          return ["1", "1", "0x1", "0x2"];
+        },
+      },
+    } as PqDeployDeps;
+    await expect(
+      submitReviewedPqDeployment(locking, {
+        account,
+        isAuthorized: () => authorized,
+        reviewedFee: FEE,
+        signer,
+        vaultPassphrase: "pw",
+      }),
+    ).rejects.toThrow("wallet locked");
+    expect(calls.signed).toEqual(["0xdef"]);
+    expect(sent).toEqual([]);
   });
 
   test("an already deployed account is refused by name", async () => {
