@@ -11,6 +11,9 @@ enum EdgeSwipe {
     static let flick: CGFloat = 160
     /// Movement before the drag is recognised at all.
     static let minimumDistance: CGFloat = 12
+    /// Width of the strip that owns an edge drag. It stays clear of every control's expanded hit
+    /// region: the 16pt phone gutter less a segment's 5pt band leaves 11pt.
+    static let strip: CGFloat = 10
 
     /// Whether a finished drag is a back swipe. Vertical drags (scrolling) never are.
     static func isBack(start: CGPoint, translation: CGSize, predicted: CGSize) -> Bool {
@@ -21,22 +24,32 @@ enum EdgeSwipe {
 }
 
 extension View {
-    /// Adds the back swipe when `enabled`. Simultaneous, so taps and scrolling are untouched.
+    /// Adds the back swipe when `enabled`. A drag from the outer `EdgeSwipe.strip` belongs to a
+    /// plain strip laid over the gutter: on iOS 27 a button the finger crosses (an option card)
+    /// cancels a gesture on the screen behind it. A drag starting further in, up to `EdgeSwipe.edge`,
+    /// is read by a simultaneous gesture, so taps and scrolling are untouched.
     func edgeSwipeBack(enabled: Bool = true, action: @escaping () -> Void) -> some View {
-        simultaneousGesture(
-            DragGesture(minimumDistance: EdgeSwipe.minimumDistance, coordinateSpace: .global)
-                .onEnded { value in
-                    guard enabled else { return }
-                    let isBack = EdgeSwipe.isBack(
-                        start: value.startLocation,
-                        translation: value.translation,
-                        predicted: value.predictedEndTranslation
-                    )
-                    if isBack {
-                        action()
-                    }
-                },
-            including: enabled ? .all : .subviews
-        )
+        let back = { (value: DragGesture.Value, fromStrip: Bool) in
+            // The strip's own drags reach the screen gesture too; each is acted on once.
+            guard enabled, fromStrip == (value.startLocation.x <= EdgeSwipe.strip) else { return }
+            if EdgeSwipe.isBack(
+                start: value.startLocation,
+                translation: value.translation,
+                predicted: value.predictedEndTranslation
+            ) {
+                action()
+            }
+        }
+        let drag = DragGesture(minimumDistance: EdgeSwipe.minimumDistance, coordinateSpace: .global)
+        return overlay(alignment: .leading) {
+            if enabled {
+                Color.clear
+                    .frame(width: EdgeSwipe.strip)
+                    .contentShape(Rectangle())
+                    .gesture(drag.onEnded { back($0, true) })
+                    .accessibilityHidden(true)
+            }
+        }
+        .simultaneousGesture(drag.onEnded { back($0, false) }, including: enabled ? .all : .subviews)
     }
 }
