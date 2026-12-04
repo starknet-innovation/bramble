@@ -121,11 +121,23 @@ jobs:
         id: e2e_install
         continue-on-error: true
         run: bun run test:e2e:install
+      # For upgrade-from-previous.e2e.ts; public HTTPS, no token. The path is
+      # passed on even when the fetch fails, so the upgrade test fails in the
+      # E2E gate below instead of being skipped.
+      - name: Fetch previous release build
+        id: previous_build
+        continue-on-error: true
+        run: |
+          dir="$RUNNER_TEMP/previous-build"
+          echo "dir=$dir" >> "$GITHUB_OUTPUT"
+          rm -rf "$dir"
+          bun scripts/fetch-previous-release.ts "$dir"
       - name: Full E2E (Playwright)
         id: e2e
         continue-on-error: true
         env:
           PLAYWRIGHT_JSON_OUTPUT_FILE: ${{ runner.temp }}/e2e.json
+          BRAMBLE_E2E_PREVIOUS_BUILD: ${{ steps.previous_build.outputs.dir }}
         run: bun run test:e2e --reporter=github,list,json
       # Test titles for the report: failed after every retry, or flaky (passed
       # on a retry). Capped; the report job treats them as untrusted text.
