@@ -27,6 +27,7 @@ import {
 import type { EncryptedStore } from "../encrypted-store";
 import type { KmsPort } from "../kms-port";
 import type { Vault } from "../schema/schema";
+import { isPqPendingActivation } from "../schema/schema-pq";
 import { deriveNextFreeAccount, writeVault } from "./service-creation";
 import { previewPqAccount } from "./service-pq-recovery";
 import type { PqVaultMethods } from "./service-pq-types";
@@ -161,6 +162,37 @@ export const vaultPqMethods = (deps: {
   async readPqSigners(vaultPassphrase) {
     return (await deps.readVault(vaultPassphrase)).pqSigners ?? {};
   },
+  async readPqPending(vaultPassphrase) {
+    return (await deps.readVault(vaultPassphrase)).pqPending ?? {};
+  },
+  markPqPending: (input) =>
+    deps.serialized(async () => {
+      const kms = requirePqKms(deps.kms);
+      if (!isPqPendingActivation(input.pending)) {
+        throw new WalletError("Invalid quantum protection record");
+      }
+      const vault = await deps.readVaultSnapshot(input.vaultPassphrase);
+      const { index, mnemonic } = await protectable(kms, vault, input.accountId);
+      const derived = await kms.derivePqPublicKey(mnemonic, input.pending.scheme, index);
+      if (!sameKey(derived, input.pending.publicKey)) {
+        throw new WalletError("Quantum protection key does not match this account");
+      }
+      await writeVault(
+        deps.encryptedStore,
+        { ...vault, pqPending: { ...vault.pqPending, [input.accountId]: input.pending } },
+        input.vaultPassphrase,
+      );
+    }),
+  clearPqPending: (input) =>
+    deps.serialized(async () => {
+      const vault = await deps.readVaultSnapshot(input.vaultPassphrase);
+      const pending = vault.pqPending?.[input.accountId];
+      if (pending === undefined || !sameFelt(pending.transactionHash, input.transactionHash)) {
+        return;
+      }
+      const { [input.accountId]: _settled, ...rest } = vault.pqPending ?? {};
+      await writeVault(deps.encryptedStore, { ...vault, pqPending: rest }, input.vaultPassphrase);
+    }),
   recordPqSigner: (input) =>
     deps.serialized(async () => {
       const kms = requirePqKms(deps.kms);
@@ -173,9 +205,14 @@ export const vaultPqMethods = (deps: {
       if (!sameKey(derived, input.signer.publicKey)) {
         throw new WalletError("Quantum protection key does not match this account");
       }
+      const { [input.accountId]: _settled, ...pqPending } = vault.pqPending ?? {};
       await writeVault(
         deps.encryptedStore,
-        { ...vault, pqSigners: { ...vault.pqSigners, [input.accountId]: input.signer } },
+        {
+          ...vault,
+          pqPending,
+          pqSigners: { ...vault.pqSigners, [input.accountId]: input.signer },
+        },
         input.vaultPassphrase,
       );
     }),

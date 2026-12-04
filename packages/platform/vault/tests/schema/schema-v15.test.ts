@@ -93,4 +93,25 @@ describe("schema v15 post-quantum signers", () => {
       isVaultV15({ ...vault, accounts: argent, pqSigners: { [account.id]: SLH_SIGNER } }),
     ).toBe(false);
   });
+
+  test("a pending turn-on validates only on an own account, with an exact shape", async () => {
+    const { account, vault } = await vaultWithAccount();
+    const pending = {
+      mode: 1,
+      publicKey: SLH_SIGNER.publicKey,
+      scheme: 1,
+      since: 1_000,
+      transactionHash: "0x77",
+    };
+    expect(isVaultV15({ ...vault, pqPending: { [account.id]: pending } })).toBe(true);
+    for (const bad of [
+      { ...pending, transactionHash: "not-a-hash" },
+      { ...pending, since: -1 },
+      { ...pending, publicKey: ["0x1"] },
+      { ...pending, extra: true },
+    ]) {
+      expect(isVaultV15({ ...vault, pqPending: { [account.id]: bad } })).toBe(false);
+    }
+    expect(isVaultV15({ ...vault, pqPending: { "SN_MAIN:0x999": pending } })).toBe(false);
+  });
 });

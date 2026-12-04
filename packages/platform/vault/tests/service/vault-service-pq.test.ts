@@ -148,3 +148,58 @@ describe("recordPqSigner and signAccountHash", () => {
     expect(await service.readPqSigners(passphrase)).toEqual({});
   });
 });
+
+describe("pending turn-ons", () => {
+  const pending = (publicKey: readonly string[], transactionHash = "0x77") => ({
+    mode: 1 as const,
+    publicKey,
+    scheme: 1 as const,
+    since: 1_000,
+    transactionHash,
+  });
+
+  test("marks only this phrase's key, and recording the signer settles it", async () => {
+    const { account, service } = await setup();
+    await expect(
+      service.markPqPending({
+        accountId: account.id,
+        pending: pending(["0xff", "0xfe"]),
+        vaultPassphrase: passphrase,
+      }),
+    ).rejects.toThrow("does not match");
+    expect(await service.readPqPending(passphrase)).toEqual({});
+    await service.markPqPending({
+      accountId: account.id,
+      pending: pending(["0x101", "0x102"]),
+      vaultPassphrase: passphrase,
+    });
+    expect((await service.readPqPending(passphrase))[account.id]?.transactionHash).toBe("0x77");
+    await service.recordPqSigner({
+      accountId: account.id,
+      signer: { mode: 1, origin: "upgraded", publicKey: ["0x101", "0x102"], scheme: 1 },
+      vaultPassphrase: passphrase,
+    });
+    expect(await service.readPqPending(passphrase)).toEqual({});
+  });
+
+  test("clearing drops only the record for that exact transaction", async () => {
+    const { account, service } = await setup();
+    await service.markPqPending({
+      accountId: account.id,
+      pending: pending(["0x101", "0x102"], "0x88"),
+      vaultPassphrase: passphrase,
+    });
+    await service.clearPqPending({
+      accountId: account.id,
+      transactionHash: "0x77",
+      vaultPassphrase: passphrase,
+    });
+    expect((await service.readPqPending(passphrase))[account.id]).toBeDefined();
+    await service.clearPqPending({
+      accountId: account.id,
+      transactionHash: "0x88",
+      vaultPassphrase: passphrase,
+    });
+    expect(await service.readPqPending(passphrase)).toEqual({});
+  });
+});

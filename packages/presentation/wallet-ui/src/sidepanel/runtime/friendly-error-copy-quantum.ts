@@ -30,6 +30,25 @@ export const QUANTUM_ERROR_COPY: readonly (readonly [string, string])[] = [
     "quantum-protected accounts can't be restored here",
     "Quantum-protected accounts can't be restored here.",
   ],
+  // An upgraded account protected by a key the phrase doesn't hold, at
+  // restore and at signing; a turn-on the chain has not settled yet; and a
+  // chain that could not be read to settle it. Nothing was signed in any.
+  [
+    "this account is protected by a key this phrase doesn't hold, so it can't be restored here.",
+    "This account is protected by a key this phrase doesn't hold, so it can't be restored here.",
+  ],
+  [
+    "this account is protected by a key this wallet doesn't hold.",
+    "This account is protected by a key this wallet doesn't hold.",
+  ],
+  [
+    "quantum protection is still turning on. try again in a minute.",
+    "Quantum protection is still turning on. Try again in a minute.",
+  ],
+  [
+    "couldn't confirm this account's quantum protection. try again.",
+    "Couldn't confirm this account's quantum protection. Try again.",
+  ],
   ["quantum protection failed", UNKNOWN],
   ["quantum protection status unknown", UNKNOWN],
 ];

@@ -62,6 +62,9 @@ export type WalletStatusReader = Partial<
     | "createPqAccount"
     | "preparePqSigner"
     | "previewPqAccount"
+    | "clearPqPending"
+    | "markPqPending"
+    | "readPqPending"
     | "readPqSigners"
     | "recordPqSigner"
     | "signAccountHash"
@@ -243,6 +246,15 @@ export const createWalletReader = (
     },
     async readPqSigners(vaultPassphrase) {
       return (await required()).readPqSigners(vaultPassphrase);
+    },
+    async readPqPending(vaultPassphrase) {
+      return (await required()).readPqPending(vaultPassphrase);
+    },
+    async markPqPending(input) {
+      return (await required()).markPqPending(input);
+    },
+    async clearPqPending(input) {
+      return (await required()).clearPqPending(input);
     },
     async recordPqSigner(input) {
       return (await required()).recordPqSigner(input);

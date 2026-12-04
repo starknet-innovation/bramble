@@ -24,7 +24,7 @@ import {
   hasValidShadowAccountScopes,
   type ShadowAccountScopeRef,
 } from "../accounts/shadow-account-scopes";
-import { type PqSigners, validPqSigners } from "./schema-pq";
+import { type PqPendingActivations, type PqSigners, validPqState } from "./schema-pq";
 import { type AccountProvenance, validAccountProvenance } from "./schema-provenance";
 import { hasValidSeedBindings, type ImportedSeedRef } from "./schema-seeds";
 import type {
@@ -120,8 +120,9 @@ export type VaultV14 = Omit<VaultV13, "schemaVersion"> & {
   readonly accountProvenance?: Readonly<Record<string, AccountProvenance>>;
 };
 
-/** Current vault: v14 plus each protected account's post-quantum signer. */
+/** Current vault: v14 plus post-quantum signers and pending turn-ons. */
 export type VaultV15 = Omit<VaultV14, "schemaVersion"> & {
+  readonly pqPending?: PqPendingActivations;
   readonly pqSigners?: PqSigners;
   readonly schemaVersion: 15;
 };
@@ -484,10 +485,10 @@ export const isVaultV14 = (value: unknown): value is VaultV14 => {
   return isVaultV13(previous) && validAccountProvenance(accountProvenance, previous.accounts);
 };
 
-/** Validates the current schema: v14 plus signers only on protectable accounts. */
+/** Validates the current schema: v14 plus signers and pending turn-ons on protectable accounts. */
 export const isVaultV15 = (value: unknown): value is Vault => {
   if (!isRecord(value) || value["schemaVersion"] !== 15) return false;
-  const { pqSigners, ...rest } = value;
+  const { pqPending, pqSigners, ...rest } = value;
   const previous = { ...rest, schemaVersion: 14 };
-  return isVaultV14(previous) && validPqSigners(pqSigners, previous.accounts);
+  return isVaultV14(previous) && validPqState(pqSigners, pqPending, previous.accounts);
 };

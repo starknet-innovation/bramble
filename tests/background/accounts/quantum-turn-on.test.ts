@@ -1,0 +1,173 @@
+/**
+ * Turning quantum protection on (issue 1140): the turn-on is recorded as
+ * pending in the vault before it is sent, and from then until the chain
+ * settles it the account signs nothing (Stark-only or otherwise). Confirmed,
+ * the signer is recorded; reverted, the account is unprotected again; refused
+ * for certain, nothing is pending. A pending record that cannot be written
+ * aborts the send.
+ */
+import { describe, expect, test } from "bun:test";
+import { WalletError } from "@bramble/core/errors";
+import { createPreferencesStore } from "@bramble/settings/preferences";
+import { IndeterminateRpcWriteError } from "@bramble/starknet/provider";
+import type { InvokeInput } from "@bramble/starknet/rpc-submit";
+import { createMemoryStore } from "@bramble/store/kv";
+import { fakePqKms } from "@bramble/testkit/fake-kms";
+import { memoryActivityLog } from "@bramble/transactions/activity";
+import { createEncryptedStore } from "@bramble/vault/encrypted-store";
+import type { KmsPort } from "@bramble/vault/kms-port";
+import { createWalletVaultService } from "@bramble/vault/service";
+import {
+  PQ_TURNING_ON,
+  requiredPqSigner,
+} from "../../../apps/extension/src/background/accounts/pq-guard";
+import {
+  handleQuantumOps,
+  type QuantumOpsDeps,
+} from "../../../apps/extension/src/background/accounts/quantum-ops";
+import { createWalletReader } from "../../../apps/extension/src/background/accounts/wallet-reader";
+import { createUnlockSession } from "../../../apps/extension/src/background/runtime/session";
+
+const PASS = "correct horse battery staple";
+const MNEMONIC = "habit hope tip crystal because grunt nation idea electric witness alert like";
+const TX = "0x7777";
+const FEE = { overallFee: "1000", unit: "FRI" } as const;
+
+const kms: KmsPort = {
+  ...fakePqKms(),
+  deriveStarknetKeypair: async (_mnemonic, _addressIndex, accountIndex) => ({
+    privateKey: `0x${(0x123456 + accountIndex).toString(16)}`,
+    publicKeyX: `0x${(0xabc0 + accountIndex).toString(16)}`,
+    publicKeyY: "0xdef",
+  }),
+};
+
+type Outcome = "accepted" | "indeterminate" | "refused";
+
+const setup = async (outcome: Outcome = "accepted") => {
+  const service = createWalletVaultService({
+    encryptedStore: createEncryptedStore(createMemoryStore(), "bramble:vault"),
+    kms,
+    migrationStore: createEncryptedStore(createMemoryStore(), "bramble:migration"),
+  });
+  const account = await service.createAccount({
+    accountContractType: "openzeppelin",
+    mnemonic: MNEMONIC,
+    networkId: "SN_SEPOLIA",
+    vaultPassphrase: PASS,
+  });
+  const wallet = createWalletReader(Promise.resolve(service));
+  const preferencesStore = createPreferencesStore({ store: createMemoryStore() });
+  await preferencesStore.setActiveNetwork("SN_SEPOLIA");
+  const session = createUnlockSession();
+  session.unlock(PASS);
+  const sent: string[] = [];
+  const world = { chainKey: [] as readonly string[], protectedOnChain: false, txStatus: "pending" };
+  const runtimeRpc = {
+    estimateInvokeFee: async () => FEE,
+    getDeploymentStatus: async () => true,
+    getTransactionStatuses: async () => ({ [TX]: { status: world.txStatus } }),
+    submitInvokeTransaction: async (input: InvokeInput) => {
+      await input.onSigned?.({ nonce: "0x1", senderAddress: account.address, transactionHash: TX });
+      sent.push(TX);
+      if (outcome === "indeterminate") throw new IndeterminateRpcWriteError("no reply");
+      if (outcome === "refused") throw new WalletError("nonce too old");
+      return { deploymentTransactionHash: null, transactionHash: TX };
+    },
+  };
+  const quantumChain: QuantumOpsDeps["quantumChain"] = async () =>
+    world.protectedOnChain
+      ? { key: world.chainKey, state: { mode: 1, scheme: 1, status: "protected" } }
+      : { key: [], state: { status: "unprotected" } };
+  const deps = {
+    activity: memoryActivityLog(),
+    now: () => 5_000,
+    preferencesStore,
+    quantumChain,
+    quantumPreparations: new Map(),
+    runtimeRpc,
+    session,
+    wallet,
+  } as unknown as QuantumOpsDeps;
+  const guard = {
+    chain: quantumChain,
+    now: () => 6_000,
+    preferencesStore,
+    runtimeRpc: runtimeRpc as never,
+    wallet,
+  };
+  const turnOn = async () => {
+    const prepared = (await handleQuantumOps(deps, "wallet.quantumPrepare", {
+      scheme: 1,
+      type: "wallet.quantumPrepare",
+    })) as { quantumPreparation: { id: string } };
+    return handleQuantumOps(deps, "wallet.quantumExecute", {
+      preparationId: prepared.quantumPreparation.id,
+      type: "wallet.quantumExecute",
+    });
+  };
+  const ourKey = async () =>
+    (
+      await service.previewPqAccount({
+        accountIndex: 0,
+        mnemonic: MNEMONIC,
+        networkId: "SN_SEPOLIA",
+        scheme: 1,
+      })
+    ).publicKey;
+  return { account, deps, guard, ourKey, sent, service, turnOn, wallet, world };
+};
+
+describe("turning quantum protection on", () => {
+  test("pending before it is sent; nothing signs until the chain settles it", async () => {
+    const s = await setup();
+    expect(await s.turnOn()).toEqual({ ok: true, transactionHash: TX });
+    expect((await s.service.readPqPending(PASS))[s.account.id]?.transactionHash).toBe(TX);
+    await expect(requiredPqSigner(s.guard, s.account, PASS)).rejects.toThrow(PQ_TURNING_ON);
+
+    s.world.protectedOnChain = true;
+    s.world.chainKey = await s.ourKey();
+    const signer = await requiredPqSigner(s.guard, s.account, PASS);
+    expect(signer?.scheme).toBe(1);
+    expect((await s.service.readPqPending(PASS))[s.account.id]).toBeUndefined();
+    expect((await s.service.readPqSigners(PASS))[s.account.id]?.origin).toBe("upgraded");
+  });
+
+  test("a reverted turn-on leaves the account unprotected again", async () => {
+    const s = await setup();
+    await s.turnOn();
+    s.world.txStatus = "reverted";
+    expect(await requiredPqSigner(s.guard, s.account, PASS)).toBeNull();
+    expect((await s.service.readPqPending(PASS))[s.account.id]).toBeUndefined();
+  });
+
+  test("an unknown outcome stays pending; a certain refusal leaves nothing pending", async () => {
+    const unknown = await setup("indeterminate");
+    expect(await unknown.turnOn()).toMatchObject({ transactionHash: TX });
+    expect((await unknown.service.readPqPending(PASS))[unknown.account.id]).toBeDefined();
+    const refused = await setup("refused");
+    expect(await refused.turnOn()).toHaveProperty("error");
+    expect((await refused.service.readPqPending(PASS))[refused.account.id]).toBeUndefined();
+  });
+
+  test("a pending record that can't be written aborts the send", async () => {
+    const s = await setup();
+    const wallet = {
+      ...s.wallet,
+      markPqPending: async () => {
+        throw new Error("disk full");
+      },
+    };
+    const deps = { ...s.deps, wallet } as QuantumOpsDeps;
+    const prepared = (await handleQuantumOps(deps, "wallet.quantumPrepare", {
+      scheme: 1,
+      type: "wallet.quantumPrepare",
+    })) as { quantumPreparation: { id: string } };
+    const response = await handleQuantumOps(deps, "wallet.quantumExecute", {
+      preparationId: prepared.quantumPreparation.id,
+      type: "wallet.quantumExecute",
+    });
+    expect(response).toHaveProperty("error");
+    expect(s.sent).toEqual([]);
+  });
+});

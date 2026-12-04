@@ -5,7 +5,7 @@
 import type { DerivedAccountRef, RecoverableAccountRef } from "@bramble/wallet-model/accounts";
 import type { StarknetNetworkId } from "@bramble/wallet-model/networks";
 import type { PqScheme, PqSignerRef } from "@bramble/wallet-model/post-quantum";
-import type { PqSigners } from "../schema/schema-pq";
+import type { PqPendingActivation, PqPendingActivations, PqSigners } from "../schema/schema-pq";
 
 /** A new post-quantum signer and the proof the contract checks before using it. */
 type PreparedPqSigner = {
@@ -41,6 +41,27 @@ export type PqVaultMethods = {
   }) => Promise<{ readonly account: RecoverableAccountRef; readonly publicKey: readonly string[] }>;
   /** The recorded signer of every protected account. */
   readonly readPqSigners: (vaultPassphrase: string) => Promise<PqSigners>;
+  /** Turn-ons broadcast but not yet settled against the chain, by account id. */
+  readonly readPqPending: (vaultPassphrase: string) => Promise<PqPendingActivations>;
+  /**
+   * Records a turn-on the moment it is broadcast, so the account signs nothing
+   * Stark-only until it is settled. Re-derives the key and refuses a record
+   * whose key is not this account's key for that scheme.
+   */
+  readonly markPqPending: (input: {
+    readonly accountId: string;
+    readonly pending: PqPendingActivation;
+    readonly vaultPassphrase: string;
+  }) => Promise<void>;
+  /**
+   * Drops a pending turn-on that reverted, was rejected or expired. Only the
+   * record for that exact transaction is dropped; a later one stays.
+   */
+  readonly clearPqPending: (input: {
+    readonly accountId: string;
+    readonly transactionHash: string;
+    readonly vaultPassphrase: string;
+  }) => Promise<void>;
   /**
    * Derives the account's post-quantum key for `scheme` and signs the
    * proof-of-possession message for `chainId`. Writes nothing: the signer is
@@ -53,8 +74,9 @@ export type PqVaultMethods = {
     readonly vaultPassphrase: string;
   }) => Promise<PreparedPqSigner>;
   /**
-   * Records a signer the chain has confirmed. Re-derives the key and refuses
-   * a record whose public key is not this account's key for that scheme.
+   * Records a signer the chain has confirmed, settling any pending turn-on of
+   * the account in the same write. Re-derives the key and refuses a record
+   * whose public key is not this account's key for that scheme.
    */
   readonly recordPqSigner: (input: {
     readonly accountId: string;

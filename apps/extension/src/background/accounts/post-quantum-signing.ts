@@ -9,34 +9,40 @@
  * Stark-only signature a protected account refuses.
  *
  * The signer is recorded only after the chain confirmed protection, so the
- * turn-on transaction itself stays Stark-signed. A locked session or a vault
- * that cannot be read is not guessed around: the signer lookup fails and the
+ * turn-on transaction itself stays Stark-signed; from its broadcast until the
+ * chain settles it, the account signs nothing (see `./pq-guard`). A vault or
+ * chain that cannot be read is not guessed around: the lookup fails and the
  * invoke is refused. The unlock passphrase is read from the session at each
  * signature and never stored here.
  */
 import { WalletError } from "@bramble/core/errors";
 import type { InvokeInput } from "@bramble/starknet/rpc-submit";
+import type { AccountRef } from "@bramble/wallet-model/accounts";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
 import type { PassiveUnlockSession } from "../runtime/session";
+import { type PqGuardDeps, requiredPqSigner } from "./pq-guard";
 import type { WalletStatusReader } from "./wallet-reader";
 
-type PqWallet = Pick<WalletStatusReader, "readPqSigners" | "signAccountHash">;
+/** The guard's collaborators plus the vault's account signer. */
+export type PqSigningDeps = Omit<PqGuardDeps, "wallet"> & {
+  readonly wallet: PqGuardDeps["wallet"] & Pick<WalletStatusReader, "signAccountHash">;
+};
 
 const withSigner = async (
   input: InvokeInput,
-  wallet: PqWallet,
+  deps: PqSigningDeps,
   session: PassiveUnlockSession,
 ): Promise<InvokeInput> => {
   const { account } = input;
-  if (input.pq || account.accountContractType !== "openzeppelin" || !wallet.readPqSigners) {
+  if (input.pq || account.accountContractType !== "openzeppelin") {
     return input;
   }
   const vaultPassphrase = session.peekPassphrase();
   if (vaultPassphrase === null) {
     return input;
   }
-  const signer = (await wallet.readPqSigners(vaultPassphrase))[account.id];
-  const signAccountHash = wallet.signAccountHash;
+  const signer = await requiredPqSigner(deps, account, vaultPassphrase);
+  const signAccountHash = deps.wallet.signAccountHash;
   if (!signer) {
     return input;
   }
@@ -58,36 +64,45 @@ const withSigner = async (
   };
 };
 
-/** The runtime RPC with protected accounts' invokes estimated and signed post-quantum. */
+/**
+ * The runtime RPC with protected accounts' invokes estimated and signed
+ * post-quantum. Each invoke from an own account is first settled by
+ * {@link requiredPqSigner}, which refuses rather than sign Stark-only for an
+ * account the chain shows protected or a turn-on that is still pending.
+ */
 export const withPostQuantumSigning = (
   rpc: RuntimeRpc,
-  wallet: PqWallet,
+  deps: Omit<PqSigningDeps, "runtimeRpc">,
   session: PassiveUnlockSession,
-): RuntimeRpc => ({
-  ...rpc,
-  estimateInvokeFee: async (input) =>
-    rpc.estimateInvokeFee(await withSigner(input, wallet, session)),
-  submitInvokeTransaction: async (input) =>
-    rpc.submitInvokeTransaction(await withSigner(input, wallet, session)),
-});
+): RuntimeRpc => {
+  const guarded = { ...deps, runtimeRpc: rpc };
+  return {
+    ...rpc,
+    estimateInvokeFee: async (input) =>
+      rpc.estimateInvokeFee(await withSigner(input, guarded, session)),
+    submitInvokeTransaction: async (input) =>
+      rpc.submitInvokeTransaction(await withSigner(input, guarded, session)),
+  };
+};
 
 /**
  * The full account signer of a protected account, or null for any other
  * account. Off-chain signatures a dapp or relayer later checks against the
  * account (SNIP-12 typed data, SNIP-9 outside execution) use it in place of
  * the bare `[r, s]`, which a protected account's `is_valid_signature`
- * refuses.
+ * refuses. Settled by {@link requiredPqSigner} first, so an account protected
+ * on chain but not yet recorded, or with a turn-on pending, never gets `[r, s]`.
  */
 export const protectedAccountSigner = async (
-  wallet: PqWallet,
-  account: { readonly accountContractType: string; readonly id: string },
+  deps: PqSigningDeps,
+  account: Parameters<typeof requiredPqSigner>[1] & Pick<AccountRef, "id">,
   vaultPassphrase: string,
 ): Promise<((messageHash: string) => Promise<readonly string[]>) | null> => {
-  if (account.accountContractType !== "openzeppelin" || !wallet.readPqSigners) {
+  if (account.accountContractType !== "openzeppelin") {
     return null;
   }
-  const signer = (await wallet.readPqSigners(vaultPassphrase))[account.id];
-  const signAccountHash = wallet.signAccountHash;
+  const signer = await requiredPqSigner(deps, account, vaultPassphrase);
+  const signAccountHash = deps.wallet.signAccountHash;
   if (!signer) {
     return null;
   }

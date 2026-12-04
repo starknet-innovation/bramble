@@ -48,6 +48,7 @@ export const SECRET_MATERIAL_FILES = new Set([
   // Post-quantum signing for every invoke lane (issue 1140): reads the unlock
   // passphrase from the session at each signature and hands it to the vault;
   // it never stores, logs or returns it.
+  "apps/extension/src/background/accounts/pq-guard.ts",
   "apps/extension/src/background/accounts/post-quantum-signing.ts",
   // Quantum protection messages (issue 1140): pass the session's vault
   // credential to the vault for key derivation and signing; never kept.

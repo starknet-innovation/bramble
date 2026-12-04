@@ -111,7 +111,10 @@ export const executeSignApproval = async (
     | "session"
     | "wallet"
   > & {
-    readonly runtimeRpc?: Pick<RuntimeRpc, "getClassHashAt" | "multisig">;
+    readonly runtimeRpc?: Pick<
+      RuntimeRpc,
+      "getClassHashAt" | "getDeploymentStatus" | "getTransactionStatuses" | "multisig"
+    >;
     /** Signed OutsideExecution messages, recorded for Activity (issue 299). */
     readonly relaySignatures?: Pick<RelaySignatureLog, "record">;
     /** Overrides endpoint construction. Unset, each endpoint builds its own client. */
@@ -178,7 +181,7 @@ export const executeSignApproval = async (
       );
     }
     // A protected account signs with its full post-quantum signer (issue 1140).
-    const protectedSigner = await protectedAccountSigner(deps.wallet, account, passphrase);
+    const protectedSigner = await protectedAccountSigner(deps, account, passphrase);
     const signature = protectedSigner
       ? await protectedSigner(messageHash)
       : await accountHashSigner(deps, account, passphrase)(messageHash);

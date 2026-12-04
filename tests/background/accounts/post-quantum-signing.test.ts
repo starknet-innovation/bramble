@@ -1,20 +1,49 @@
 /**
  * Every invoke lane signs a protected account post-quantum (issue 1140): the
  * runtime RPC wrapper adds the vault's full signer to estimates and
- * submissions for an account with a recorded signer, and leaves every other
- * account, and a locked session, untouched.
+ * submissions for an account the guard settles as protected, and leaves every
+ * other account, and a locked session, untouched. Off-chain signatures
+ * (SNIP-12, SNIP-9) take the same decision.
  */
 import { describe, expect, test } from "bun:test";
 import type { InvokeInput } from "@bramble/starknet/rpc-submit";
 import {
+  type PqSigningDeps,
   protectedAccountSigner,
   withPostQuantumSigning,
 } from "../../../apps/extension/src/background/accounts/post-quantum-signing";
 import type { RuntimeRpc } from "../../../apps/extension/src/background/runtime/runtime-rpc";
 
 const protectedId = "SN_SEPOLIA:0x1";
+
+const accountFor = (id: string, accountContractType = "openzeppelin") => ({
+  accountContractType,
+  address: id.split(":")[1] ?? "0x0",
+  classHash: "0x5678",
+  derivation: { accountIndex: 0, addressIndex: 0, kind: "starknet-bip44" },
+  id,
+  networkId: "SN_SEPOLIA",
+});
+
 const input = (id: string, accountContractType = "openzeppelin") =>
-  ({ account: { accountContractType, address: "0x1", id }, calls: [{}] }) as unknown as InvokeInput;
+  ({ account: accountFor(id, accountContractType), calls: [{}] }) as unknown as InvokeInput;
+
+const signingDeps = (signed: string[] = []): PqSigningDeps =>
+  ({
+    // Nothing else is protected on chain.
+    chain: async () => ({ key: [], state: { status: "unprotected" } }),
+    preferencesStore: { read: async () => ({}) },
+    wallet: {
+      readPqPending: async () => ({}),
+      readPqSigners: async () => ({
+        [protectedId]: { mode: 1, origin: "upgraded", publicKey: ["0x1", "0x2"], scheme: 1 },
+      }),
+      signAccountHash: async ({ messageHash }: { messageHash: string }) => {
+        signed.push(messageHash);
+        return ["1", "1", "0xr", "0xs"];
+      },
+    },
+  }) as unknown as PqSigningDeps;
 
 const harness = (passphrase: string | null) => {
   const seen: InvokeInput[] = [];
@@ -29,17 +58,8 @@ const harness = (passphrase: string | null) => {
     },
   } as unknown as RuntimeRpc;
   const signed: string[] = [];
-  const wallet = {
-    readPqSigners: async () => ({
-      [protectedId]: { mode: 1, origin: "upgraded", publicKey: ["0x1", "0x2"], scheme: 1 },
-    }),
-    signAccountHash: async ({ messageHash }: { messageHash: string }) => {
-      signed.push(messageHash);
-      return ["1", "1", "0xr", "0xs"];
-    },
-  } as never;
   const session = { generation: () => 1, isUnlocked: () => true, peekPassphrase: () => passphrase };
-  return { rpc: withPostQuantumSigning(rpc, wallet, session), seen, signed };
+  return { rpc: withPostQuantumSigning(rpc, signingDeps(signed), session), seen, signed };
 };
 
 describe("withPostQuantumSigning", () => {
@@ -64,29 +84,23 @@ describe("withPostQuantumSigning", () => {
 });
 
 describe("protectedAccountSigner (SNIP-12 and SNIP-9)", () => {
-  const wallet = {
-    readPqSigners: async () => ({
-      [protectedId]: { mode: 1, origin: "upgraded", publicKey: ["0x1", "0x2"], scheme: 1 },
-    }),
-    signAccountHash: async ({ messageHash }: { messageHash: string }) => ["1", "1", messageHash],
-  } as never;
-
   test("a protected account gets its full signer", async () => {
     const signer = await protectedAccountSigner(
-      wallet,
-      { accountContractType: "openzeppelin", id: protectedId },
+      signingDeps(),
+      accountFor(protectedId) as never,
       "correct horse battery staple",
     );
-    expect(await signer?.("0x5")).toEqual(["1", "1", "0x5"]);
+    expect(await signer?.("0x5")).toEqual(["1", "1", "0xr", "0xs"]);
   });
 
   test("any other account keeps its Stark signer", async () => {
-    for (const account of [
-      { accountContractType: "openzeppelin", id: "SN_SEPOLIA:0x2" },
-      { accountContractType: "argent", id: protectedId },
-    ]) {
+    for (const account of [accountFor("SN_SEPOLIA:0x2"), accountFor(protectedId, "argent")]) {
       expect(
-        await protectedAccountSigner(wallet, account, "correct horse battery staple"),
+        await protectedAccountSigner(
+          signingDeps(),
+          account as never,
+          "correct horse battery staple",
+        ),
       ).toBeNull();
     }
   });

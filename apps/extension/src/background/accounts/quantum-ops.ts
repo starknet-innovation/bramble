@@ -13,15 +13,12 @@
  * - `wallet.quantumExecute` claims that preparation once and submits it,
  *   Stark-signed, within the frozen fee. A lost reply is "status unknown".
  */
+import { WalletError } from "@bramble/core/errors";
 import { hasOnlyKnownKeys, isRecord } from "@bramble/core/json";
 import type { FeeEstimate } from "@bramble/starknet/fee-bounds";
-import {
-  type PqOnChainState,
-  pqUpgradeCalls,
-  readPqOnChainState,
-  readPqPublicKey,
-} from "@bramble/starknet/post-quantum-account";
-import { IndeterminateRpcWriteError, withRpcFallback } from "@bramble/starknet/provider";
+import { type PqOnChainState, pqUpgradeCalls } from "@bramble/starknet/post-quantum-account";
+import { IndeterminateRpcWriteError } from "@bramble/starknet/provider";
+import { systemClock } from "@bramble/transactions/activity";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
 import { STARKNET_NETWORKS, sameFelt } from "@bramble/wallet-model/networks";
 import {
@@ -40,29 +37,15 @@ import {
 import type { RuntimeResponse } from "../runtime/runtime-types";
 import { captureSessionAuthorization } from "../runtime/session";
 import { afterBroadcast, recordSubmittedActivity } from "../transactions/activity-recording";
+import { type QuantumChainRead, readQuantumChain } from "./pq-guard";
 import { signerForContext } from "./wallet-ops";
 import type { WalletOpsDeps } from "./wallet-ops-deps";
-
-/** What the chain says about an account: its state and the key it holds. */
-type QuantumChainRead = (
-  rpcUrls: readonly string[],
-  address: string,
-  pqClassHash: string,
-) => Promise<{ readonly key: readonly string[]; readonly state: PqOnChainState }>;
-
-const readChain: QuantumChainRead = (rpcUrls, address, pqClassHash) =>
-  withRpcFallback(rpcUrls, async (provider) => {
-    const state = await readPqOnChainState(provider, address, pqClassHash);
-    return {
-      key: state.status === "protected" ? await readPqPublicKey(provider, address) : [],
-      state,
-    };
-  });
 
 type Preparation = {
   readonly accountId: string;
   readonly calls: ReturnType<typeof pqUpgradeCalls>;
   readonly networkId: AccountRef["networkId"];
+  readonly publicKey: readonly string[];
   readonly reviewedFee: FeeEstimate;
   readonly scheme: PqScheme;
 };
@@ -76,6 +59,7 @@ export type QuantumOpsDeps = WalletOpsDeps & {
 const PREPARATIONS = new Map<string, Preparation>();
 const SUMMARY = "Turn on quantum protection";
 const REVIEW_AGAIN = { error: "Review quantum protection again." } as const;
+const UNAVAILABLE = "Quantum protection isn't available for this account";
 const UNREADABLE = { error: "Couldn't read this account's protection. Try again." } as const;
 
 const isOwnAccount = (account: AccountRef): boolean =>
@@ -135,7 +119,7 @@ const ownAccountStatus = async (
   pqClass: string,
 ): Promise<RuntimeResponse> => {
   const recorded = (await deps.wallet.readPqSigners?.(vaultPassphrase))?.[account.id];
-  const chain = await (deps.quantumChain ?? readChain)(
+  const chain = await (deps.quantumChain ?? readQuantumChain)(
     await rpcUrlsFor(deps, account.networkId),
     account.address,
     pqClass,
@@ -177,7 +161,7 @@ const prepareResponse = async (
   const { account, networkId, vaultPassphrase } = context;
   const pqClass = pqAccountClassHash(networkId);
   if (pqClass === null || !isOwnAccount(account) || !deps.wallet.preparePqSigner) {
-    return { error: "Quantum protection isn't available for this account" };
+    return { error: UNAVAILABLE };
   }
   const prepared = await deps.wallet.preparePqSigner({
     accountId: account.id,
@@ -209,6 +193,7 @@ const prepareResponse = async (
     accountId: account.id,
     calls,
     networkId,
+    publicKey: prepared.publicKey,
     reviewedFee,
     scheme,
   });
@@ -253,7 +238,22 @@ const submitTurnOn = async (
       account,
       calls: preparation.calls,
       isAuthorized,
+      // Before it is sent, so a crash between the two can't leave the account
+      // free to sign Stark-only: until the chain settles this turn-on, the
+      // account signs nothing (./pq-guard). A failed write aborts the send.
       onSigned: async (signed) => {
+        if (!deps.wallet.markPqPending) throw new WalletError(UNAVAILABLE);
+        await deps.wallet.markPqPending({
+          accountId: account.id,
+          pending: {
+            mode: PQ_MODE_HYBRID,
+            publicKey: preparation.publicKey,
+            scheme: preparation.scheme,
+            since: (deps.now ?? systemClock)(),
+            transactionHash: signed.transactionHash,
+          },
+          vaultPassphrase: context.vaultPassphrase,
+        });
         signedHash = signed.transactionHash;
       },
       reviewedFee: preparation.reviewedFee,
@@ -264,6 +264,17 @@ const submitTurnOn = async (
     return { ok: true, transactionHash: result.transactionHash };
   } catch (error) {
     if (!(error instanceof IndeterminateRpcWriteError)) {
+      // Refused for certain: nothing can land, so nothing is pending.
+      if (signedHash !== undefined) {
+        const transactionHash = signedHash;
+        await deps.wallet
+          .clearPqPending?.({
+            accountId: account.id,
+            transactionHash,
+            vaultPassphrase: context.vaultPassphrase,
+          })
+          .catch(() => undefined);
+      }
       return {
         error:
           error instanceof Error && error.message ? error.message : "Couldn't turn on protection",

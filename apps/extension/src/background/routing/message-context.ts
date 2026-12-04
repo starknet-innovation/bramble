@@ -329,7 +329,12 @@ export const routerContext = (
   releaseWaitersOnApprovalDrop(approvals, waiters, notifyApprovalsChanged);
   const guarded = deployGuardedRuntime(options);
   const { activity, pendingDeployments } = guarded;
-  const runtimeRpc = withPostQuantumSigning(guarded.runtimeRpc, wallet, session);
+  const preferencesStore = options.preferencesStore ?? unavailablePreferencesStore;
+  const runtimeRpc = withPostQuantumSigning(
+    guarded.runtimeRpc,
+    { now, preferencesStore, wallet },
+    session,
+  );
   return {
     activeStateCoordinator: activeStateCoordinatorFor(options.activeStateCoordinator),
     activity,
@@ -350,7 +355,7 @@ export const routerContext = (
     originHistory: options.originHistory ?? memoryOriginHistory(),
     pendingDeployments,
     ...phishingFeedHealthFor(options.phishingFeedHealth),
-    preferencesStore: options.preferencesStore ?? unavailablePreferencesStore,
+    preferencesStore,
     prices: options.prices ?? unavailablePriceService,
     recoveryDiscovery: recoveryDiscoveryFor(options.recoveryDiscovery),
     relaySignatures: relaySignaturesFor(options.relaySignatures),

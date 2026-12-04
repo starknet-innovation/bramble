@@ -102,7 +102,7 @@ const submitChosenTransfer = async (input: {
       throw new WalletError("the fee changed since this request was reviewed");
     }
     const signAccountHash = await protectedAccountSigner(
-      input.deps.wallet,
+      input.deps,
       input.account,
       input.vaultPassphrase,
     );
