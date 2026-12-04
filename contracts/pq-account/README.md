@@ -41,7 +41,28 @@ L2 gas for one `__validate__`, against the 100M cap (`test_gas`):
 | | Hybrid | Post-quantum only |
 |---|---:|---:|
 | SLH-DSA-BLAKE2s-128s (costliest of 300 sampled signatures) | 31,692,497 | 31,661,512 |
-| Falcon-512 | 47,030,501 | 46,999,516 |
+| Falcon-512 (two keys measured) | 47,030,501–51,377,143 | 46,999,516–51,346,158 |
+
+Falcon-512's cost varies with the key and signature; on Sepolia a Falcon-signed transfer
+validated at 51.3M.
+
+## Security notes
+
+These are in scope for the audit (#1141).
+
+- **Activation happens at the transaction boundary.** The upgrade batch
+  `[upgrade, initialize_pq]` is authorised by the account's pre-activation policy (the Stark
+  key alone), so any call placed after `initialize_pq` in that same batch is not re-authorised
+  by the new post-quantum signer. That gives nothing to an attacker who does not already hold
+  the pre-activation key, which can do anything to the account anyway. The wallet must send
+  exactly `[upgrade, initialize_pq]` and then check on-chain that the class hash is this class
+  and `get_pq_scheme` is the scheme it set.
+- **Proofs of possession can be reused, by design.** A proof binds the domain tag, chain,
+  account, scheme and key, but carries no nonce or mode. Replaying one only re-adds the same key,
+  and every rotation still needs a transaction signed by every current signer.
+- **Stark signature malleability is inherited from OpenZeppelin.** `(r, s)` and `(r, -s)` both
+  verify. Replay protection relies on the protocol nonce (and SNIP-9 nonces), never on signature
+  bytes.
 
 ## Build and test
 
