@@ -8,7 +8,9 @@
  * signatures (SNIP-12, SNIP-9) take the same decision.
  */
 import { describe, expect, test } from "bun:test";
+import { IndeterminateRpcWriteError } from "@bramble/starknet/provider";
 import type { InvokeInput } from "@bramble/starknet/rpc-submit";
+import { RpcError } from "starknet";
 import {
   PQ_LANE_UNAVAILABLE,
   type PqSigningDeps,
@@ -138,6 +140,21 @@ describe("a protected account", () => {
   });
 });
 
+const nodeError = (code: number, message: string, data: unknown) =>
+  new RpcError({ code, data, message } as never, "starknet_addInvokeTransaction", {});
+const validationRefusal = () =>
+  nodeError(55, "Account validation failed", "Execution failed: Out of gas");
+const failingRpc = (deps: PqSigningDeps, failure: () => unknown) =>
+  withPostQuantumSigning(
+    {
+      submitInvokeTransaction: async () => {
+        throw failure();
+      },
+    } as unknown as RuntimeRpc,
+    deps,
+    session(PASS),
+  );
+
 describe("an ordinary account", () => {
   test("signs Stark with no chain read, and reads are forwarded as they were", async () => {
     const chainReads: string[] = [];
@@ -174,20 +191,51 @@ describe("an ordinary account", () => {
     release();
   });
 
-  test("a failure that reveals protection records the signer and asks for a fresh review", async () => {
+  test("a validation refusal that reveals protection records the signer and asks for a fresh review", async () => {
     const deps = signingDeps({ chainProtected: true, recorded: {} });
-    const rpc = withPostQuantumSigning(
-      {
-        submitInvokeTransaction: async () => {
-          throw new Error("Account validation failed");
-        },
-      } as unknown as RuntimeRpc,
-      deps,
-      session(PASS),
-    );
+    const rpc = failingRpc(deps, () => validationRefusal());
     await expect(rpc.submitInvokeTransaction(input("SN_SEPOLIA:0x2"))).rejects.toThrow(
       PQ_REVIEW_AGAIN,
     );
+  });
+
+  test("any other failure keeps its own error even when the chain shows protection", async () => {
+    // Code 55 also carries the node's balance and fee answers: not a refusal.
+    const balance = nodeError(55, "Insufficient account balance", "max fee exceeds balance");
+    const rpc = failingRpc(signingDeps({ chainProtected: true, recorded: {} }), () => balance);
+    await expect(rpc.submitInvokeTransaction(input("SN_SEPOLIA:0x21"))).rejects.toBe(balance);
+  });
+
+  test("an indeterminate write is returned untouched", async () => {
+    const indeterminate = new IndeterminateRpcWriteError("Submission unknown");
+    const rpc = failingRpc(
+      signingDeps({ chainProtected: true, recorded: {} }),
+      () => indeterminate,
+    );
+    await expect(rpc.submitInvokeTransaction(input("SN_SEPOLIA:0x22"))).rejects.toBe(indeterminate);
+  });
+
+  test("concurrent refusals for one account share one chain read", async () => {
+    const chainReads: string[] = [];
+    const deps = signingDeps({ chainProtected: true, chainReads, recorded: {} });
+    const rpc = failingRpc(deps, () => validationRefusal());
+    const both = await Promise.allSettled([
+      rpc.submitInvokeTransaction(input("SN_SEPOLIA:0x23")),
+      rpc.submitInvokeTransaction(input("SN_SEPOLIA:0x23")),
+    ]);
+    expect(both.map((result) => result.status)).toEqual(["rejected", "rejected"]);
+    expect(chainReads.filter((address) => address === "0x23")).toHaveLength(1);
+  });
+
+  test("a reconcile that hangs is abandoned and the original refusal is returned", async () => {
+    const refusal = validationRefusal();
+    const deps = {
+      ...signingDeps({ recorded: {} }),
+      chain: () => new Promise<never>(() => {}),
+      reconcileTimeoutMs: 20,
+    } as unknown as PqSigningDeps;
+    const rpc = failingRpc(deps, () => refusal);
+    await expect(rpc.submitInvokeTransaction(input("SN_SEPOLIA:0x24"))).rejects.toBe(refusal);
   });
 
   test("a failure on an account the chain shows unprotected keeps its own error", async () => {

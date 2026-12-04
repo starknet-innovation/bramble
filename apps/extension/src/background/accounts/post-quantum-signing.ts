@@ -24,6 +24,7 @@
  */
 import { WalletError } from "@bramble/core/errors";
 import { isRecord } from "@bramble/core/json";
+import { isAccountValidationRefusal } from "@bramble/starknet/account-validation-refusal";
 import type { InvokeInput } from "@bramble/starknet/rpc-submit";
 import { systemClock } from "@bramble/transactions/activity";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
@@ -36,7 +37,7 @@ import {
   type GuardedAccount,
   PQ_REVIEW_AGAIN,
   type PqGuardDeps,
-  reconcileProtected,
+  reconcileOnce,
   requireSignable,
   signingPolicy,
 } from "./pq-guard";
@@ -60,6 +61,8 @@ const RECONCILE_INTERVAL_MS = 10 * 60_000;
 
 /** The policy's collaborators plus the vault's account signer. */
 export type PqSigningDeps = Omit<PqGuardDeps, "wallet"> & {
+  /** How long a refused call waits on the reconcile; production default otherwise. */
+  readonly reconcileTimeoutMs?: number;
   readonly wallet: PqGuardDeps["wallet"] & Pick<WalletStatusReader, "signAccountHash">;
 };
 
@@ -127,7 +130,7 @@ const reconcileInBackground = (
   const last = lastReconcile.get(account.id);
   if (last !== undefined && now - last < RECONCILE_INTERVAL_MS) return;
   lastReconcile.set(account.id, now);
-  void reconcileProtected(deps, account, passphrase);
+  void reconcileOnce(deps, account, passphrase);
 };
 
 const signedCall = async <T>(
@@ -159,8 +162,12 @@ const signedCall = async <T>(
   try {
     return await call({ ...input, signHash: generationChecked(deps, input, policy.generation) });
   } catch (error) {
-    const ours = error instanceof PqSigningRefusal;
-    if (!ours && (await reconcileProtected(deps, input.account, vaultPassphrase))) {
+    // Only the account refusing its signature is worth a reconcile; every
+    // other error (an indeterminate write and its hash above all) is kept.
+    if (
+      isAccountValidationRefusal(error) &&
+      (await reconcileOnce(deps, input.account, vaultPassphrase, deps.reconcileTimeoutMs))
+    ) {
       throw new PqSigningRefusal(PQ_REVIEW_AGAIN);
     }
     throw error;

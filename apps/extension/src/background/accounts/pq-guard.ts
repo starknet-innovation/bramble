@@ -233,6 +233,37 @@ export const reconcileProtected = async (
   }
 };
 
+/** How long a caller waits on {@link reconcileOnce} before keeping its own error. */
+export const PQ_RECONCILE_TIMEOUT_MS = 8_000;
+
+const inFlight = new Map<string, Promise<boolean>>();
+
+/**
+ * {@link reconcileProtected}, shared and bounded: concurrent callers for one
+ * account await one reconcile, and a caller stops waiting after `timeoutMs`
+ * (false; the shared reconcile still finishes and records what it found).
+ * Never throws.
+ */
+export const reconcileOnce = (
+  deps: PqGuardDeps,
+  account: GuardedAccount,
+  vaultPassphrase: string,
+  timeoutMs: number = PQ_RECONCILE_TIMEOUT_MS,
+): Promise<boolean> => {
+  let shared = inFlight.get(account.id);
+  if (shared === undefined) {
+    shared = reconcileProtected(deps, account, vaultPassphrase).finally(() => {
+      inFlight.delete(account.id);
+    });
+    inFlight.set(account.id, shared);
+  }
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const elapsed = new Promise<boolean>((resolve) => {
+    timer = setTimeout(() => resolve(false), timeoutMs);
+  });
+  return Promise.race([shared, elapsed]).finally(() => clearTimeout(timer));
+};
+
 /** Throws the policy's refusal; returns the policy otherwise. */
 export const requireSignable = (
   policy: SigningPolicy,
