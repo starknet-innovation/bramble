@@ -23,6 +23,8 @@ export const QUANTUM_POLL = { attempts: 40, intervalMs: 3_000 } as const;
 /** Collaborators the Quantum protection bindings close over. */
 export type QuantumProtectionUiDeps = {
   readonly app: Element | null;
+  /** Opens Deploy for the protected account just created (it is now active). */
+  readonly openDeploy: () => void;
   readonly render: (status: WalletStatus) => Promise<void>;
   readonly setState: (state: QuantumProtectionState) => void;
   readonly state: () => QuantumProtectionState;
@@ -31,7 +33,10 @@ export type QuantumProtectionUiDeps = {
   readonly wait?: (ms: number) => Promise<void>;
   readonly wallet: Pick<
     SidepanelWallet,
-    "loadQuantumStatus" | "prepareQuantumProtection" | "turnOnQuantumProtection"
+    | "createQuantumAccount"
+    | "loadQuantumStatus"
+    | "prepareQuantumProtection"
+    | "turnOnQuantumProtection"
   >;
 };
 
@@ -106,11 +111,30 @@ const confirm = async (deps: QuantumProtectionUiDeps): Promise<void> => {
   await awaitProtection(deps);
 };
 
+// A new protected account: created and made active, then straight to Deploy,
+// which reviews its first (post-quantum-signed) deployment fee.
+const create = async (deps: QuantumProtectionUiDeps, scheme: QuantumScheme): Promise<void> => {
+  const previous = deps.state();
+  deps.setState({ kind: "signing", scheme });
+  await deps.render(deps.status());
+  try {
+    await deps.wallet.createQuantumAccount(deps.status().networkId, scheme);
+  } catch (error) {
+    deps.setState(previous);
+    showToast(errorDetails(error, "add account failed"), failureTone(error), deps.app);
+    await deps.render(deps.status());
+    return;
+  }
+  deps.setState({ kind: "unknown" });
+  showToast(t("settings.quantum.created"), "success", deps.app);
+  deps.openDeploy();
+};
+
 const onClick = (deps: QuantumProtectionUiDeps, selector: string, run: () => void): void => {
   deps.app?.querySelector<HTMLButtonElement>(selector)?.addEventListener("click", run);
 };
 
-/** Binds the scheme choice and the turn-on, confirm and cancel controls. */
+/** Binds the scheme choice and the turn-on, confirm, cancel and create controls. */
 export const bindQuantumProtection = (deps: QuantumProtectionUiDeps): void => {
   deps.app?.querySelectorAll<HTMLButtonElement>("[data-quantum-scheme]").forEach((control) => {
     control.addEventListener("click", () => {
@@ -125,6 +149,7 @@ export const bindQuantumProtection = (deps: QuantumProtectionUiDeps): void => {
   });
   onClick(deps, "#quantum-turn-on", () => void turnOn(deps, schemeOf(deps.state())));
   onClick(deps, "#quantum-confirm", () => void confirm(deps));
+  onClick(deps, "#quantum-create", () => void create(deps, schemeOf(deps.state())));
   onClick(deps, "#quantum-cancel", () => {
     deps.setState({ kind: "off", scheme: schemeOf(deps.state()) });
     void deps.render(deps.status());

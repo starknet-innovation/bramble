@@ -99,6 +99,13 @@ const body = (state: QuantumProtectionState): string => {
           icon: "shield",
           label: t("settings.quantum.turnOn"),
           variant: "primary",
+        })}
+        ${button({
+          attributes: { id: "quantum-create" },
+          disabled: signing,
+          icon: "plus",
+          label: t("settings.quantum.create"),
+          variant: "secondary",
         })}`;
     }
     default: {

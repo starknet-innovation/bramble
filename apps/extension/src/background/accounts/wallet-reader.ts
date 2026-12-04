@@ -59,7 +59,7 @@ import type { StarkSignature } from "@bramble/wallet-model/signing";
 export type WalletStatusReader = Partial<
   Pick<
     WalletVaultService,
-    "preparePqSigner" | "readPqSigners" | "recordPqSigner" | "signAccountHash"
+    "createPqAccount" | "preparePqSigner" | "readPqSigners" | "recordPqSigner" | "signAccountHash"
   >
 > & {
   readonly addDerivedAccount: (input: AddDerivedAccountInput) => Promise<AccountRef>;

@@ -6,8 +6,14 @@
  * the wallet surface is unavailable.
  */
 import { RefusedBeforeWrite, WalletError } from "@bramble/core/errors";
+import { hasOnlyKnownKeys, isRecord } from "@bramble/core/json";
 import { NO_RECOVERY_PHRASE_REFUSAL } from "@bramble/wallet-model/accounts";
-import { DEFAULT_NETWORK, type StarknetNetworkId } from "@bramble/wallet-model/networks";
+import {
+  DEFAULT_NETWORK,
+  isStarknetNetworkId,
+  type StarknetNetworkId,
+} from "@bramble/wallet-model/networks";
+import { isPqScheme, type PqScheme } from "@bramble/wallet-model/post-quantum";
 import {
   ADDRESS_IMPORT_REFUSALS,
   type RecoveryAccountSelection,
@@ -98,6 +104,50 @@ const handleAddAccount: RouterHandler = async (ctx, messageType, message) => {
           networkId: input.networkId,
           vaultPassphrase,
         }),
+    );
+    return account ? { account, ok: true } : { error: "wallet locked" };
+  });
+};
+
+// `wallet.quantumCreate` names the network and the scheme, nothing else.
+const readQuantumCreateInput = (
+  message: unknown,
+): { readonly networkId: StarknetNetworkId; readonly scheme: PqScheme } | null =>
+  isRecord(message) &&
+  hasOnlyKnownKeys(message, ["networkId", "scheme", "type"]) &&
+  message["type"] === "wallet.quantumCreate" &&
+  isStarknetNetworkId(message["networkId"]) &&
+  isPqScheme(message["scheme"])
+    ? { networkId: message["networkId"], scheme: message["scheme"] }
+    : null;
+
+// A new protected account (issue 1140) at the stored phrase's next free index,
+// guarded exactly like `wallet.addAccount`: a missing phrase is refused before
+// the network mutation, and the vault refuses a network with no post-quantum
+// class before it writes anything.
+const handleQuantumCreate: RouterHandler = async (ctx, messageType, message) => {
+  if (messageType !== "wallet.quantumCreate") {
+    return null;
+  }
+  const input = readQuantumCreateInput(message);
+  const createPqAccount = ctx.wallet.createPqAccount;
+  if (!input) {
+    return { error: "invalid quantum create request" };
+  }
+  if (!createPqAccount) {
+    return { error: "Quantum protection isn't available for this account" };
+  }
+  return ctx.activeStateCoordinator.run(async () => {
+    const refusal = await missingPhraseRefusal(ctx);
+    if (refusal) {
+      return refusal;
+    }
+    const account = await runUnlockedNetworkMutation(
+      ctx.session,
+      ctx.preferencesStore,
+      input.networkId,
+      (vaultPassphrase) =>
+        createPqAccount({ networkId: input.networkId, scheme: input.scheme, vaultPassphrase }),
     );
     return account ? { account, ok: true } : { error: "wallet locked" };
   });
@@ -315,6 +365,7 @@ const handleImportAccount: RouterHandler = async (ctx, messageType, message) => 
 export const handleAccountCreationOps: RouterHandler = async (ctx, messageType, message, sender) =>
   (await handleCreateAccount(ctx, messageType, message, sender)) ??
   (await handleAddAccount(ctx, messageType, message, sender)) ??
+  (await handleQuantumCreate(ctx, messageType, message, sender)) ??
   (await handleCreateKeyVault(ctx, messageType, message, sender)) ??
   (await handleImportSeedAccounts(ctx, messageType, message, sender)) ??
   (await handleImportOwnAccounts(ctx, messageType, message, sender)) ??

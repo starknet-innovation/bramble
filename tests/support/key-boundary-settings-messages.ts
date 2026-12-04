@@ -30,4 +30,9 @@ export const SETTINGS_KEY_BOUNDARY_MESSAGES: readonly KeyBoundaryMessage[] = [
     negative: "an unknown preparation id is refused before anything is signed",
     sender: extensionSender,
   },
+  {
+    message: { networkId: "SN_MAIN", scheme: 1, type: "wallet.quantumCreate" },
+    negative: "Mainnet has no post-quantum class, so creating is refused before any write",
+    sender: extensionSender,
+  },
 ];

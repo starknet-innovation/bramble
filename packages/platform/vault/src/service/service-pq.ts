@@ -11,9 +11,9 @@
  * — otherwise the post-quantum key could not be re-derived on recovery, so the
  * operation is refused before anything is signed.
  */
-import { WalletError } from "@bramble/core/errors";
-import { pqKeyProofHash } from "@bramble/starknet/post-quantum-account";
-import type { AccountRef } from "@bramble/wallet-model/accounts";
+import { RefusedBeforeWrite, WalletError } from "@bramble/core/errors";
+import { pqAccountDeployment, pqKeyProofHash } from "@bramble/starknet/post-quantum-account";
+import { type AccountRef, NO_RECOVERY_PHRASE_REFUSAL } from "@bramble/wallet-model/accounts";
 import { isStarkFieldElement, sameFelt } from "@bramble/wallet-model/networks";
 import {
   composePqAccountSignature,
@@ -22,11 +22,12 @@ import {
   isPqSignerRef,
   PQ_MODE_HYBRID,
   type PqMode,
+  pqAccountClassHash,
 } from "@bramble/wallet-model/post-quantum";
 import type { EncryptedStore } from "../encrypted-store";
 import type { KmsPort } from "../kms-port";
 import type { Vault } from "../schema/schema";
-import { writeVault } from "./service-creation";
+import { deriveNextFreeAccount, writeVault } from "./service-creation";
 import type { PqVaultMethods } from "./service-pq-types";
 
 /** Refusal when an account cannot carry quantum protection. */
@@ -91,6 +92,58 @@ export const vaultPqMethods = (deps: {
   readonly readVaultSnapshot: (vaultPassphrase: string) => Promise<Vault>;
   readonly serialized: <T>(run: () => Promise<T>) => Promise<T>;
 }): PqVaultMethods => ({
+  createPqAccount: (input) =>
+    deps.serialized(async () => {
+      const kms = requirePqKms(deps.kms);
+      const pqClass = pqAccountClassHash(input.networkId);
+      if (!isPqScheme(input.scheme) || pqClass === null) {
+        throw new RefusedBeforeWrite(PQ_UNAVAILABLE);
+      }
+      const vault = await deps.readVaultSnapshot(input.vaultPassphrase);
+      if (!vault.mnemonic) throw new RefusedBeforeWrite(NO_RECOVERY_PHRASE_REFUSAL);
+      const { account: base, privateKey } = await deriveNextFreeAccount(deps.kms, vault, {
+        accountContractType: "openzeppelin",
+        mnemonic: vault.mnemonic,
+        networkId: input.networkId,
+      });
+      const index = base.derivation.accountIndex;
+      const publicKey = await kms.derivePqPublicKey(vault.mnemonic, input.scheme, index);
+      const deployment = pqAccountDeployment(
+        base.publicKeyX,
+        input.scheme,
+        PQ_MODE_HYBRID,
+        publicKey,
+        pqClass,
+      );
+      const account = {
+        ...base,
+        address: deployment.contractAddress,
+        classHash: deployment.classHash,
+        id: `${input.networkId}:${deployment.contractAddress}`,
+      };
+      if (vault.accounts.some((stored) => sameFelt(stored.address, account.address))) {
+        throw new RefusedBeforeWrite("Account already exists");
+      }
+      const signer = {
+        mode: PQ_MODE_HYBRID,
+        origin: "created",
+        publicKey,
+        scheme: input.scheme,
+      } as const;
+      await writeVault(
+        deps.encryptedStore,
+        {
+          ...vault,
+          accounts: [...vault.accounts, account],
+          accountProvenance: { ...vault.accountProvenance, [account.id]: "created" },
+          activeAccountId: account.id,
+          pqSigners: { ...vault.pqSigners, [account.id]: signer },
+          signingKeys: [...vault.signingKeys, { accountId: account.id, privateKey }],
+        },
+        input.vaultPassphrase,
+      );
+      return account;
+    }),
   async preparePqSigner(input) {
     const kms = requirePqKms(deps.kms);
     if (!isPqScheme(input.scheme) || !isStarkFieldElement(input.chainId)) {

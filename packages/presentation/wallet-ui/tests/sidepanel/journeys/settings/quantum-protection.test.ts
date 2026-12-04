@@ -139,10 +139,14 @@ describe("quantum protection turn-on", () => {
   ) => {
     let state = initial;
     const seen: string[] = [];
+    let deployOpened = 0;
     const app = document.createElement("div");
     document.body.append(app);
     const deps: QuantumProtectionUiDeps = {
       app,
+      openDeploy: () => {
+        deployOpened += 1;
+      },
       render: async () => {
         app.innerHTML = quantumProtectionFlow(status, state);
         bindQuantumProtection(deps);
@@ -155,6 +159,7 @@ describe("quantum protection turn-on", () => {
       status: () => status,
       wait: async () => undefined,
       wallet: {
+        createQuantumAccount: async () => "SN_SEPOLIA:0x1",
         loadQuantumStatus: async () => ({ kind: "off", scheme: 1 }),
         prepareQuantumProtection: async (scheme) => ({ fee: FEE, id: `acct:${scheme}`, scheme }),
         turnOnQuantumProtection: async () => HASH,
@@ -162,7 +167,7 @@ describe("quantum protection turn-on", () => {
       },
     };
     void deps.render(status);
-    return { app, current: () => state, seen };
+    return { app, current: () => state, deployed: () => deployOpened, seen };
   };
 
   const click = (app: Element, selector: string): void =>
@@ -234,6 +239,40 @@ describe("quantum protection turn-on", () => {
     click(refused.app, "#quantum-turn-on");
     for (let i = 0; i < 5; i += 1) await tick();
     expect(refused.current()).toEqual({ kind: "off", scheme: 2 });
+  });
+
+  test("create makes a protected account with the chosen scheme, then opens Deploy", async () => {
+    const created: unknown[] = [];
+    const { app, deployed } = harness(
+      { kind: "imported", scheme: 1 },
+      {
+        createQuantumAccount: async (networkId, scheme) => {
+          created.push([networkId, scheme]);
+          return "SN_SEPOLIA:0x1";
+        },
+      },
+    );
+    click(app, '[data-quantum-scheme="2"]');
+    await tick();
+    click(app, "#quantum-create");
+    for (let i = 0; i < 5; i += 1) await tick();
+    expect(created).toEqual([["SN_SEPOLIA", 2]]);
+    expect(deployed()).toBe(1);
+  });
+
+  test("a refused create keeps the screen as it was and opens nothing", async () => {
+    const { app, current, deployed } = harness(
+      { kind: "off", scheme: 1 },
+      {
+        createQuantumAccount: async () => {
+          throw new Error("Quantum protection isn't available for this account");
+        },
+      },
+    );
+    click(app, "#quantum-create");
+    for (let i = 0; i < 5; i += 1) await tick();
+    expect(current()).toEqual({ kind: "off", scheme: 1 });
+    expect(deployed()).toBe(0);
   });
 
   test("cancel drops the preparation and keeps the chosen scheme", async () => {

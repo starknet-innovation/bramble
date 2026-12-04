@@ -2,6 +2,8 @@
  * Types of the post-quantum vault methods (issue 1140), split from
  * service-pq.ts so the service type can name them without an import cycle.
  */
+import type { DerivedAccountRef } from "@bramble/wallet-model/accounts";
+import type { StarknetNetworkId } from "@bramble/wallet-model/networks";
 import type { PqScheme, PqSignerRef } from "@bramble/wallet-model/post-quantum";
 import type { PqSigners } from "../schema/schema-pq";
 
@@ -13,6 +15,18 @@ type PreparedPqSigner = {
 
 /** Post-quantum vault methods, composed into the wallet vault service. */
 export type PqVaultMethods = {
+  /**
+   * Adds a new protected account (hybrid mode) at the next free index of the
+   * stored phrase: its address is the post-quantum class's, its signer is
+   * recorded at once (the address commits to the key) and it becomes active.
+   * Refused before any write when the vault has no phrase or the network has
+   * no post-quantum class. The account still needs its first deployment.
+   */
+  readonly createPqAccount: (input: {
+    readonly networkId: StarknetNetworkId;
+    readonly scheme: PqScheme;
+    readonly vaultPassphrase: string;
+  }) => Promise<DerivedAccountRef>;
   /** The recorded signer of every protected account. */
   readonly readPqSigners: (vaultPassphrase: string) => Promise<PqSigners>;
   /**

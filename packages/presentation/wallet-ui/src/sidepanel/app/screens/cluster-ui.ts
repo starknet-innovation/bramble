@@ -42,7 +42,7 @@ export type ClusterUiDeps = {
   /** Opens a collectible's detail screen (while NFTs are turned on). */
   readonly openNft: (id: string) => void;
   /** Leaves a finished collectible transfer, or opens staking from a token. */
-  readonly navigate: (view: "activity" | "home" | "staking") => void;
+  readonly navigate: (view: "activity" | "deploy-account" | "home" | "staking") => void;
   readonly render: (status: RenderData["status"]) => Promise<void>;
   readonly swap: SwapClient;
   readonly wallet: SidepanelWallet;
@@ -104,6 +104,7 @@ export const bindClusterScreens = (deps: ClusterUiDeps): void => {
   });
   bindQuantumProtection({
     app,
+    openDeploy: () => deps.navigate("deploy-account"),
     render,
     setState: (state) => {
       cache.quantumProtection = state;

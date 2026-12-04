@@ -10,6 +10,7 @@
  */
 import { hasOnlyKnownKeys, isRecord } from "@bramble/core/json";
 import { type FeeEstimate, isFeeEstimate } from "@bramble/starknet/fee-bounds";
+import { isCreateAccountResponse } from "../../../popup/responses/responses";
 import { relabelLostReply, responseError } from "../../runtime/runtime-errors";
 
 /** Scheme id the account contract stores: 1 SLH-DSA (default), 2 Falcon-512. */
@@ -105,6 +106,18 @@ export const createQuantumProtectionClient = (
     const preparation = readPreparationReply(response);
     if (preparation === null) throw responseError(response, "quantum protection unavailable");
     return preparation;
+  },
+  /**
+   * Creates a new protected account (hybrid, at the phrase's next free index)
+   * on `networkId` and makes it active; resolves with its id. It still needs
+   * its first deployment. Refused for a network with no post-quantum class.
+   */
+  async createQuantumAccount(networkId: string, scheme: QuantumScheme): Promise<string> {
+    const response = await sendMessage({ networkId, scheme, type: "wallet.quantumCreate" });
+    if (isCreateAccountResponse(response) && response.account.networkId === networkId) {
+      return response.account.id;
+    }
+    throw responseError(response, "add account failed");
   },
   /** Submits a preparation once; resolves with the transaction hash. */
   async turnOnQuantumProtection(preparationId: string): Promise<string> {

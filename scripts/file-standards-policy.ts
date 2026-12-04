@@ -52,6 +52,9 @@ export const SECRET_MATERIAL_FILES = new Set([
   // Quantum protection messages (issue 1140): pass the session's vault
   // credential to the vault for key derivation and signing; never kept.
   "apps/extension/src/background/accounts/quantum-ops.ts",
+  // First deploy of an account created protected (issue 1140): the session's
+  // vault credential only transits into the vault's account signer; never kept.
+  "apps/extension/src/background/accounts/pq-deploy-ops.ts",
   // Privileged first-run boundary: the phrase is validated through Krusty and
   // only the boolean verdict returns; the phrase is never logged or persisted.
   "apps/extension/src/background/onboarding/onboarding-ops.ts",
