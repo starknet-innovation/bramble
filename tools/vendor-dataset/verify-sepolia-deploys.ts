@@ -51,7 +51,7 @@ import {
   activate,
   expectDeployedAs,
   failure,
-  MAX_FEE_STRK,
+  MAX_DEPLOY_FEE_STRK,
   nonceOf,
   openGuardedSession,
   refusedFor,
@@ -62,8 +62,8 @@ import {
 } from "./verify-sepolia-live";
 import { pace, type Session } from "./verify-sepolia-ui";
 
-// Each case account's float: enough for a deploy and a send, swept back after.
-const FUND = 10n ** 18n;
+// Each case account's float: a deploy at the cap and a send, swept back after.
+const FUND = 2n * 10n ** 18n;
 const BETWEEN_CASES_MS = 10_000;
 // The public node sometimes refuses a fee estimate; a funding transfer is
 // retried at the same bank nonce while that nonce has not moved (issue 1087).
@@ -131,7 +131,7 @@ const deployFrom = async (session: Session, account: Throwaway): Promise<string>
     if (!quoted) throw new Error("the Deploy screen showed no STRK fee; nothing was sent");
     if (
       parseTokenAmount(quoted, STRK_TOKEN_DECIMALS) >
-      parseTokenAmount(MAX_FEE_STRK, STRK_TOKEN_DECIMALS)
+      parseTokenAmount(MAX_DEPLOY_FEE_STRK, STRK_TOKEN_DECIMALS)
     ) {
       throw new Error(`the deploy fee ${quoted} STRK is above the cap; nothing was sent`);
     }

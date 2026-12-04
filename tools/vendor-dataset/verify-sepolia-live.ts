@@ -37,6 +37,9 @@ if (process.env["DEBUG"] || process.env["PWDEBUG"]) throw new Error("unset DEBUG
 
 // ponytail: Sepolia's fee cap, fixed in code like mainnet's; a review above it is not confirmed.
 export const MAX_FEE_STRK = "0.5";
+// A first deploy alone was quoted at 0.39–0.66 STRK on 2026-12-02, and a first
+// send that deploys pays both fees; the deploy run's float covers this cap.
+export const MAX_DEPLOY_FEE_STRK = "1.5";
 export const STRK = defaultToken("SN_SEPOLIA", "STRK");
 const AMOUNT_RAW = selfTransferRaw(STRK.decimals);
 /** Home's Send action; the wallet disables it for an account it will not sign for. */
@@ -204,7 +207,7 @@ export const sendFrom = async (
   await expectHomeBalance(session, address, before.formatted);
   const hash = await selfTransfer(session.panel, {
     amount: SELF_TRANSFER_AMOUNT,
-    maxFeeStrk: MAX_FEE_STRK,
+    maxFeeStrk: deploys ? MAX_DEPLOY_FEE_STRK : MAX_FEE_STRK,
     networkId: "SN_SEPOLIA",
     recipient: address,
     sender: address,

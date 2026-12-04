@@ -72,9 +72,10 @@ extension.
   deploys OZ, Argent 0.4 on Bramble's ladder and Argent 0.4 on Ready's. D4: an
   explicit Deploy, self-paid while Sepolia's relay offers no sponsorship. D5:
   an undeployed Braavos shows "Not deployed" until its explicit Deploy, then
-  sends. Each address must match the dataset's own derivation. About 2
-  testnet STRK a run, in fees and the sweep's reserve left as dust; a case that
-  fails before deploying strands its 1 STRK float.
+  sends. Each address must match the dataset's own derivation. A deploy's
+  fee is capped at 1.5 STRK (a send's at 0.5). About 3.5 testnet STRK a run,
+  in fees and the sweep's reserve left as dust; a case that fails before
+  deploying strands its 2 STRK float.
 - `verify-sepolia.ts` also checks that Send is refused for TA-08, TA-20, TA-29
   and TA-12 (path `SEND`, `verify-sepolia-refusals.ts`): last in the run, it
   imports each from its scan and checks Home from the account: a "Read only"
