@@ -55,6 +55,21 @@ export const PQ_ACCOUNT_CLASS_HASHES: Readonly<Record<StarknetNetworkId, string 
   SN_SEPOLIA: "0x11c4e33b11eae2f9d15a04b580ce9b925f37ce863990508e079a1dedbc35908",
 };
 
+/**
+ * Whether a class is the post-quantum account class on any network: the mark
+ * of a created protected account, whose first deployment is its own reviewed
+ * step (never folded into another transaction).
+ */
+export const isPqAccountClass = (classHash: string): boolean => {
+  const canonical = canonicalFelt(classHash);
+  return (
+    canonical !== null &&
+    Object.values(PQ_ACCOUNT_CLASS_HASHES).some(
+      (pqClass) => pqClass !== null && canonicalFelt(pqClass) === canonical,
+    )
+  );
+};
+
 /** The post-quantum class for a network, or null when none is available there. */
 export const pqAccountClassHash = (networkId: StarknetNetworkId): string | null =>
   PQ_ACCOUNT_CLASS_HASHES[networkId];

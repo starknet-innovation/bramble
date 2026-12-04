@@ -1,6 +1,10 @@
 /** Separate invoke/deployment fee review for wallet-funded direct transfers. */
 
-import { UndeployedBraavosError } from "@bramble/starknet/deployment";
+import {
+  isDeployFirstAccount,
+  UndeployedBraavosError,
+  UndeployedPqAccountError,
+} from "@bramble/starknet/deployment";
 import { type FeeEstimate, sumFeeEstimates } from "@bramble/starknet/fee-bounds";
 import { networkRejectionMessage, nodeRejectionReason } from "@bramble/starknet/node-rejection";
 import type { FeeSpeed } from "@bramble/starknet/rpc-submit";
@@ -119,8 +123,12 @@ export const reviewWalletFundedFees = async (
       totalFee: null,
     };
   }
-  if (!deployed && isDeployableBraavos(input.account)) {
-    throw new UndeployedBraavosError();
+  // A created protected account's first deployment is signed post-quantum in
+  // its own reviewed step (Settings → Deploy account), never folded in here.
+  if (!deployed && isDeployFirstAccount(input.account)) {
+    throw isDeployableBraavos(input.account)
+      ? new UndeployedBraavosError()
+      : new UndeployedPqAccountError();
   }
   const { deploymentFee, fee } = await estimateInvokeAndDeployment(runtimeRpc, {
     ...input,
