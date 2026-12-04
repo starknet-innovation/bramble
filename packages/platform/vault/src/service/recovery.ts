@@ -1,6 +1,7 @@
 /** Atomic multi-account restoration inside the encrypted vault boundary. */
 import { RefusedBeforeWrite, WalletError } from "@bramble/core/errors";
 import type { StarknetNetworkId } from "@bramble/wallet-model/networks";
+import type { PqSignerRef } from "@bramble/wallet-model/post-quantum";
 import {
   isRecoveryAccountSelection,
   RECOVERY_SCAN_LIMITS,
@@ -12,6 +13,7 @@ import { type AccountDerivationResult, deriveAccount } from "../accounts/account
 import type { EncryptedStore } from "../encrypted-store";
 import type { KmsPort } from "../kms-port";
 import { isVaultV15, type Vault } from "../schema/schema";
+import { derivePqSelection } from "./service-pq-recovery";
 import { requireVaultCapacity } from "./vault-capacity";
 
 /** Privileged recovery input; the phrase and unlock credential never leave this boundary. */
@@ -34,7 +36,12 @@ const deriveSelection = async (
     readonly networkId: StarknetNetworkId;
     readonly seedId?: string;
   },
-): Promise<AccountDerivationResult> => {
+): Promise<AccountDerivationResult & { readonly pqSigner?: PqSignerRef }> => {
+  // A created protected account (issue 1140) restores with its signer, never
+  // without: the account refuses the Stark-only signature it would otherwise get.
+  if (selection.pq !== undefined) {
+    return derivePqSelection(kms, { ...selection, pq: selection.pq }, base);
+  }
   const { address, ...coordinate } = selection;
   const derived = await deriveAccount(kms, {
     ...coordinate,
@@ -79,6 +86,16 @@ const deriveSeedSelections = async (
   }
   return derived;
 };
+
+// The post-quantum signers of the restored created protected accounts, by id.
+const derivedPqSigners = (
+  derived: readonly (AccountDerivationResult & { readonly pqSigner?: PqSignerRef })[],
+): Record<string, PqSignerRef> =>
+  Object.fromEntries(
+    derived.flatMap(({ account, pqSigner }) =>
+      pqSigner === undefined ? [] : [[account.id, pqSigner] as const],
+    ),
+  );
 
 // Bounded, well-formed, and duplicate-free selection coordinates — shared by
 // first-run recovery and the in-wallet seed import so both fail identically.
@@ -130,6 +147,7 @@ export const recoverVaultAccounts = async (
     accounts: derived.map(({ account }) => account),
     activeAccountId: derived[0]?.account.id ?? null,
     mnemonic: input.mnemonic,
+    pqSigners: { ...vault.pqSigners, ...derivedPqSigners(derived) },
     signingKeys: derived.map(({ account, privateKey }) => ({ accountId: account.id, privateKey })),
   };
   requireVaultCapacity(next);
@@ -178,6 +196,7 @@ export const importSeedVaultAccounts = async (
       seedId === undefined || existing
         ? vault.importedSeeds
         : [...vault.importedSeeds, { id: seedId, mnemonic: input.mnemonic }],
+    pqSigners: { ...vault.pqSigners, ...derivedPqSigners(derived) },
     signingKeys: [
       ...vault.signingKeys,
       ...derived.map(({ account, privateKey }) => ({ accountId: account.id, privateKey })),

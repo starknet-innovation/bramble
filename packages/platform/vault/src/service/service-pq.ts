@@ -28,6 +28,7 @@ import type { EncryptedStore } from "../encrypted-store";
 import type { KmsPort } from "../kms-port";
 import type { Vault } from "../schema/schema";
 import { deriveNextFreeAccount, writeVault } from "./service-creation";
+import { previewPqAccount } from "./service-pq-recovery";
 import type { PqVaultMethods } from "./service-pq-types";
 
 /** Refusal when an account cannot carry quantum protection. */
@@ -144,6 +145,7 @@ export const vaultPqMethods = (deps: {
       );
       return account;
     }),
+  previewPqAccount: (input) => previewPqAccount(deps.kms, input),
   async preparePqSigner(input) {
     const kms = requirePqKms(deps.kms);
     if (!isPqScheme(input.scheme) || !isStarkFieldElement(input.chainId)) {

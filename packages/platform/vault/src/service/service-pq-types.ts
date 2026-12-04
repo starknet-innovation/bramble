@@ -2,7 +2,7 @@
  * Types of the post-quantum vault methods (issue 1140), split from
  * service-pq.ts so the service type can name them without an import cycle.
  */
-import type { DerivedAccountRef } from "@bramble/wallet-model/accounts";
+import type { DerivedAccountRef, RecoverableAccountRef } from "@bramble/wallet-model/accounts";
 import type { StarknetNetworkId } from "@bramble/wallet-model/networks";
 import type { PqScheme, PqSignerRef } from "@bramble/wallet-model/post-quantum";
 import type { PqSigners } from "../schema/schema-pq";
@@ -27,6 +27,18 @@ export type PqVaultMethods = {
     readonly scheme: PqScheme;
     readonly vaultPassphrase: string;
   }) => Promise<DerivedAccountRef>;
+  /**
+   * Read-only discovery preview of the created protected account at a
+   * coordinate of `mnemonic`: its address and the post-quantum key of
+   * `scheme` it commits to. Stateless like `previewAccount`; refused when
+   * Krusty has no post-quantum signer or the network no post-quantum class.
+   */
+  readonly previewPqAccount: (input: {
+    readonly accountIndex: number;
+    readonly mnemonic: string;
+    readonly networkId: StarknetNetworkId;
+    readonly scheme: PqScheme;
+  }) => Promise<{ readonly account: RecoverableAccountRef; readonly publicKey: readonly string[] }>;
   /** The recorded signer of every protected account. */
   readonly readPqSigners: (vaultPassphrase: string) => Promise<PqSigners>;
   /**
