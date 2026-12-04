@@ -172,6 +172,23 @@ describe("nightly report", () => {
     expect(issues[0]?.state).toBe("closed");
   });
 
+  test("a seeded failure past the 100-entry state cap is still carried", async () => {
+    const tests = Array.from({ length: 150 }, (_, i) => `test: old failure ${i}`);
+    const state = [...tests, "gate: Security property suite (seed 444)"];
+    const issues: Issue[] = [
+      {
+        number: 1,
+        title: "Nightly: main — failing checks",
+        body: `<!-- nightly-state: ${JSON.stringify(state)} -->`,
+        state: "open",
+      },
+    ];
+    const green = await run({ PROPERTY_SEED: "555", PROPERTY_RUNS: "3000" }, issues);
+    expect(issues[0]?.state).toBe("open");
+    expect(green.summary).toContain("### Still failing\n- Security property suite (seed 444)");
+    expect(issues[0]?.body).toContain("seed 444");
+  });
+
   test("the Firefox smoke blocks a release, and so does a missing result", async () => {
     const failed = await run({ FIREFOX_SMOKE: "failure" }, []);
     expect(failed.summary).toContain("### New failures\n- Firefox smoke (failure)");

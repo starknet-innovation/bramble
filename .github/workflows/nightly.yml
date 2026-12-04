@@ -393,7 +393,9 @@ jobs:
             });
             const existing = open.find((item) => item.title === title && !item.pull_request);
             const stateLine = /<!-- nightly-state: (.*) -->\s*$/; // last line; titles sit above it
-            const known = existing ? strings(parse(stateLine.exec(existing.body || "")?.[1]), 100) : [];
+            const stored = existing ? strings(parse(stateLine.exec(existing.body || "")?.[1]), Infinity) : [];
+            // Seeded keys are digits-only and wait for a human, so the cap never drops them.
+            const known = [...stored.filter((k) => !seeded.test(k)).slice(0, 100), ...stored.filter((k) => seeded.test(k))];
             // A seeded failure from an earlier night stays failing: a green run on
             // a different seed does not fix it.
             const carried = known.filter((k) => seeded.test(k) && !current.includes(k));
