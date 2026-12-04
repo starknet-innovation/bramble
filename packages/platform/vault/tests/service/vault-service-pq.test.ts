@@ -207,6 +207,53 @@ describe("pending turn-ons", () => {
     ).toEqual({ signer });
   });
 
+  test("a settlement whose turn-on is no longer pending never overwrites the signer", async () => {
+    const { account, service } = await setup();
+    const signerA = {
+      mode: 1,
+      origin: "upgraded",
+      publicKey: ["0x101", "0x102"],
+      scheme: 1,
+    } as const;
+    const signerB = {
+      mode: 2,
+      origin: "upgraded",
+      publicKey: ["0x101", "0x102"],
+      scheme: 1,
+    } as const;
+    await service.markPqPending({
+      accountId: account.id,
+      pending: pending(["0x101", "0x102"]),
+      vaultPassphrase: passphrase,
+    });
+    // Settlement A read the chain for 0x77; before it writes, 0x77 is settled
+    // elsewhere and a newer signer B is recorded.
+    expect(
+      await service.clearPqPending({
+        accountId: account.id,
+        transactionHash: "0x77",
+        vaultPassphrase: passphrase,
+      }),
+    ).toBe(true);
+    expect(
+      await service.recordPqSigner({
+        accountId: account.id,
+        signer: signerB,
+        vaultPassphrase: passphrase,
+      }),
+    ).toBe(true);
+    // The delayed settlement A now arrives: its turn-on is gone, so it is stale.
+    expect(
+      await service.recordPqSigner({
+        accountId: account.id,
+        pendingHash: "0x77",
+        signer: signerA,
+        vaultPassphrase: passphrase,
+      }),
+    ).toBe(false);
+    expect((await service.readPqSigners(passphrase))[account.id]).toEqual(signerB);
+  });
+
   test("a bare Stark signature is refused for an account turning on or protected", async () => {
     const { account, service } = await setup();
     const hash = "0x1234";

@@ -210,13 +210,17 @@ export const vaultPqMethods = (deps: {
         throw new WalletError("Invalid quantum protection record");
       }
       const vault = await deps.readVaultSnapshot(input.vaultPassphrase);
-      // Compare-and-set: a chain read taken for one turn-on never settles a
-      // newer one. Absent `pendingHash`, any pending turn-on blocks the write.
+      // Compare-and-set on the pending turn-on. With `pendingHash`, exactly
+      // that turn-on must still be pending: a settlement whose turn-on was
+      // already settled (absent) or replaced (another hash) is stale and must
+      // not overwrite what the vault holds now. Without it, any pending
+      // turn-on blocks the write.
       const current = vault.pqPending?.[input.accountId];
-      if (
-        current !== undefined &&
-        (input.pendingHash === undefined || !sameFelt(current.transactionHash, input.pendingHash))
-      ) {
+      const stale =
+        input.pendingHash === undefined
+          ? current !== undefined
+          : current === undefined || !sameFelt(current.transactionHash, input.pendingHash);
+      if (stale) {
         return false;
       }
       const { index, mnemonic } = await protectable(kms, vault, input.accountId);

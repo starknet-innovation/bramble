@@ -87,10 +87,11 @@ export type PqVaultMethods = {
   }) => Promise<PreparedPqSigner>;
   /**
    * Records a signer the chain has confirmed, settling the account's pending
-   * turn-on in the same write. Compare-and-set: with a pending turn-on, it
-   * writes only when `pendingHash` names that exact transaction, and answers
-   * false otherwise. Re-derives the key and refuses a record whose public key
-   * is not this account's key for that scheme.
+   * turn-on in the same write. Compare-and-set, answering false on conflict:
+   * with `pendingHash`, it writes only while that exact turn-on is still
+   * pending (a settled or replaced one is stale); without it, only while no
+   * turn-on is pending. Re-derives the key and refuses a record whose public
+   * key is not this account's key for that scheme.
    */
   readonly recordPqSigner: (input: {
     readonly accountId: string;
