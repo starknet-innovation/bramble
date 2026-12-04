@@ -40,6 +40,7 @@ import { recordRequiredRelaySignature } from "../transactions/relay-record";
 import { reviewWalletFundedFees } from "../transactions/transfer-fee-review";
 import { withTrustedRecipients } from "../transactions/trusted-recipients";
 import { recordAutoDeployment } from "./deployment-ops";
+import { protectedAccountSigner } from "./post-quantum-signing";
 import type { WalletOpsDeps } from "./wallet-ops-deps";
 
 type WalletOpsHandler = (deps: WalletOpsDeps, message: unknown) => Promise<RuntimeResponse>;
@@ -100,8 +101,14 @@ const submitChosenTransfer = async (input: {
     if (!held || !prices) {
       throw new WalletError("the fee changed since this request was reviewed");
     }
+    const signAccountHash = await protectedAccountSigner(
+      input.deps.wallet,
+      input.account,
+      input.vaultPassphrase,
+    );
     return executeReviewedGasless({
       account: input.account,
+      ...(signAccountHash ? { signAccountHash } : {}),
       beforeExecute: async (signed) => {
         await recordRequiredRelaySignature(input.deps.relaySignatures, {
           account: {

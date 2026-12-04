@@ -256,6 +256,8 @@ export const executeReviewedGasless = async (input: {
   readonly preferences: WalletPreferences;
   readonly prices: PriceService;
   readonly signHash: StarkHashSigner;
+  /** A protected account's full signer; see `submitReviewedGaslessInvoke`. */
+  readonly signAccountHash?: (messageHash: string) => Promise<readonly string[]>;
   readonly strkFee: FeeEstimate | null;
 }): Promise<Awaited<ReturnType<typeof submitReviewedGaslessInvoke>>> => {
   const route = routeFor(input.account.networkId);
@@ -284,6 +286,7 @@ export const executeReviewedGasless = async (input: {
     reviewed: input.gaslessFee,
     route,
     signHash: input.signHash,
+    ...(input.signAccountHash ? { signAccountHash: input.signAccountHash } : {}),
   });
 };
 

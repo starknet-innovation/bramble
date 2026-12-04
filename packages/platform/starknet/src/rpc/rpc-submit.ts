@@ -275,6 +275,29 @@ export const postDeploymentFailure = (deploymentHash: string, error: unknown): W
   return markDeploymentFailure(failure, deploymentHash);
 };
 
+// The account that signs this invoke: the vault's full post-quantum signer for
+// a protected account, the Stark signer otherwise. `onSigned` runs once each
+// hash is signed, before anything is sent.
+const signingAccount = (
+  provider: RpcProvider,
+  account: AccountRef,
+  pq: InvokeInput["pq"],
+  signHash: StarkHashSigner,
+  onSigned: (messageHash: string) => Promise<void>,
+): Account => {
+  const after = async <T>(messageHash: string, signed: T): Promise<T> => {
+    await onSigned(messageHash);
+    return signed;
+  };
+  return pq
+    ? pqStarknetAccount(provider, account.address, account.publicKeyX, async (messageHash) =>
+        after(messageHash, await pq.signAccountHash(messageHash)),
+      )
+    : krustyAccount(provider, account, async (messageHash) =>
+        after(messageHash, await signHash(messageHash)),
+      );
+};
+
 /**
  * Signs and submits generic Starknet invoke calls exactly once after selecting
  * a chain-matching RPC endpoint. Once submission starts, transport ambiguity
@@ -296,29 +319,6 @@ export const postDeploymentFailure = (deploymentHash: string, error: unknown): W
  * Any later failure reports the accepted deployment hash rather than hiding a
  * durable side effect behind a generic transfer failure.
  */
-// The account that signs this invoke: the vault's full post-quantum signer for
-// a protected account, the Stark signer otherwise. `onSigned` runs after each
-// signature, before anything is sent.
-const signingAccount = (
-  provider: RpcProvider,
-  account: AccountRef,
-  pq: InvokeInput["pq"],
-  signHash: StarkHashSigner,
-  onSigned: (messageHash: string) => Promise<void>,
-): Account => {
-  const after = async <T>(messageHash: string, signature: T): Promise<T> => {
-    await onSigned(messageHash);
-    return signature;
-  };
-  return pq
-    ? pqStarknetAccount(provider, account.address, account.publicKeyX, async (messageHash) =>
-        after(messageHash, await pq.signAccountHash(messageHash)),
-      )
-    : krustyAccount(provider, account, async (messageHash) =>
-        after(messageHash, await signHash(messageHash)),
-      );
-};
-
 export const submitInvokeTransaction = async (
   {
     account,

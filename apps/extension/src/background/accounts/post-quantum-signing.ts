@@ -70,3 +70,29 @@ export const withPostQuantumSigning = (
   submitInvokeTransaction: async (input) =>
     rpc.submitInvokeTransaction(await withSigner(input, wallet, session)),
 });
+
+/**
+ * The full account signer of a protected account, or null for any other
+ * account. Off-chain signatures a dapp or relayer later checks against the
+ * account (SNIP-12 typed data, SNIP-9 outside execution) use it in place of
+ * the bare `[r, s]`, which a protected account's `is_valid_signature`
+ * refuses.
+ */
+export const protectedAccountSigner = async (
+  wallet: PqWallet,
+  account: { readonly accountContractType: string; readonly id: string },
+  vaultPassphrase: string,
+): Promise<((messageHash: string) => Promise<readonly string[]>) | null> => {
+  if (account.accountContractType !== "openzeppelin" || !wallet.readPqSigners) {
+    return null;
+  }
+  const signer = (await wallet.readPqSigners(vaultPassphrase))[account.id];
+  const signAccountHash = wallet.signAccountHash;
+  if (!signer) {
+    return null;
+  }
+  if (!signAccountHash) {
+    throw new WalletError("Quantum protection isn't available for this account");
+  }
+  return (messageHash) => signAccountHash({ accountId: account.id, messageHash, vaultPassphrase });
+};

@@ -6,7 +6,10 @@
  */
 import { describe, expect, test } from "bun:test";
 import type { InvokeInput } from "@bramble/starknet/rpc-submit";
-import { withPostQuantumSigning } from "../../../apps/extension/src/background/accounts/post-quantum-signing";
+import {
+  protectedAccountSigner,
+  withPostQuantumSigning,
+} from "../../../apps/extension/src/background/accounts/post-quantum-signing";
 import type { RuntimeRpc } from "../../../apps/extension/src/background/runtime/runtime-rpc";
 
 const protectedId = "SN_SEPOLIA:0x1";
@@ -57,5 +60,34 @@ describe("withPostQuantumSigning", () => {
     const locked = harness(null);
     await locked.rpc.submitInvokeTransaction(input(protectedId));
     expect(locked.seen[0]?.pq).toBeUndefined();
+  });
+});
+
+describe("protectedAccountSigner (SNIP-12 and SNIP-9)", () => {
+  const wallet = {
+    readPqSigners: async () => ({
+      [protectedId]: { mode: 1, origin: "upgraded", publicKey: ["0x1", "0x2"], scheme: 1 },
+    }),
+    signAccountHash: async ({ messageHash }: { messageHash: string }) => ["1", "1", messageHash],
+  } as never;
+
+  test("a protected account gets its full signer", async () => {
+    const signer = await protectedAccountSigner(
+      wallet,
+      { accountContractType: "openzeppelin", id: protectedId },
+      "correct horse battery staple",
+    );
+    expect(await signer?.("0x5")).toEqual(["1", "1", "0x5"]);
+  });
+
+  test("any other account keeps its Stark signer", async () => {
+    for (const account of [
+      { accountContractType: "openzeppelin", id: "SN_SEPOLIA:0x2" },
+      { accountContractType: "argent", id: protectedId },
+    ]) {
+      expect(
+        await protectedAccountSigner(wallet, account, "correct horse battery staple"),
+      ).toBeNull();
+    }
   });
 });
