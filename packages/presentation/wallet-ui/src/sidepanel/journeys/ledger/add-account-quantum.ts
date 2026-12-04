@@ -58,23 +58,25 @@ export type AddAccountQuantumDeps = {
 const defaultTimeout = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-/** Creates the Add account sheet's Quantum protection switch. */
-export const createAddAccountQuantum = (deps: AddAccountQuantumDeps): AddAccountQuantum => {
-  let shown = false;
-  let on = false;
-  let busy = false;
-  let scheme: QuantumScheme = 1;
-
-  const markup = (): string => {
-    const toggle = switchControl({
-      attributes: { "data-quantum-switch": true },
-      checked: on,
-      disabled: busy,
-      icon: "shield",
-      label: t("settings.quantum.title"),
-    });
-    if (!on) return toggle;
-    return `${toggle}
+/**
+ * The switch and, while it is on, the protection type, its fee and the create
+ * control. Pure markup from the switch's state, so UI Lab can show each state.
+ */
+export const addAccountQuantumMarkup = (state: {
+  readonly busy: boolean;
+  readonly on: boolean;
+  readonly scheme: QuantumScheme;
+}): string => {
+  const { busy, on, scheme } = state;
+  const toggle = switchControl({
+    attributes: { "data-quantum-switch": true },
+    checked: on,
+    disabled: busy,
+    icon: "shield",
+    label: t("settings.quantum.title"),
+  });
+  if (!on) return toggle;
+  return `${toggle}
       <p class="hint">${escapeHtml(t("settings.quantum.newHint"))}</p>
       ${schemeChoice(scheme, busy)}
       ${busy ? `<p class="hint" role="status">${escapeHtml(t("settings.quantum.signing"))}</p>` : ""}
@@ -85,7 +87,16 @@ export const createAddAccountQuantum = (deps: AddAccountQuantumDeps): AddAccount
         label: t("settings.quantum.create"),
         variant: "primary",
       })}`;
-  };
+};
+
+/** Creates the Add account sheet's Quantum protection switch. */
+export const createAddAccountQuantum = (deps: AddAccountQuantumDeps): AddAccountQuantum => {
+  let shown = false;
+  let on = false;
+  let busy = false;
+  let scheme: QuantumScheme = 1;
+
+  const markup = (): string => addAccountQuantumMarkup({ busy, on, scheme });
 
   const create = async (mount: HTMLElement, repaint: () => void): Promise<void> => {
     busy = true;

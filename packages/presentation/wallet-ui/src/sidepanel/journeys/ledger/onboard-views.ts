@@ -105,7 +105,7 @@ export const addAccountChooser = (
       })}
     </header>
     ${routes}
-    ${quantum ? `<div class="add-account-quantum stack-tight">${quantum.markup}</div>` : ""}
+    ${quantum ? `<div class="add-account-quantum stack">${quantum.markup}</div>` : ""}
   </div>`;
 };
 

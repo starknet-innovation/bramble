@@ -13,6 +13,7 @@ export * from "./sidepanel/journeys/approvals/approval-cards";
 export * from "./sidepanel/journeys/collectibles/nft-send-view";
 export * from "./sidepanel/journeys/collectibles/nft-ui";
 export * from "./sidepanel/journeys/collectibles/nft-views";
+export { addAccountQuantumMarkup } from "./sidepanel/journeys/ledger/add-account-quantum";
 export * from "./sidepanel/journeys/ledger/onboard-views";
 export * from "./sidepanel/journeys/ledger/sign-session";
 export * from "./sidepanel/journeys/ledger/sign-views";
