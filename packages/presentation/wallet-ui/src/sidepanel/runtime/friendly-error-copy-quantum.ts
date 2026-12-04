@@ -49,6 +49,10 @@ export const QUANTUM_ERROR_COPY: readonly (readonly [string, string])[] = [
     "couldn't confirm this account's quantum protection. try again.",
     "Couldn't confirm this account's quantum protection. Try again.",
   ],
+  [
+    "couldn't turn on quantum protection. nothing was sent.",
+    "Couldn't turn on quantum protection. Nothing was sent.",
+  ],
   ["quantum protection failed", UNKNOWN],
   ["quantum protection status unknown", UNKNOWN],
 ];

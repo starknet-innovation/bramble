@@ -14,7 +14,7 @@
  *   id the panel displayed and only under the same unlock, and submits it,
  *   Stark-signed, within the frozen fee. A lost reply is "status unknown".
  */
-import { WalletError } from "@bramble/core/errors";
+import { WalletError, walletErrorMessage } from "@bramble/core/errors";
 import { hasOnlyKnownKeys, isRecord } from "@bramble/core/json";
 import type { FeeEstimate } from "@bramble/starknet/fee-bounds";
 import { type PqOnChainState, pqUpgradeCalls } from "@bramble/starknet/post-quantum-account";
@@ -63,6 +63,8 @@ const PREPARATIONS = createQuantumPreparations<Preparation>();
 const SUMMARY = "Turn on quantum protection";
 const REVIEW_AGAIN = { error: "Review quantum protection again." } as const;
 const UNAVAILABLE = "Quantum protection isn't available for this account";
+const TURN_ON_REFUSED = "Couldn't turn on quantum protection. Nothing was sent.";
+const TURN_ON_UNKNOWN = "quantum protection status unknown";
 const UNREADABLE = { error: "Couldn't read this account's protection. Try again." } as const;
 
 const isOwnAccount = (account: AccountRef): boolean =>
@@ -289,27 +291,39 @@ const submitTurnOn = async (
     await afterBroadcast(() => record(result.transactionHash));
     return { ok: true, transactionHash: result.transactionHash };
   } catch (error) {
-    if (!(error instanceof IndeterminateRpcWriteError)) {
-      // Refused for certain: nothing can land, so nothing is pending.
-      if (signedHash !== undefined) {
-        const transactionHash = signedHash;
-        await deps.wallet
-          .clearPqPending?.({
-            accountId: account.id,
-            transactionHash,
-            vaultPassphrase: context.vaultPassphrase,
-          })
-          .catch(() => undefined);
-      }
-      return {
-        error:
-          error instanceof Error && error.message ? error.message : "Couldn't turn on protection",
-      };
-    }
-    const pending = signedHash;
-    if (pending !== undefined) await afterBroadcast(() => record(pending));
-    return submissionUnknownResponse(error.message, pending);
+    return turnOnFailure(deps, context, error, signedHash, record);
   }
+};
+
+// How a failed turn-on answers (review finding 7): never a raw message. A
+// curated WalletError is a certain refusal, so nothing is pending and its
+// diagnostic stays visible. Anything else after signing may have been sent:
+// it keeps the indeterminate state, the transaction hash and the pending
+// turn-on. Before signing, nothing was sent.
+const turnOnFailure = async (
+  deps: QuantumOpsDeps,
+  context: { readonly account: AccountRef; readonly vaultPassphrase: string },
+  error: unknown,
+  signedHash: string | undefined,
+  record: (hash: string) => Promise<void>,
+): Promise<RuntimeResponse> => {
+  const indeterminate =
+    error instanceof IndeterminateRpcWriteError ||
+    (!(error instanceof WalletError) && signedHash !== undefined);
+  if (indeterminate) {
+    if (signedHash !== undefined) await afterBroadcast(() => record(signedHash));
+    return submissionUnknownResponse(walletErrorMessage(error, TURN_ON_UNKNOWN), signedHash);
+  }
+  if (signedHash !== undefined) {
+    await deps.wallet
+      .clearPqPending?.({
+        accountId: context.account.id,
+        transactionHash: signedHash,
+        vaultPassphrase: context.vaultPassphrase,
+      })
+      .catch(() => undefined);
+  }
+  return { error: walletErrorMessage(error, TURN_ON_REFUSED) };
 };
 
 /** Handles the quantum protection messages; returns null for every other type. */

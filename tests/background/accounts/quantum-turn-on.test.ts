@@ -43,7 +43,7 @@ const kms: KmsPort = {
   }),
 };
 
-type Outcome = "accepted" | "indeterminate" | "refused";
+type Outcome = "accepted" | "crash-after-sign" | "crash-before-sign" | "indeterminate" | "refused";
 
 const setup = async (outcome: Outcome = "accepted") => {
   const service = createWalletVaultService({
@@ -69,7 +69,9 @@ const setup = async (outcome: Outcome = "accepted") => {
     getDeploymentStatus: async () => true,
     getTransactionStatuses: async () => ({ [TX]: { status: world.txStatus } }),
     submitInvokeTransaction: async (input: InvokeInput) => {
+      if (outcome === "crash-before-sign") throw new TypeError("internal: x is undefined");
       await input.onSigned?.({ nonce: "0x1", senderAddress: account.address, transactionHash: TX });
+      if (outcome === "crash-after-sign") throw new TypeError("internal: y is undefined");
       sent.push(TX);
       if (outcome === "indeterminate") throw new IndeterminateRpcWriteError("no reply");
       if (outcome === "refused") throw new WalletError("nonce too old");
@@ -195,6 +197,29 @@ describe("wallet.quantumStatus (review finding 4)", () => {
     expect(await status(s.deps)).toEqual({ ok: true, quantum: { kind: "unknown" } });
     s.world.txStatus = "reverted";
     expect(await status(s.deps)).toEqual({ ok: true, quantum: { kind: "off", scheme: 1 } });
+    expect((await s.service.readPqPending(PASS))[s.account.id]).toBeUndefined();
+  });
+});
+
+describe("turn-on failures never surface a raw message (review finding 7)", () => {
+  test("an unexpected failure after signing is status unknown, with the hash, still pending", async () => {
+    const s = await setup("crash-after-sign");
+    const response = await s.turnOn();
+    expect(JSON.stringify(response)).not.toContain("internal");
+    expect(response).toMatchObject({ transactionHash: TX });
+    expect((await s.service.readPqPending(PASS))[s.account.id]).toBeDefined();
+  });
+
+  test("an unexpected failure before signing is the reviewed refusal", async () => {
+    const s = await setup("crash-before-sign");
+    expect(await s.turnOn()).toEqual({
+      error: "Couldn't turn on quantum protection. Nothing was sent.",
+    });
+  });
+
+  test("a curated refusal keeps its diagnostic and leaves nothing pending", async () => {
+    const s = await setup("refused");
+    expect(await s.turnOn()).toEqual({ error: "nonce too old" });
     expect((await s.service.readPqPending(PASS))[s.account.id]).toBeUndefined();
   });
 });

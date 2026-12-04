@@ -30,6 +30,7 @@ export const ERROR_COPY_ZH_B: Readonly<Record<string, string>> = {
     "此账户由该钱包不持有的密钥保护。",
   "Quantum protection is still turning on. Try again in a minute.":
     "抗量子保护仍在开启中。请一分钟后重试。",
+  "Couldn't turn on quantum protection. Nothing was sent.": "无法开启抗量子保护。未发送任何交易。",
   "Couldn't confirm this account's quantum protection. Try again.":
     "无法确认此账户的抗量子保护。请重试。",
   "Turning on quantum protection may not have gone through. Check Activity before trying again.":
