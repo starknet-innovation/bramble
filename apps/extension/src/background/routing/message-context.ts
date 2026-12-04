@@ -29,6 +29,7 @@ import {
   memoryPendingDeployments,
   type PendingDeployments,
 } from "../accounts/pending-deployments";
+import { withPostQuantumSigning } from "../accounts/post-quantum-signing";
 import type { WalletStatusReader } from "../accounts/wallet-reader";
 import { notifyApprovalsChanged } from "../approvals/approval-notifier";
 import { type ApprovalQueue, createApprovalQueue } from "../approvals/approvals";
@@ -326,7 +327,9 @@ export const routerContext = (
   const waiters = waitersFor(options.waiters);
   const now = options.now ?? systemClock;
   releaseWaitersOnApprovalDrop(approvals, waiters, notifyApprovalsChanged);
-  const { activity, pendingDeployments, runtimeRpc } = deployGuardedRuntime(options);
+  const guarded = deployGuardedRuntime(options);
+  const { activity, pendingDeployments } = guarded;
+  const runtimeRpc = withPostQuantumSigning(guarded.runtimeRpc, wallet, session);
   return {
     activeStateCoordinator: activeStateCoordinatorFor(options.activeStateCoordinator),
     activity,

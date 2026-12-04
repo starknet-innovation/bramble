@@ -56,7 +56,12 @@ import type { StarkSignature } from "@bramble/wallet-model/signing";
 /**
  * Narrow wallet service surface consumed by background message dispatch.
  */
-export type WalletStatusReader = {
+export type WalletStatusReader = Partial<
+  Pick<
+    WalletVaultService,
+    "preparePqSigner" | "readPqSigners" | "recordPqSigner" | "signAccountHash"
+  >
+> & {
   readonly addDerivedAccount: (input: AddDerivedAccountInput) => Promise<AccountRef>;
   /** Stores a co-owner's multisig viewing key. Optional only for partial test stubs. */
   readonly acceptMultisigStrk20Key?: (

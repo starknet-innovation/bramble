@@ -45,6 +45,10 @@ export const SECRET_MATERIAL_FILES = new Set([
   "packages/presentation/wallet-ui/src/sidepanel/shared/submit-outcome.ts",
   "apps/extension/src/background/ledger/account-hash-signer.ts",
   "apps/extension/src/background/accounts/account-creation-inputs.ts",
+  // Post-quantum signing for every invoke lane (issue 1140): reads the unlock
+  // passphrase from the session at each signature and hands it to the vault;
+  // it never stores, logs or returns it.
+  "apps/extension/src/background/accounts/post-quantum-signing.ts",
   // Privileged first-run boundary: the phrase is validated through Krusty and
   // only the boolean verdict returns; the phrase is never logged or persisted.
   "apps/extension/src/background/onboarding/onboarding-ops.ts",
