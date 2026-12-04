@@ -22,6 +22,8 @@ export const ERROR_COPY_ZH_B: Readonly<Record<string, string>> = {
   "Quantum protection isn't available for this account.": "此账户无法使用抗量子保护。",
   "Couldn't read this account's protection. Try again.": "无法读取此账户的保护状态。请重试。",
   "Couldn't load quantum protection. Try again.": "无法加载抗量子保护。请重试。",
+  "This quantum-protected account changed. Search again.": "此抗量子保护账户已更改。请重新搜索。",
+  "Quantum-protected accounts can't be restored here.": "无法在此恢复抗量子保护账户。",
   "Turning on quantum protection may not have gone through. Check Activity before trying again.":
     "开启抗量子保护可能没有成功。重试前先查看活动。",
   "Save a co-signer's wallet card before sharing securely.":

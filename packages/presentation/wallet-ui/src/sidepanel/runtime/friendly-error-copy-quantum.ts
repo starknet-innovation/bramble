@@ -20,6 +20,16 @@ export const QUANTUM_ERROR_COPY: readonly (readonly [string, string])[] = [
     "Couldn't read this account's protection. Try again.",
   ],
   ["quantum protection unavailable", "Couldn't load quantum protection. Try again."],
+  // Recovery of created protected accounts: a pick the chain no longer
+  // matches, and a network or Krusty without post-quantum accounts.
+  [
+    "this quantum-protected account changed. search again.",
+    "This quantum-protected account changed. Search again.",
+  ],
+  [
+    "quantum-protected accounts can't be restored here",
+    "Quantum-protected accounts can't be restored here.",
+  ],
   ["quantum protection failed", UNKNOWN],
   ["quantum protection status unknown", UNKNOWN],
 ];
