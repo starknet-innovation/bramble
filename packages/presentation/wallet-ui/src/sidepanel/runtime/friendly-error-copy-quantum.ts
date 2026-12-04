@@ -49,6 +49,21 @@ export const QUANTUM_ERROR_COPY: readonly (readonly [string, string])[] = [
     "couldn't confirm this account's quantum protection. try again.",
     "Couldn't confirm this account's quantum protection. Try again.",
   ],
+  // The signing policy: a turn-on still unsettled after a long while, a lane
+  // that cannot sign post-quantum, and an account that turned out protected
+  // on chain (its signer is recorded now, so a fresh review signs with it).
+  [
+    "quantum protection isn't confirmed yet. try again later.",
+    "Quantum protection isn't confirmed yet. Try again later.",
+  ],
+  [
+    "this action isn't available with quantum protection.",
+    "This action isn't available with quantum protection.",
+  ],
+  [
+    "this account now has quantum protection. review it again.",
+    "This account now has quantum protection. Review it again.",
+  ],
   [
     "couldn't turn on quantum protection. nothing was sent.",
     "Couldn't turn on quantum protection. Nothing was sent.",

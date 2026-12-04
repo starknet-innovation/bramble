@@ -16,6 +16,7 @@ const PQ_METHODS = [
   "clearPqPending",
   "markPqPending",
   "readPqPending",
+  "readPqState",
   "readPqSigners",
   "recordPqSigner",
   "signAccountHash",

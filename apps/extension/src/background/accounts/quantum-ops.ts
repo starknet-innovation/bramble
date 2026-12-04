@@ -39,7 +39,8 @@ import {
 import type { RuntimeResponse } from "../runtime/runtime-types";
 import { captureSessionAuthorization } from "../runtime/session";
 import { afterBroadcast, recordSubmittedActivity } from "../transactions/activity-recording";
-import { type QuantumChainRead, readQuantumChain, requiredPqSigner } from "./pq-guard";
+import { PQ_ACTIVATION_LOCKS, type PqActivationLocks } from "./pq-activation-lock";
+import { type QuantumChainRead, readQuantumChain, signingPolicy } from "./pq-guard";
 import { createQuantumPreparations, type QuantumPreparationStore } from "./quantum-preparations";
 import { signerForContext } from "./wallet-ops";
 import type { WalletOpsDeps } from "./wallet-ops-deps";
@@ -55,6 +56,8 @@ type Preparation = {
 
 /** Collaborators beyond the wallet's own; both default to production. */
 export type QuantumOpsDeps = WalletOpsDeps & {
+  /** The turn-on locks the signing wrapper reads; production shares one set. */
+  readonly pqLocks?: PqActivationLocks;
   readonly quantumChain?: QuantumChainRead;
   readonly quantumPreparations?: QuantumPreparationStore<Preparation>;
 };
@@ -76,7 +79,8 @@ const rpcUrlsFor = async (deps: QuantumOpsDeps, networkId: AccountRef["networkId
   networkRpcUrls(STARKNET_NETWORKS[networkId], await deps.preferencesStore.read());
 
 // Records a chain-confirmed signer the vault lacks. The vault re-derives the
-// key from the phrase and refuses a mismatch, which is reported as unknown.
+// key from the phrase and refuses a mismatch; a pending turn-on it does not
+// settle (compare-and-set) is not overridden. Either is reported unknown.
 const recordConfirmed = async (
   deps: QuantumOpsDeps,
   account: AccountRef,
@@ -89,16 +93,14 @@ const recordConfirmed = async (
   const { mode, scheme } = chain.state;
   const pqClass = pqAccountClassHash(account.networkId);
   const origin = pqClass !== null && sameFelt(account.classHash, pqClass) ? "created" : "upgraded";
-  try {
-    await deps.wallet.recordPqSigner({
+  const recorded = await deps.wallet
+    .recordPqSigner({
       accountId: account.id,
       signer: { mode, origin, publicKey: chain.key, scheme },
       vaultPassphrase,
-    });
-    return { ok: true, quantum: { kind: "on", scheme } };
-  } catch {
-    return { ok: true, quantum: { kind: "unknown" } };
-  }
+    })
+    .catch(() => false);
+  return { ok: true, quantum: recorded ? { kind: "on", scheme } : { kind: "unknown" } };
 };
 
 const statusResponse = async (deps: QuantumOpsDeps): Promise<RuntimeResponse> => {
@@ -106,7 +108,7 @@ const statusResponse = async (deps: QuantumOpsDeps): Promise<RuntimeResponse> =>
   if (context.error !== undefined) return { error: context.error };
   const { account, networkId, vaultPassphrase } = context;
   const pqClass = pqAccountClassHash(networkId);
-  if (pqClass === null || !deps.wallet.readPqSigners) {
+  if (pqClass === null || !deps.wallet.readPqState) {
     return { ok: true, quantum: { kind: "unavailable" } };
   }
   if (account.accountContractType === "argent" || account.accountContractType === "braavos") {
@@ -116,54 +118,42 @@ const statusResponse = async (deps: QuantumOpsDeps): Promise<RuntimeResponse> =>
   return ownAccountStatus(deps, account, vaultPassphrase, pqClass);
 };
 
-// The guard settles a turn-on the chain does not show yet: dropped after a
-// revert (now off), still waiting (unknown), never "on" until the chain shows it.
-const settledStatus = async (
-  deps: QuantumOpsDeps,
-  account: AccountRef,
-  vaultPassphrase: string,
-): Promise<RuntimeResponse> => {
-  const guard = { ...deps, ...(deps.quantumChain ? { chain: deps.quantumChain } : {}) };
-  const signer = await requiredPqSigner(guard, account, vaultPassphrase).catch(() => undefined);
-  if (signer === undefined) return { ok: true, quantum: { kind: "unknown" } };
-  return {
-    ok: true,
-    quantum: signer ? { kind: "on", scheme: signer.scheme } : { kind: "off", scheme: 1 },
-  };
-};
-
-// An own OpenZeppelin account: what the chain shows, against what the vault
-// recorded. "On" only when the chain's scheme, mode AND key are the recorded
-// signer's; anything else is reconciled through the vault, which re-derives
-// the key from the phrase, or reported unknown.
+// An own OpenZeppelin account: a pending turn-on is settled first (by the
+// signing policy, on what the chain shows); one still unsettled is unknown.
+// Then "on" only when a protected chain read matches the recorded signer's
+// scheme, mode AND key; a chain-protected account with no record is
+// reconciled through the vault; anything else is off or unknown, never "on".
 const ownAccountStatus = async (
   deps: QuantumOpsDeps,
   account: AccountRef,
   vaultPassphrase: string,
   pqClass: string,
 ): Promise<RuntimeResponse> => {
-  const recorded = (await deps.wallet.readPqSigners?.(vaultPassphrase))?.[account.id];
-  const pending = (await deps.wallet.readPqPending?.(vaultPassphrase))?.[account.id];
+  const guard = { ...deps, ...(deps.quantumChain ? { chain: deps.quantumChain } : {}) };
+  const policy = await signingPolicy(guard, account, vaultPassphrase);
+  if (policy.kind === "blocked") return { ok: true, quantum: { kind: "unknown" } };
   const chain = await (deps.quantumChain ?? readQuantumChain)(
     await rpcUrlsFor(deps, account.networkId),
     account.address,
     pqClass,
   ).catch(() => null);
   if (chain === null) return UNREADABLE;
+  const { pending, signer } =
+    (await deps.wallet.readPqState?.({ accountId: account.id, vaultPassphrase })) ?? {};
+  if (pending !== undefined) return { ok: true, quantum: { kind: "unknown" } };
   if (chain.state.status !== "protected") {
-    if (pending) return settledStatus(deps, account, vaultPassphrase);
     // A recorded signer the chain no longer shows is not reported as off.
-    return { ok: true, quantum: recorded ? { kind: "unknown" } : { kind: "off", scheme: 1 } };
+    return { ok: true, quantum: signer ? { kind: "unknown" } : { kind: "off", scheme: 1 } };
   }
-  if (
-    !pending &&
-    recorded?.scheme === chain.state.scheme &&
-    recorded.mode === chain.state.mode &&
-    samePqPublicKey(recorded.publicKey, chain.key)
-  ) {
-    return { ok: true, quantum: { kind: "on", scheme: recorded.scheme } };
-  }
-  return recordConfirmed(deps, account, vaultPassphrase, chain);
+  if (signer === undefined) return recordConfirmed(deps, account, vaultPassphrase, chain);
+  const matches =
+    signer.scheme === chain.state.scheme &&
+    signer.mode === chain.state.mode &&
+    samePqPublicKey(signer.publicKey, chain.key);
+  return {
+    ok: true,
+    quantum: matches ? { kind: "on", scheme: signer.scheme } : { kind: "unknown" },
+  };
 };
 
 const readPrepareInput = (message: unknown): PqScheme | null =>
@@ -261,7 +251,13 @@ const submitTurnOn = async (
       summary: SUMMARY,
     });
   let signedHash: string | undefined;
+  // The account's lock for the whole turn-on: every other signature for it
+  // waits, and one already in flight aborts at its signing boundary. Only
+  // this signer may sign meanwhile.
+  const signHash = signerForContext(deps, context);
+  let release: (() => void) | undefined;
   try {
+    release = (deps.pqLocks ?? PQ_ACTIVATION_LOCKS).begin(account.id, signHash);
     const result = await deps.runtimeRpc.submitInvokeTransaction({
       account,
       calls: preparation.calls,
@@ -286,12 +282,14 @@ const submitTurnOn = async (
       },
       reviewedFee: preparation.reviewedFee,
       rpcUrls: await rpcUrlsFor(deps, networkId),
-      signHash: signerForContext(deps, context),
+      signHash,
     });
     await afterBroadcast(() => record(result.transactionHash));
     return { ok: true, transactionHash: result.transactionHash };
   } catch (error) {
     return turnOnFailure(deps, context, error, signedHash, record);
+  } finally {
+    release?.();
   }
 };
 

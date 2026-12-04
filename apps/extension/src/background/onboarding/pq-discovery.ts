@@ -243,6 +243,19 @@ type PqResolveDeps = PqDiscoveryDeps & {
   readonly wallet: Pick<WalletStatusReader, "previewAccount" | "previewPqAccount">;
 };
 
+// Selections that cannot be restored when the post-quantum class or the
+// wallet's previews are missing: a created protected pick anywhere, and on a
+// network with the class, an own account that may be protected there.
+const uncheckable = (
+  selections: readonly RecoveryAccountSelection[],
+  pqClass: string | null,
+): boolean =>
+  selections.some(
+    (selection) =>
+      selection.pq !== undefined ||
+      (pqClass !== null && selection.accountContractType === "openzeppelin"),
+  );
+
 /**
  * Re-proves every selection against the chain before a restore writes, and
  * returns the selections the vault must write.
@@ -268,17 +281,10 @@ export const resolvePqSelections = async (
   const stripped = input.selections.map(({ pqUpgraded: _ignored, ...selection }) => selection);
   const pqClass = pqAccountClassHash(input.networkId);
   const preview = deps.wallet.previewPqAccount;
-  const hasCreated = input.selections.some((selection) => selection.pq !== undefined);
-  if (pqClass === null) {
-    return hasCreated ? { error: PQ_RESTORE_REFUSAL } : { selections: stripped };
-  }
-  // A network with the class but a wallet that cannot check it: an own
-  // account there may be protected, so nothing is passed through unchecked.
-  const needsCheck = input.selections.some(
-    (selection) => selection.pq !== undefined || selection.accountContractType === "openzeppelin",
-  );
-  if (preview === undefined) {
-    return needsCheck ? { error: PQ_RESTORE_REFUSAL } : { selections: stripped };
+  if (pqClass === null || preview === undefined) {
+    return uncheckable(input.selections, pqClass)
+      ? { error: PQ_RESTORE_REFUSAL }
+      : { selections: stripped };
   }
   const preferences = await deps.preferencesStore.read();
   const rpcUrls = networkRpcUrls(STARKNET_NETWORKS[input.networkId], preferences);

@@ -61,7 +61,7 @@ const NO_GRANT_POSSIBLE: Readonly<Record<string, string>> = {
   "pending-deployments.ts":
     "wraps the deploy-capable RPC seams with the pending-deployment refusal; it builds no calls and forwards each submission unchanged to the caller that records it",
   "post-quantum-signing.ts":
-    "wraps the invoke RPC seams to add a protected account's post-quantum signer; it builds no calls and forwards each submission unchanged to the caller that records it",
+    "wraps every runtime RPC signing seam with the account's signing policy; it builds no calls and forwards each submission unchanged to the caller that records it",
   "quantum-ops.ts":
     "submits only the [upgrade, initialize_pq] self-calls the wallet builds to turn on quantum protection; it carries no approve",
   "runtime-rpc.ts": "defines the seams; it wires the RPC functions and submits nothing itself",

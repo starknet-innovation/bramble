@@ -1,20 +1,30 @@
 /**
- * Every invoke lane signs a protected account post-quantum (issue 1140): the
- * runtime RPC wrapper adds the vault's full signer to estimates and
- * submissions for an account the guard settles as protected, and leaves every
- * other account, and a locked session, untouched. Off-chain signatures
- * (SNIP-12, SNIP-9) take the same decision.
+ * The one signing chokepoint (issue 1140): every runtime RPC call that signs
+ * for an own account resolves the signing policy. A protected account is
+ * signed post-quantum on the lanes that can carry it (invoke, Send) and
+ * refused on any other; a turn-on blocks; an ordinary account signs Stark
+ * with no chain read, aborts if a turn-on starts mid-flight, and on a
+ * failure that reveals protection asks for a fresh review. Off-chain
+ * signatures (SNIP-12, SNIP-9) take the same decision.
  */
 import { describe, expect, test } from "bun:test";
 import type { InvokeInput } from "@bramble/starknet/rpc-submit";
 import {
+  PQ_LANE_UNAVAILABLE,
   type PqSigningDeps,
   protectedAccountSigner,
   withPostQuantumSigning,
 } from "../../../apps/extension/src/background/accounts/post-quantum-signing";
+import { createPqActivationLocks } from "../../../apps/extension/src/background/accounts/pq-activation-lock";
+import {
+  PQ_REVIEW_AGAIN,
+  PQ_TURNING_ON,
+} from "../../../apps/extension/src/background/accounts/pq-guard";
 import type { RuntimeRpc } from "../../../apps/extension/src/background/runtime/runtime-rpc";
 
+const PASS = "correct horse battery staple";
 const protectedId = "SN_SEPOLIA:0x1";
+const SIGNER = { mode: 1, origin: "upgraded", publicKey: ["0x1", "0x2"], scheme: 1 } as const;
 
 const accountFor = (id: string, accountContractType = "openzeppelin") => ({
   accountContractType,
@@ -25,61 +35,196 @@ const accountFor = (id: string, accountContractType = "openzeppelin") => ({
   networkId: "SN_SEPOLIA",
 });
 
+const starkSigner = async () => ({ r: "0xr", s: "0xs" });
 const input = (id: string, accountContractType = "openzeppelin") =>
-  ({ account: accountFor(id, accountContractType), calls: [{}] }) as unknown as InvokeInput;
-
-const signingDeps = (signed: string[] = []): PqSigningDeps =>
   ({
-    // Nothing else is protected on chain.
-    chain: async () => ({ key: [], state: { status: "unprotected" } }),
+    account: accountFor(id, accountContractType),
+    calls: [{}],
+    signHash: starkSigner,
+  }) as unknown as InvokeInput;
+
+const signingDeps = (
+  options: {
+    readonly chainReads?: string[];
+    readonly chainProtected?: boolean;
+    readonly signed?: string[];
+    readonly recorded?: Record<string, typeof SIGNER>;
+  } = {},
+): PqSigningDeps => {
+  const recorded: Record<string, typeof SIGNER> = options.recorded ?? { [protectedId]: SIGNER };
+  return {
+    chain: async (_urls: unknown, address: string) => {
+      options.chainReads?.push(address);
+      return options.chainProtected
+        ? { key: SIGNER.publicKey, state: { mode: 1, scheme: 1, status: "protected" } }
+        : { key: [], state: { status: "unprotected" } };
+    },
+    locks: createPqActivationLocks(),
     preferencesStore: { read: async () => ({}) },
     wallet: {
-      readPqPending: async () => ({}),
-      readPqSigners: async () => ({
-        [protectedId]: { mode: 1, origin: "upgraded", publicKey: ["0x1", "0x2"], scheme: 1 },
-      }),
+      readPqState: async ({ accountId }: { accountId: string }) =>
+        recorded[accountId] ? { signer: recorded[accountId] } : {},
+      recordPqSigner: async ({
+        accountId,
+        signer,
+      }: {
+        accountId: string;
+        signer: typeof SIGNER;
+      }) => {
+        recorded[accountId] = signer;
+        return true;
+      },
       signAccountHash: async ({ messageHash }: { messageHash: string }) => {
-        signed.push(messageHash);
+        options.signed?.push(messageHash);
         return ["1", "1", "0xr", "0xs"];
       },
     },
-  }) as unknown as PqSigningDeps;
-
-const harness = (passphrase: string | null) => {
-  const seen: InvokeInput[] = [];
-  const rpc = {
-    estimateInvokeFee: async (value: InvokeInput) => {
-      seen.push(value);
-      return { overallFee: "1", unit: "FRI" };
-    },
-    submitInvokeTransaction: async (value: InvokeInput) => {
-      seen.push(value);
-      return { deploymentTransactionHash: null, transactionHash: "0x9" };
-    },
-  } as unknown as RuntimeRpc;
-  const signed: string[] = [];
-  const session = { generation: () => 1, isUnlocked: () => true, peekPassphrase: () => passphrase };
-  return { rpc: withPostQuantumSigning(rpc, signingDeps(signed), session), seen, signed };
+  } as unknown as PqSigningDeps;
 };
 
-describe("withPostQuantumSigning", () => {
-  test("a protected account is estimated and signed with its post-quantum signer", async () => {
-    const { rpc, seen, signed } = harness("correct horse battery staple");
+const session = (passphrase: string | null) => ({
+  generation: () => 1,
+  isUnlocked: () => true,
+  peekPassphrase: () => passphrase,
+});
+
+const harness = (deps: PqSigningDeps, passphrase: string | null = PASS) => {
+  const seen: Record<string, unknown>[] = [];
+  const record = async (value: Record<string, unknown>) => {
+    seen.push(value);
+    if (typeof value["signHash"] === "function" && !value["pq"]) {
+      await (value["signHash"] as (hash: string) => Promise<unknown>)("0xabc");
+    }
+    return { transactionHash: "0x9" };
+  };
+  const rpc = {
+    estimateInvokeFee: record,
+    getTokenBalances: () => "sync read",
+    submitAccountDeployment: record,
+    submitDeclareTransaction: record,
+    submitErc20Transfer: record,
+    submitInvokeTransaction: record,
+  } as unknown as RuntimeRpc;
+  return { rpc: withPostQuantumSigning(rpc, deps, session(passphrase)), seen };
+};
+
+describe("a protected account", () => {
+  test("invoke and Send are estimated and signed with its post-quantum signer", async () => {
+    const signed: string[] = [];
+    const { rpc, seen } = harness(signingDeps({ signed }));
     await rpc.estimateInvokeFee(input(protectedId));
     await rpc.submitInvokeTransaction(input(protectedId));
-    expect(seen.map((value) => value.pq?.scheme)).toEqual([1, 1]);
-    expect(await seen[1]?.pq?.signAccountHash("0xabc")).toEqual(["1", "1", "0xr", "0xs"]);
+    await rpc.submitErc20Transfer(input(protectedId) as never);
+    const pq = seen.map((value) => (value["pq"] as InvokeInput["pq"])?.scheme);
+    expect(pq).toEqual([1, 1, 1]);
+    expect(await (seen[2]?.["pq"] as InvokeInput["pq"])?.signAccountHash("0xabc")).toEqual([
+      "1",
+      "1",
+      "0xr",
+      "0xs",
+    ]);
     expect(signed).toEqual(["0xabc"]);
   });
 
-  test("other accounts, other families and a locked session are untouched", async () => {
-    const unlocked = harness("correct horse battery staple");
-    await unlocked.rpc.submitInvokeTransaction(input("SN_SEPOLIA:0x2"));
-    await unlocked.rpc.submitInvokeTransaction(input(protectedId, "argent"));
-    expect(unlocked.seen.map((value) => value.pq)).toEqual([undefined, undefined]);
-    const locked = harness(null);
-    await locked.rpc.submitInvokeTransaction(input(protectedId));
-    expect(locked.seen[0]?.pq).toBeUndefined();
+  test("a lane that cannot carry its signer is refused, never signed Stark-only", async () => {
+    const { rpc, seen } = harness(signingDeps());
+    await expect(rpc.submitDeclareTransaction(input(protectedId) as never)).rejects.toThrow(
+      PQ_LANE_UNAVAILABLE,
+    );
+    await expect(rpc.submitAccountDeployment(input(protectedId) as never)).rejects.toThrow(
+      PQ_LANE_UNAVAILABLE,
+    );
+    expect(seen).toEqual([]);
+  });
+});
+
+describe("an ordinary account", () => {
+  test("signs Stark with no chain read, and reads are forwarded as they were", async () => {
+    const chainReads: string[] = [];
+    const { rpc, seen } = harness(signingDeps({ chainReads, recorded: {} }));
+    await rpc.submitErc20Transfer(input("SN_SEPOLIA:0x2") as never);
+    await rpc.submitInvokeTransaction(input(protectedId, "argent"));
+    expect(seen.map((value) => value["pq"])).toEqual([undefined, undefined]);
+    // The background reconcile may read once; the signature never waits on it.
+    expect(chainReads.filter((address) => address === "0x2").length).toBeLessThanOrEqual(1);
+    expect(rpc.getTokenBalances({} as never)).toBe("sync read" as never);
+  });
+
+  test("aborts at the signing boundary when a turn-on starts mid-flight", async () => {
+    const deps = signingDeps({ recorded: {} });
+    let release = () => {};
+    const rpc = withPostQuantumSigning(
+      {
+        submitInvokeTransaction: async (value: InvokeInput) => {
+          // A turn-on for the same account begins while this one is in flight.
+          release = (deps.locks as ReturnType<typeof createPqActivationLocks>).begin(
+            "SN_SEPOLIA:0x2",
+            {},
+          );
+          await value.signHash("0xabc");
+          return { transactionHash: "0x9" };
+        },
+      } as unknown as RuntimeRpc,
+      deps,
+      session(PASS),
+    );
+    await expect(rpc.submitInvokeTransaction(input("SN_SEPOLIA:0x2"))).rejects.toThrow(
+      PQ_TURNING_ON,
+    );
+    release();
+  });
+
+  test("a failure that reveals protection records the signer and asks for a fresh review", async () => {
+    const deps = signingDeps({ chainProtected: true, recorded: {} });
+    const rpc = withPostQuantumSigning(
+      {
+        submitInvokeTransaction: async () => {
+          throw new Error("Account validation failed");
+        },
+      } as unknown as RuntimeRpc,
+      deps,
+      session(PASS),
+    );
+    await expect(rpc.submitInvokeTransaction(input("SN_SEPOLIA:0x2"))).rejects.toThrow(
+      PQ_REVIEW_AGAIN,
+    );
+  });
+
+  test("a failure on an account the chain shows unprotected keeps its own error", async () => {
+    const rpc = withPostQuantumSigning(
+      {
+        submitInvokeTransaction: async () => {
+          throw new Error("insufficient balance");
+        },
+      } as unknown as RuntimeRpc,
+      signingDeps({ recorded: {} }),
+      session(PASS),
+    );
+    await expect(rpc.submitInvokeTransaction(input("SN_SEPOLIA:0x2"))).rejects.toThrow(
+      "insufficient balance",
+    );
+  });
+});
+
+describe("a turn-on in progress", () => {
+  test("blocks every signing lane, while the turn-on's own signer goes through", async () => {
+    const deps = signingDeps({ recorded: {} });
+    const { rpc, seen } = harness(deps);
+    // Its own signer: a distinct closure, as signerForContext makes per call.
+    const own: InvokeInput = {
+      ...input("SN_SEPOLIA:0x2"),
+      signHash: async () => ({ r: "0x1", s: "0x2" }),
+    } as unknown as InvokeInput;
+    const release = (deps.locks as ReturnType<typeof createPqActivationLocks>).begin(
+      "SN_SEPOLIA:0x2",
+      own.signHash,
+    );
+    await expect(rpc.submitErc20Transfer(input("SN_SEPOLIA:0x2") as never)).rejects.toThrow(
+      PQ_TURNING_ON,
+    );
+    await rpc.submitInvokeTransaction(own);
+    expect(seen).toHaveLength(1);
+    release();
   });
 });
 
@@ -88,20 +233,22 @@ describe("protectedAccountSigner (SNIP-12 and SNIP-9)", () => {
     const signer = await protectedAccountSigner(
       signingDeps(),
       accountFor(protectedId) as never,
-      "correct horse battery staple",
+      PASS,
     );
     expect(await signer?.("0x5")).toEqual(["1", "1", "0xr", "0xs"]);
   });
 
   test("any other account keeps its Stark signer", async () => {
     for (const account of [accountFor("SN_SEPOLIA:0x2"), accountFor(protectedId, "argent")]) {
-      expect(
-        await protectedAccountSigner(
-          signingDeps(),
-          account as never,
-          "correct horse battery staple",
-        ),
-      ).toBeNull();
+      expect(await protectedAccountSigner(signingDeps(), account as never, PASS)).toBeNull();
     }
+  });
+
+  test("a turn-on in progress refuses rather than give a Stark signer", async () => {
+    const deps = signingDeps({ recorded: {} });
+    (deps.locks as ReturnType<typeof createPqActivationLocks>).begin("SN_SEPOLIA:0x2", {});
+    await expect(
+      protectedAccountSigner(deps, accountFor("SN_SEPOLIA:0x2") as never, PASS),
+    ).rejects.toThrow(PQ_TURNING_ON);
   });
 });

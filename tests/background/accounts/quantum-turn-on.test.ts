@@ -19,7 +19,7 @@ import type { KmsPort } from "@bramble/vault/kms-port";
 import { createWalletVaultService } from "@bramble/vault/service";
 import {
   PQ_TURNING_ON,
-  requiredPqSigner,
+  signingPolicy,
 } from "../../../apps/extension/src/background/accounts/pq-guard";
 import {
   handleQuantumOps,
@@ -126,12 +126,19 @@ describe("turning quantum protection on", () => {
     const s = await setup();
     expect(await s.turnOn()).toEqual({ ok: true, transactionHash: TX });
     expect((await s.service.readPqPending(PASS))[s.account.id]?.transactionHash).toBe(TX);
-    await expect(requiredPqSigner(s.guard, s.account, PASS)).rejects.toThrow(PQ_TURNING_ON);
+    expect(await signingPolicy(s.guard, s.account, PASS)).toEqual({
+      kind: "blocked",
+      reason: PQ_TURNING_ON,
+    });
+    // The vault itself refuses a bare Stark signature while it is pending.
+    await expect(
+      s.service.signHash({ accountId: s.account.id, messageHash: "0x5", vaultPassphrase: PASS }),
+    ).rejects.toThrow("quantum protection");
 
     s.world.protectedOnChain = true;
     s.world.chainKey = await s.ourKey();
-    const signer = await requiredPqSigner(s.guard, s.account, PASS);
-    expect(signer?.scheme).toBe(1);
+    const policy = await signingPolicy(s.guard, s.account, PASS);
+    expect(policy.kind === "pq" && policy.signer.scheme).toBe(1);
     expect((await s.service.readPqPending(PASS))[s.account.id]).toBeUndefined();
     expect((await s.service.readPqSigners(PASS))[s.account.id]?.origin).toBe("upgraded");
   });
@@ -140,7 +147,7 @@ describe("turning quantum protection on", () => {
     const s = await setup();
     await s.turnOn();
     s.world.txStatus = "reverted";
-    expect(await requiredPqSigner(s.guard, s.account, PASS)).toBeNull();
+    expect((await signingPolicy(s.guard, s.account, PASS)).kind).toBe("stark");
     expect((await s.service.readPqPending(PASS))[s.account.id]).toBeUndefined();
   });
 

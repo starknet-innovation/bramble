@@ -1,113 +1,216 @@
 /**
- * Post-quantum signing for every invoke lane (issue 1140).
+ * Post-quantum signing for every runtime RPC call that signs for an own
+ * account (issue 1140): the one chokepoint between a lane and the chain.
  *
- * Wraps the runtime RPC so that an invoke from a protected account — one the
- * vault has a recorded post-quantum signer for — is estimated with that
- * signer's validation gas and signed by the vault's full account signer
- * (`[1, scheme, (r, s)?, ...pq]`). Send, swap, staking and dapp invokes all
- * reach the chain through these two calls, so none of them can send the
- * Stark-only signature a protected account refuses.
+ * Every method of the runtime RPC is wrapped generically: a call whose input
+ * carries an `account` and a `signHash` resolves the account's signing policy
+ * (`./pq-guard`) before anything is estimated or signed.
  *
- * The signer is recorded only after the chain confirmed protection, so the
- * turn-on transaction itself stays Stark-signed; from its broadcast until the
- * chain settles it, the account signs nothing (see `./pq-guard`). A vault or
- * chain that cannot be read is not guessed around: the lookup fails and the
- * invoke is refused. The unlock passphrase is read from the session at each
- * signature and never stored here.
+ * - "pq": a method that can carry a post-quantum signer ({@link PQ_SIGNING_METHODS})
+ *   gets it, so the transaction is priced with its validation gas and signed
+ *   `[1, scheme, (r, s)?, ...pq]`; any other method is refused. It never
+ *   signs Stark-only.
+ * - "blocked": a turn-on is pending or starting; refused with its copy.
+ * - "stark": unchanged, with no chain read. Its signer re-checks the
+ *   account's turn-on generation at the signing boundary, so an operation in
+ *   flight when a turn-on starts aborts. If the call then fails and the chain
+ *   shows the account protected with this phrase's key, the signer is
+ *   recorded and the caller is asked to review again; nothing is resubmitted
+ *   at a fee the reader did not see.
+ *
+ * The vault backs every branch: it refuses a bare `[r, s]` for any account
+ * with a signer or a pending turn-on. Nested RPC surfaces (multisig, STRK20)
+ * are not wrapped; a protected account's key reaching them is refused there.
  */
 import { WalletError } from "@bramble/core/errors";
+import { isRecord } from "@bramble/core/json";
 import type { InvokeInput } from "@bramble/starknet/rpc-submit";
+import { systemClock } from "@bramble/transactions/activity";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
+import { pqAccountClassHash } from "@bramble/wallet-model/post-quantum";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
 import type { PassiveUnlockSession } from "../runtime/session";
-import { type PqGuardDeps, requiredPqSigner } from "./pq-guard";
+import { PQ_ACTIVATION_LOCKS, PQ_TURNING_ON } from "./pq-activation-lock";
+import {
+  canBeProtected,
+  type GuardedAccount,
+  PQ_REVIEW_AGAIN,
+  type PqGuardDeps,
+  reconcileProtected,
+  requireSignable,
+  signingPolicy,
+} from "./pq-guard";
 import type { WalletStatusReader } from "./wallet-reader";
 
-/** The guard's collaborators plus the vault's account signer. */
+/** Refusal for a lane that cannot carry a post-quantum signer. */
+export const PQ_LANE_UNAVAILABLE = "This action isn't available with quantum protection.";
+
+/**
+ * The runtime RPC methods that carry a post-quantum signer through to the
+ * signature. Every other signing method is refused for a protected account.
+ */
+export const PQ_SIGNING_METHODS: ReadonlySet<string> = new Set([
+  "estimateInvokeFee",
+  "submitErc20Transfer",
+  "submitInvokeTransaction",
+]);
+
+/** How often, at most, an own account is reconciled in the background. */
+const RECONCILE_INTERVAL_MS = 10 * 60_000;
+
+/** The policy's collaborators plus the vault's account signer. */
 export type PqSigningDeps = Omit<PqGuardDeps, "wallet"> & {
   readonly wallet: PqGuardDeps["wallet"] & Pick<WalletStatusReader, "signAccountHash">;
 };
 
-const withSigner = async (
-  input: InvokeInput,
+type SigningInput = {
+  readonly account: GuardedAccount & Pick<AccountRef, "id">;
+  readonly pq?: InvokeInput["pq"];
+  readonly signHash: InvokeInput["signHash"];
+};
+
+const isSigningInput = (value: unknown): value is SigningInput =>
+  isRecord(value) &&
+  isRecord(value["account"]) &&
+  typeof value["account"]["id"] === "string" &&
+  isRecord(value["account"]["derivation"]) &&
+  typeof value["signHash"] === "function";
+
+const fullSigner = (
   deps: PqSigningDeps,
+  accountId: string,
   session: PassiveUnlockSession,
-): Promise<InvokeInput> => {
-  const { account } = input;
-  if (input.pq || account.accountContractType !== "openzeppelin") {
-    return input;
-  }
-  const vaultPassphrase = session.peekPassphrase();
-  if (vaultPassphrase === null) {
-    return input;
-  }
-  const signer = await requiredPqSigner(deps, account, vaultPassphrase);
+): ((messageHash: string) => Promise<readonly string[]>) => {
   const signAccountHash = deps.wallet.signAccountHash;
-  if (!signer) {
-    return input;
-  }
-  if (!signAccountHash) {
+  if (!signAccountHash)
     throw new WalletError("Quantum protection isn't available for this account");
-  }
-  return {
-    ...input,
-    pq: {
-      scheme: signer.scheme,
-      signAccountHash: (messageHash) => {
-        const current = session.peekPassphrase();
-        if (current === null) {
-          throw new WalletError("wallet locked");
-        }
-        return signAccountHash({ accountId: account.id, messageHash, vaultPassphrase: current });
-      },
-    },
+  return (messageHash) => {
+    const current = session.peekPassphrase();
+    if (current === null) throw new WalletError("wallet locked");
+    return signAccountHash({ accountId, messageHash, vaultPassphrase: current });
   };
 };
 
+// The Stark signer, aborted if a turn-on started since the policy was read.
+const generationChecked = (
+  deps: PqSigningDeps,
+  input: SigningInput,
+  generation: number,
+): InvokeInput["signHash"] => {
+  const locks = deps.locks ?? PQ_ACTIVATION_LOCKS;
+  const id = input.account.id;
+  const current = () => {
+    if (locks.generation(id) !== generation || locks.isActivating(id)) {
+      throw new WalletError(PQ_TURNING_ON);
+    }
+  };
+  const checked: InvokeInput["signHash"] = async (messageHash) => {
+    current();
+    const signature = await input.signHash(messageHash);
+    current();
+    return signature;
+  };
+  return checked;
+};
+
+const lastReconcile = new Map<string, number>();
+
+// Best effort, never awaited: an own account upgraded elsewhere gets its
+// signer recorded before the network has to refuse a Stark signature.
+const reconcileInBackground = (
+  deps: PqSigningDeps,
+  account: GuardedAccount,
+  passphrase: string,
+) => {
+  if (!canBeProtected(account) || pqAccountClassHash(account.networkId) === null) return;
+  const now = (deps.now ?? systemClock)();
+  const last = lastReconcile.get(account.id);
+  if (last !== undefined && now - last < RECONCILE_INTERVAL_MS) return;
+  lastReconcile.set(account.id, now);
+  void reconcileProtected(deps, account, passphrase);
+};
+
+const signedCall = async <T>(
+  name: string,
+  call: (input: SigningInput) => Promise<T>,
+  input: SigningInput,
+  deps: PqSigningDeps,
+  session: PassiveUnlockSession,
+): Promise<T> => {
+  const vaultPassphrase = session.peekPassphrase();
+  const locks = deps.locks ?? PQ_ACTIVATION_LOCKS;
+  // Locked: the signer itself refuses. The turn-on holding the account's lock
+  // signs its own [upgrade, initialize_pq] Stark-only, as it must.
+  if (vaultPassphrase === null || input.pq || locks.isExempt(input.account.id, input.signHash)) {
+    return call(input);
+  }
+  const policy = requireSignable(await signingPolicy(deps, input.account, vaultPassphrase));
+  if (policy.kind === "pq") {
+    if (!PQ_SIGNING_METHODS.has(name)) throw new WalletError(PQ_LANE_UNAVAILABLE);
+    return call({
+      ...input,
+      pq: {
+        scheme: policy.signer.scheme,
+        signAccountHash: fullSigner(deps, input.account.id, session),
+      },
+    });
+  }
+  reconcileInBackground(deps, input.account, vaultPassphrase);
+  try {
+    return await call({ ...input, signHash: generationChecked(deps, input, policy.generation) });
+  } catch (error) {
+    const ours = error instanceof WalletError && error.message === PQ_TURNING_ON;
+    if (!ours && (await reconcileProtected(deps, input.account, vaultPassphrase))) {
+      throw new WalletError(PQ_REVIEW_AGAIN);
+    }
+    throw error;
+  }
+};
+
 /**
- * The runtime RPC with protected accounts' invokes estimated and signed
- * post-quantum. Each invoke from an own account is first settled by
- * {@link requiredPqSigner}, which refuses rather than sign Stark-only for an
- * account the chain shows protected or a turn-on that is still pending.
+ * The runtime RPC with every own-account signing call settled by the signing
+ * policy; see the module comment. Methods whose input is not a signing input
+ * (reads, nested surfaces) are forwarded untouched, synchronously if they were.
  */
 export const withPostQuantumSigning = (
   rpc: RuntimeRpc,
   deps: Omit<PqSigningDeps, "runtimeRpc">,
   session: PassiveUnlockSession,
 ): RuntimeRpc => {
-  const guarded = { ...deps, runtimeRpc: rpc };
-  return {
-    ...rpc,
-    estimateInvokeFee: async (input) =>
-      rpc.estimateInvokeFee(await withSigner(input, guarded, session)),
-    submitInvokeTransaction: async (input) =>
-      rpc.submitInvokeTransaction(await withSigner(input, guarded, session)),
-  };
+  const policyDeps: PqSigningDeps = { ...deps, runtimeRpc: rpc };
+  const wrapped: Record<string, unknown> = { ...rpc };
+  for (const [name, method] of Object.entries(rpc)) {
+    if (typeof method !== "function") continue;
+    const forward = method as (...args: unknown[]) => unknown;
+    wrapped[name] = (input: unknown, ...rest: unknown[]) =>
+      isSigningInput(input)
+        ? signedCall(
+            name,
+            async (next) => forward.call(rpc, next, ...rest),
+            input,
+            policyDeps,
+            session,
+          )
+        : forward.call(rpc, input, ...rest);
+  }
+  return wrapped as RuntimeRpc;
 };
 
 /**
- * The full account signer of a protected account, or null for any other
- * account. Off-chain signatures a dapp or relayer later checks against the
+ * The full account signer of a protected account, or null for an account
+ * that signs Stark. Off-chain signatures a dapp or relayer checks against the
  * account (SNIP-12 typed data, SNIP-9 outside execution) use it in place of
- * the bare `[r, s]`, which a protected account's `is_valid_signature`
- * refuses. Settled by {@link requiredPqSigner} first, so an account protected
- * on chain but not yet recorded, or with a turn-on pending, never gets `[r, s]`.
+ * the bare `[r, s]`. Throws the policy's refusal while a turn-on is pending.
  */
 export const protectedAccountSigner = async (
   deps: PqSigningDeps,
-  account: Parameters<typeof requiredPqSigner>[1] & Pick<AccountRef, "id">,
+  account: GuardedAccount & Pick<AccountRef, "id">,
   vaultPassphrase: string,
 ): Promise<((messageHash: string) => Promise<readonly string[]>) | null> => {
-  if (account.accountContractType !== "openzeppelin") {
-    return null;
-  }
-  const signer = await requiredPqSigner(deps, account, vaultPassphrase);
+  const policy = requireSignable(await signingPolicy(deps, account, vaultPassphrase));
+  if (policy.kind !== "pq") return null;
   const signAccountHash = deps.wallet.signAccountHash;
-  if (!signer) {
-    return null;
-  }
-  if (!signAccountHash) {
+  if (!signAccountHash)
     throw new WalletError("Quantum protection isn't available for this account");
-  }
   return (messageHash) => signAccountHash({ accountId: account.id, messageHash, vaultPassphrase });
 };

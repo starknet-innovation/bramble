@@ -1,22 +1,22 @@
 /**
- * Which signer an own account must sign with (issue 1140), settled against the
- * chain before any signature.
+ * Which signer an own account signs with (issue 1140): the one signing
+ * policy every own-account signature resolves through.
  *
- * - A recorded post-quantum signer with no turn-on pending is used as is, with
- *   no chain read.
- * - With nothing recorded, on a network that has the post-quantum class, the
- *   chain is read: an account protected with this phrase's key (upgraded on
- *   another device, or restored before its signer was known) has the signer
- *   recorded and used; one protected by any other key is refused. It is never
- *   signed for Stark-only.
- * - A turn-on that was broadcast but not settled blocks every signature until
- *   the chain shows it: confirmed, the signer is recorded; reverted, rejected,
- *   or never accepted within {@link PQ_PENDING_TTL_MS}, it is dropped and the
- *   account is unprotected again.
+ * - Nothing recorded and no turn-on pending: Stark, with NO chain read, as
+ *   before quantum protection existed. A protected account the vault has not
+ *   recorded yet (upgraded on another device) is caught when the network
+ *   refuses the Stark signature: {@link reconcileProtected} records its
+ *   signer, and the caller asks for a fresh review.
+ * - A recorded signer and no turn-on pending: that signer, no chain read.
+ * - A turn-on pending, or starting: nothing signs until it is settled. It
+ *   settles only on what the chain shows: protected with the pending key
+ *   (the signer is recorded), or the turn-on reverted or rejected (dropped).
+ *   Age never settles it; an old one asks the reader to try again later.
  *
- * Refusals throw a WalletError with reader copy. A chain that cannot be read
- * refuses rather than guessing. Independent of the `pq.accounts` flag, which
- * gates UI only.
+ * The vault backs this: it refuses a bare `[r, s]` for any account with a
+ * signer or a pending turn-on, whatever path asks. Settlement writes are
+ * compare-and-set on the pending hash, and a conflict re-reads and decides
+ * again. Independent of the `pq.accounts` flag, which gates UI only.
  */
 import { WalletError } from "@bramble/core/errors";
 import type { WalletPreferencesStore } from "@bramble/settings/preferences";
@@ -29,20 +29,26 @@ import { withRpcFallback } from "@bramble/starknet/provider";
 import { systemClock } from "@bramble/transactions/activity";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
 import { STARKNET_NETWORKS, sameFelt } from "@bramble/wallet-model/networks";
-import { type PqSignerRef, pqAccountClassHash } from "@bramble/wallet-model/post-quantum";
+import {
+  type PqSignerRef,
+  pqAccountClassHash,
+  samePqPublicKey,
+} from "@bramble/wallet-model/post-quantum";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
 import { networkRpcUrls } from "../runtime/runtime-state";
+import { PQ_ACTIVATION_LOCKS, PQ_TURNING_ON, type PqActivationLocks } from "./pq-activation-lock";
 import type { WalletStatusReader } from "./wallet-reader";
 
-/** How long a broadcast turn-on may stay unaccepted before it is dropped. */
-export const PQ_PENDING_TTL_MS = 30 * 60_000;
+export { PQ_TURNING_ON };
 
-/** Refusal while a broadcast turn-on is not yet settled. */
-export const PQ_TURNING_ON = "Quantum protection is still turning on. Try again in a minute.";
-/** Refusal for an account protected by a key this wallet does not hold. */
-export const PQ_FOREIGN_KEY = "This account is protected by a key this wallet doesn't hold.";
-/** Refusal when the chain cannot be read to settle the account's protection. */
+/** After this long unsettled, a pending turn-on asks to be checked later. */
+export const PQ_PENDING_TTL_MS = 30 * 60_000;
+/** Refusal when the chain cannot be read to settle a pending turn-on. */
 export const PQ_UNCONFIRMED = "Couldn't confirm this account's quantum protection. Try again.";
+/** Refusal for a turn-on that stayed unsettled past {@link PQ_PENDING_TTL_MS}. */
+export const PQ_NOT_CONFIRMED_YET = "Quantum protection isn't confirmed yet. Try again later.";
+/** A Stark signature refused because the account turned out protected. */
+export const PQ_REVIEW_AGAIN = "This account now has quantum protection. Review it again.";
 
 /** What the chain says about an account: its state and the key it holds. */
 export type QuantumChainRead = (
@@ -61,103 +67,172 @@ export const readQuantumChain: QuantumChainRead = (rpcUrls, address, pqClassHash
     };
   });
 
-/** Collaborators of {@link requiredPqSigner}; `chain` and `now` default to production. */
+/** Collaborators of {@link signingPolicy}; `chain`, `locks` and `now` default to production. */
 export type PqGuardDeps = {
   readonly chain?: QuantumChainRead;
+  readonly locks?: PqActivationLocks;
   readonly now?: () => number;
   readonly preferencesStore: Pick<WalletPreferencesStore, "read">;
-  /** Absent in narrow callers: anything that would need it then refuses. */
-  readonly runtimeRpc?: Pick<RuntimeRpc, "getDeploymentStatus" | "getTransactionStatuses">;
-  readonly wallet: Pick<
-    WalletStatusReader,
-    "clearPqPending" | "readPqPending" | "readPqSigners" | "recordPqSigner"
-  >;
+  /** Absent in narrow callers: a pending turn-on then stays blocked. */
+  readonly runtimeRpc?: Pick<RuntimeRpc, "getTransactionStatuses">;
+  readonly wallet: Pick<WalletStatusReader, "clearPqPending" | "readPqState" | "recordPqSigner">;
 };
 
-type GuardedAccount = Pick<
+/** An own account as the policy reads it. */
+export type GuardedAccount = Pick<
   AccountRef,
   "accountContractType" | "address" | "classHash" | "derivation" | "id" | "networkId"
 >;
 
-const canBeProtected = (account: GuardedAccount): boolean =>
+/** How an own account signs right now. */
+export type SigningPolicy =
+  | { readonly kind: "stark"; readonly generation: number }
+  | { readonly kind: "pq"; readonly signer: PqSignerRef }
+  | { readonly kind: "blocked"; readonly reason: string };
+
+/** Whether this wallet can protect `account` at all (own OpenZeppelin ladder). */
+export const canBeProtected = (account: GuardedAccount): boolean =>
   account.accountContractType === "openzeppelin" && account.derivation.kind === "starknet-bip44";
 
-// The chain's view, with a plain account the chain shows undeployed counted
-// as unprotected (it cannot have been upgraded). Anything unreadable refuses.
-const readChain = async (
-  deps: PqGuardDeps,
-  account: GuardedAccount,
-  rpcUrls: readonly string[],
-  pqClass: string,
-) => {
-  try {
-    return await (deps.chain ?? readQuantumChain)(rpcUrls, account.address, pqClass);
-  } catch {
-    const deployed = await deps.runtimeRpc
-      ?.getDeploymentStatus({ accountAddress: account.address, rpcUrls })
-      .catch(() => null);
-    if (deployed === false) return { key: [], state: { status: "unprotected" } } as const;
-    throw new WalletError(PQ_UNCONFIRMED);
-  }
-};
+const rpcUrlsFor = async (deps: PqGuardDeps, account: GuardedAccount) =>
+  networkRpcUrls(STARKNET_NETWORKS[account.networkId], await deps.preferencesStore.read());
 
-// A turn-on the chain does not show yet: dropped once it reverted, was
-// rejected or expired; otherwise every signature waits for it.
-const settleUnseenTurnOn = async (
+const originOf = (account: GuardedAccount, pqClass: string): PqSignerRef["origin"] =>
+  sameFelt(account.classHash, pqClass) ? "created" : "upgraded";
+
+type Pending = { readonly since: number; readonly transactionHash: string } & Pick<
+  PqSignerRef,
+  "mode" | "publicKey" | "scheme"
+>;
+
+// Settles one pending turn-on against the chain. "retry" after a write that
+// changed nothing (compare-and-set lost to a newer record) or that settled it.
+const settle = async (
   deps: PqGuardDeps,
   account: GuardedAccount,
   vaultPassphrase: string,
-  pending: { readonly since: number; readonly transactionHash: string },
-  rpcUrls: readonly string[],
-): Promise<void> => {
+  pending: Pending,
+): Promise<"retry" | SigningPolicy> => {
+  const pqClass = pqAccountClassHash(account.networkId);
+  if (pqClass === null) return { kind: "blocked", reason: PQ_UNCONFIRMED };
+  const rpcUrls = await rpcUrlsFor(deps, account);
+  const chain = await (deps.chain ?? readQuantumChain)(rpcUrls, account.address, pqClass).catch(
+    () => null,
+  );
+  if (chain === null) return { kind: "blocked", reason: PQ_UNCONFIRMED };
+  const { state } = chain;
+  if (state.status === "protected") {
+    const matches =
+      state.scheme === pending.scheme &&
+      state.mode === pending.mode &&
+      samePqPublicKey(chain.key, pending.publicKey);
+    if (!matches) return { kind: "blocked", reason: PQ_UNCONFIRMED };
+    const signer = {
+      mode: state.mode,
+      origin: originOf(account, pqClass),
+      publicKey: chain.key,
+      scheme: state.scheme,
+    };
+    await deps.wallet.recordPqSigner?.({
+      accountId: account.id,
+      pendingHash: pending.transactionHash,
+      signer,
+      vaultPassphrase,
+    });
+    return "retry";
+  }
   const statuses = await deps.runtimeRpc
     ?.getTransactionStatuses({ hashes: [pending.transactionHash], rpcUrls })
     .catch(() => null);
   const status = statuses?.[pending.transactionHash]?.status;
-  const expired = (deps.now ?? systemClock)() - pending.since > PQ_PENDING_TTL_MS;
-  if (status !== "rejected" && status !== "reverted" && !expired) {
-    throw new WalletError(PQ_TURNING_ON);
+  if (status === "rejected" || status === "reverted") {
+    await deps.wallet.clearPqPending?.({
+      accountId: account.id,
+      transactionHash: pending.transactionHash,
+      vaultPassphrase,
+    });
+    return "retry";
   }
-  await deps.wallet.clearPqPending?.({
-    accountId: account.id,
-    transactionHash: pending.transactionHash,
-    vaultPassphrase,
-  });
+  const old = (deps.now ?? systemClock)() - pending.since > PQ_PENDING_TTL_MS;
+  return { kind: "blocked", reason: old ? PQ_NOT_CONFIRMED_YET : PQ_TURNING_ON };
 };
 
+const MAX_DECISIONS = 3;
+
 /**
- * The signer `account` must sign with: its post-quantum signer, or null for
- * an account that is not protected. Throws a WalletError to refuse; see the
- * module comment for when.
+ * The signing policy of `account` right now; see the module comment. Reads
+ * the vault once per decision and the chain only to settle a pending
+ * turn-on. Never throws for a refusal: it answers "blocked" with reader copy.
  */
-export const requiredPqSigner = async (
+export const signingPolicy = async (
   deps: PqGuardDeps,
   account: GuardedAccount,
   vaultPassphrase: string,
-): Promise<PqSignerRef | null> => {
-  if (!canBeProtected(account) || !deps.wallet.readPqSigners) return null;
-  const recorded = (await deps.wallet.readPqSigners(vaultPassphrase))[account.id];
-  const pending = (await deps.wallet.readPqPending?.(vaultPassphrase))?.[account.id];
-  if (recorded && !pending) return recorded;
-  const pqClass = pqAccountClassHash(account.networkId);
-  if (pqClass === null) return recorded ?? null;
-  const preferences = await deps.preferencesStore.read();
-  const rpcUrls = networkRpcUrls(STARKNET_NETWORKS[account.networkId], preferences);
-  const chain = await readChain(deps, account, rpcUrls, pqClass);
-  if (chain.state.status !== "protected") {
-    if (pending) await settleUnseenTurnOn(deps, account, vaultPassphrase, pending, rpcUrls);
-    return recorded ?? null;
+): Promise<SigningPolicy> => {
+  const locks = deps.locks ?? PQ_ACTIVATION_LOCKS;
+  const readState = deps.wallet.readPqState;
+  if (!canBeProtected(account) || !readState) {
+    return { generation: locks.generation(account.id), kind: "stark" };
   }
-  const signer: PqSignerRef = {
-    mode: chain.state.mode,
-    origin: sameFelt(account.classHash, pqClass) ? "created" : "upgraded",
-    publicKey: chain.key,
-    scheme: chain.state.scheme,
-  };
-  if (!deps.wallet.recordPqSigner) throw new WalletError(PQ_UNCONFIRMED);
-  // The vault re-derives this phrase's key and refuses any other.
-  await deps.wallet.recordPqSigner({ accountId: account.id, signer, vaultPassphrase }).catch(() => {
-    throw new WalletError(PQ_FOREIGN_KEY);
-  });
-  return signer;
+  for (let decision = 0; decision < MAX_DECISIONS; decision += 1) {
+    const decided = await decideOnce(deps, locks, account, vaultPassphrase, readState);
+    if (decided !== "retry") return decided;
+  }
+  return { kind: "blocked", reason: PQ_UNCONFIRMED };
+};
+
+// One decision from one vault snapshot; "retry" after a settlement write.
+const decideOnce = async (
+  deps: PqGuardDeps,
+  locks: PqActivationLocks,
+  account: GuardedAccount,
+  vaultPassphrase: string,
+  readState: NonNullable<PqGuardDeps["wallet"]["readPqState"]>,
+): Promise<"retry" | SigningPolicy> => {
+  const generation = locks.generation(account.id);
+  if (locks.isActivating(account.id)) return { kind: "blocked", reason: PQ_TURNING_ON };
+  const { pending, signer } = await readState({ accountId: account.id, vaultPassphrase });
+  if (pending !== undefined) return settle(deps, account, vaultPassphrase, pending);
+  return signer ? { kind: "pq", signer } : { generation, kind: "stark" };
+};
+
+/**
+ * Records the signer of an own account the chain shows protected with this
+ * phrase's key, when the vault has none yet. True only when the vault now
+ * holds that signer. Best effort: any failure is false, never a throw.
+ */
+export const reconcileProtected = async (
+  deps: PqGuardDeps,
+  account: GuardedAccount,
+  vaultPassphrase: string,
+): Promise<boolean> => {
+  const pqClass = pqAccountClassHash(account.networkId);
+  if (pqClass === null || !canBeProtected(account) || !deps.wallet.recordPqSigner) return false;
+  try {
+    const rpcUrls = await rpcUrlsFor(deps, account);
+    const { key, state } = await (deps.chain ?? readQuantumChain)(
+      rpcUrls,
+      account.address,
+      pqClass,
+    );
+    if (state.status !== "protected") return false;
+    const signer = {
+      mode: state.mode,
+      origin: originOf(account, pqClass),
+      publicKey: key,
+      scheme: state.scheme,
+    };
+    // The vault re-derives the key from the phrase and refuses any other.
+    return await deps.wallet.recordPqSigner({ accountId: account.id, signer, vaultPassphrase });
+  } catch {
+    return false;
+  }
+};
+
+/** Throws the policy's refusal; returns the policy otherwise. */
+export const requireSignable = (
+  policy: SigningPolicy,
+): Exclude<SigningPolicy, { kind: "blocked" }> => {
+  if (policy.kind === "blocked") throw new WalletError(policy.reason);
+  return policy;
 };
