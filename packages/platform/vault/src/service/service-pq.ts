@@ -38,6 +38,18 @@ const PQ_UNAVAILABLE = "Quantum protection isn't available for this account";
 /** Refusal for a bare `[r, s]` on a protected account or one turning on. */
 export const PQ_STARK_ONLY_REFUSAL = "This action isn't available with quantum protection.";
 
+// Compare-and-set on the pending turn-on (issue 1140). With `pendingHash`,
+// exactly that turn-on must still be pending: a settlement whose turn-on was
+// already settled (absent) or replaced (another hash) is stale and must not
+// overwrite what the vault holds now. Without it, any pending turn-on blocks.
+const isStaleRecord = (
+  current: { readonly transactionHash: string } | undefined,
+  pendingHash: string | undefined,
+): boolean =>
+  pendingHash === undefined
+    ? current !== undefined
+    : current === undefined || !sameFelt(current.transactionHash, pendingHash);
+
 type PqKms = Required<Pick<KmsPort, "derivePqPublicKey" | "signPqHash">> &
   Pick<KmsPort, "deriveStarknetKeypair" | "signStarkHash">;
 
@@ -210,17 +222,7 @@ export const vaultPqMethods = (deps: {
         throw new WalletError("Invalid quantum protection record");
       }
       const vault = await deps.readVaultSnapshot(input.vaultPassphrase);
-      // Compare-and-set on the pending turn-on. With `pendingHash`, exactly
-      // that turn-on must still be pending: a settlement whose turn-on was
-      // already settled (absent) or replaced (another hash) is stale and must
-      // not overwrite what the vault holds now. Without it, any pending
-      // turn-on blocks the write.
-      const current = vault.pqPending?.[input.accountId];
-      const stale =
-        input.pendingHash === undefined
-          ? current !== undefined
-          : current === undefined || !sameFelt(current.transactionHash, input.pendingHash);
-      if (stale) {
+      if (isStaleRecord(vault.pqPending?.[input.accountId], input.pendingHash)) {
         return false;
       }
       const { index, mnemonic } = await protectable(kms, vault, input.accountId);
