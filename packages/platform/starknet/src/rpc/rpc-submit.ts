@@ -296,6 +296,29 @@ export const postDeploymentFailure = (deploymentHash: string, error: unknown): W
  * Any later failure reports the accepted deployment hash rather than hiding a
  * durable side effect behind a generic transfer failure.
  */
+// The account that signs this invoke: the vault's full post-quantum signer for
+// a protected account, the Stark signer otherwise. `onSigned` runs after each
+// signature, before anything is sent.
+const signingAccount = (
+  provider: RpcProvider,
+  account: AccountRef,
+  pq: InvokeInput["pq"],
+  signHash: StarkHashSigner,
+  onSigned: (messageHash: string) => Promise<void>,
+): Account => {
+  const after = async <T>(messageHash: string, signature: T): Promise<T> => {
+    await onSigned(messageHash);
+    return signature;
+  };
+  return pq
+    ? pqStarknetAccount(provider, account.address, account.publicKeyX, async (messageHash) =>
+        after(messageHash, await pq.signAccountHash(messageHash)),
+      )
+    : krustyAccount(provider, account, async (messageHash) =>
+        after(messageHash, await signHash(messageHash)),
+      );
+};
+
 export const submitInvokeTransaction = async (
   {
     account,
@@ -324,19 +347,16 @@ export const submitInvokeTransaction = async (
     async (provider) => {
       const capturedTransactionHashes: string[] = [];
       const journal = invokeJournal(onSigned, account.address);
-      const capture = async <T>(messageHash: string, sign: () => Promise<T>): Promise<T> => {
-        const approvalProof = await sign();
-        capturedTransactionHashes.push(messageHash);
-        await journal.record(messageHash);
-        return approvalProof;
-      };
-      const starknetAccount = pq
-        ? pqStarknetAccount(provider, account.address, account.publicKeyX, (messageHash) =>
-            capture(messageHash, () => pq.signAccountHash(messageHash)),
-          )
-        : krustyAccount(provider, account, (messageHash) =>
-            capture(messageHash, () => signHash(messageHash)),
-          );
+      const starknetAccount = signingAccount(
+        provider,
+        account,
+        pq,
+        signHash,
+        async (messageHash) => {
+          capturedTransactionHashes.push(messageHash);
+          await journal.record(messageHash);
+        },
+      );
       const estimating = invokeEstimatingAccount(provider, account, starknetAccount);
       const deployed = await isCompatibleAccountDeployed(provider, account);
       refuseUndeployedBraavos(account, deployed);

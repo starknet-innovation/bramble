@@ -355,7 +355,10 @@ describe("feature-flag boot", () => {
       () => createMemoryStore(),
     );
     expect(reader).not.toBe(bundledFeatureFlags);
-    expect((await reader.snapshot("SN_MAIN")).flags).toEqual({ "pq.accounts": false, "swap.enabled": true });
+    expect((await reader.snapshot("SN_MAIN")).flags).toEqual({
+      "pq.accounts": false,
+      "swap.enabled": true,
+    });
   });
 });
 

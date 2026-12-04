@@ -124,9 +124,19 @@ const statusResponse = async (deps: QuantumOpsDeps): Promise<RuntimeResponse> =>
     return { ok: true, quantum: { kind: "imported", scheme: 1 } };
   }
   if (!isOwnAccount(account)) return { ok: true, quantum: { kind: "unavailable" } };
-  const recorded = (await deps.wallet.readPqSigners(vaultPassphrase))[account.id];
+  return ownAccountStatus(deps, account, vaultPassphrase, pqClass);
+};
+
+// An own OpenZeppelin account: what the chain shows, against what the vault recorded.
+const ownAccountStatus = async (
+  deps: QuantumOpsDeps,
+  account: AccountRef,
+  vaultPassphrase: string,
+  pqClass: string,
+): Promise<RuntimeResponse> => {
+  const recorded = (await deps.wallet.readPqSigners?.(vaultPassphrase))?.[account.id];
   const chain = await (deps.quantumChain ?? readChain)(
-    await rpcUrlsFor(deps, networkId),
+    await rpcUrlsFor(deps, account.networkId),
     account.address,
     pqClass,
   ).catch(() => null);
@@ -217,6 +227,18 @@ const executeResponse = async (deps: QuantumOpsDeps, id: string): Promise<Runtim
   if (account.id !== preparation.accountId || networkId !== preparation.networkId) {
     return REVIEW_AGAIN;
   }
+  return submitTurnOn(deps, context, preparation, authorized.isCurrent);
+};
+
+// Submits the frozen calls within the frozen fee and files them in Activity.
+const submitTurnOn = async (
+  deps: QuantumOpsDeps,
+  context: { readonly account: AccountRef; readonly vaultPassphrase: string },
+  preparation: Preparation,
+  isAuthorized: () => boolean,
+): Promise<RuntimeResponse> => {
+  const { account } = context;
+  const { networkId } = account;
   const record = (hash: string) =>
     recordSubmittedActivity(deps.activity, {
       accountId: account.id,
@@ -230,7 +252,7 @@ const executeResponse = async (deps: QuantumOpsDeps, id: string): Promise<Runtim
     const result = await deps.runtimeRpc.submitInvokeTransaction({
       account,
       calls: preparation.calls,
-      isAuthorized: authorized.isCurrent,
+      isAuthorized,
       onSigned: async (signed) => {
         signedHash = signed.transactionHash;
       },
