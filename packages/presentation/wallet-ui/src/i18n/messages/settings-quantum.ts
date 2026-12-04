@@ -7,6 +7,8 @@
 import type { Catalog } from "@bramble/core/i18n";
 
 const en = {
+  "settings.quantum.cancel": "Cancel",
+  "settings.quantum.confirm": "Turn on",
   "settings.quantum.create": "Create protected account",
   "settings.quantum.feeFalcon": "About 1.5 STRK per transaction",
   "settings.quantum.feeSlh": "About 0.9 STRK per transaction",
@@ -19,8 +21,10 @@ const en = {
   "settings.quantum.on": "On · {scheme}",
   "settings.quantum.schemeLabel": "Protection type",
   "settings.quantum.signing": "Signing. This takes a few seconds.",
+  "settings.quantum.submitted": "Waiting for the network to confirm.",
   "settings.quantum.title": "Quantum protection",
   "settings.quantum.turnOn": "Turn on",
+  "settings.quantum.turnedOn": "Quantum protection is on",
   "settings.quantum.unavailable": "Not available on this network yet.",
   "settings.quantum.unknown": "Status unknown. Check this account's activity before trying again.",
 } as const;
@@ -29,6 +33,8 @@ const en = {
 export const settingsQuantumMessages = {
   en,
   "zh-Hans": {
+    "settings.quantum.cancel": "取消",
+    "settings.quantum.confirm": "开启",
     "settings.quantum.create": "创建受保护账户",
     "settings.quantum.feeFalcon": "每笔交易约 1.5 STRK",
     "settings.quantum.feeSlh": "每笔交易约 0.9 STRK",
@@ -41,8 +47,10 @@ export const settingsQuantumMessages = {
     "settings.quantum.on": "已开启 · {scheme}",
     "settings.quantum.schemeLabel": "保护类型",
     "settings.quantum.signing": "正在签名，需要几秒钟。",
+    "settings.quantum.submitted": "正在等待网络确认。",
     "settings.quantum.title": "抗量子保护",
     "settings.quantum.turnOn": "开启",
+    "settings.quantum.turnedOn": "抗量子保护已开启",
     "settings.quantum.unavailable": "此网络暂不可用。",
     "settings.quantum.unknown": "状态未知。请先查看此账户的活动记录，再决定是否重试。",
   } satisfies Catalog<keyof typeof en>,

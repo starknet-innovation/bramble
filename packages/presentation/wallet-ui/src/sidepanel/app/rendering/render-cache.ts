@@ -55,6 +55,8 @@ export type RenderData = {
   connectedSites: ConnectedSitesState;
   experimentalFeatures: ExperimentalFeaturesState;
   quantumProtection: QuantumProtectionState;
+  /** Whether Settings lists Quantum protection (the `pq.accounts` flag is on). */
+  quantumRowShown: boolean;
   deployment: boolean | null;
   // NFT lanes: indexer candidates and explicit watches, each
   // re-proved on-chain, merged into the gallery snapshot.
@@ -161,6 +163,7 @@ export const emptyRenderCache = (): RenderData => ({
   connectedSites: "loading",
   experimentalFeatures: "loading",
   quantumProtection: { kind: "unavailable" },
+  quantumRowShown: false,
   deployment: null,
   signability: null,
   ...emptyActivityCache(),

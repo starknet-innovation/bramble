@@ -278,6 +278,7 @@ export const dashboard = (
   nftCoverage: NftCoverage = "none",
   experimentalFeatures: ExperimentalFeaturesState = "loading",
   quantumProtection: QuantumProtectionState = { kind: "unavailable" },
+  quantumRowShown = false,
 ): string => {
   const account = activeAccount(status);
   const currency = preferences?.displayCurrency ?? DEFAULT_CURRENCY;
@@ -425,7 +426,7 @@ export const dashboard = (
             relays,
           )
         : activeView === "settings"
-          ? settingsScreen(status, preferences)
+          ? settingsScreen(status, preferences, undefined, quantumRowShown)
           : homeScreen(
               status,
               account,

@@ -13,6 +13,7 @@ import { bindTokens } from "../../journeys/portfolio/tokens-ui";
 import { bindShadowAccounts } from "../../journeys/privacy/shadow-accounts-ui";
 import { bindExperimentalFeatures } from "../../journeys/settings/experimental-features-ui";
 import { bindConnectedSites } from "../../journeys/settings/origins-ui";
+import { bindQuantumProtection } from "../../journeys/settings/quantum-protection-bind";
 import { bindStakingDirectory } from "../../journeys/staking/staking-directory-ui";
 import { bindHomeStaking } from "../../journeys/staking/staking-home-ui";
 import { bindStaking } from "../../journeys/staking/staking-ui";
@@ -98,6 +99,16 @@ export const bindClusterScreens = (deps: ClusterUiDeps): void => {
     setState: (state) => {
       cache.experimentalFeatures = state;
     },
+    status: () => cache.status,
+    wallet,
+  });
+  bindQuantumProtection({
+    app,
+    render,
+    setState: (state) => {
+      cache.quantumProtection = state;
+    },
+    state: () => cache.quantumProtection,
     status: () => cache.status,
     wallet,
   });

@@ -10,23 +10,30 @@
  */
 
 import { escapeHtml } from "@bramble/core/html";
+import type { FeeEstimate } from "@bramble/starknet/fee-bounds";
 import { pill } from "@bramble/ui-kit/content";
 import { button, segmentedControl } from "@bramble/ui-kit/controls";
 import { t } from "../../../i18n/messages";
 import type { WalletStatus } from "../../../popup/responses/responses";
 import { flowHeader, flowScreen } from "../../shared/parts";
+import { estimatedFeeText } from "../../shared/review-render";
+import type { QuantumScheme, QuantumStatus } from "./quantum-protection-runtime";
 
-/** Scheme id the account contract stores: 1 SLH-DSA (default), 2 Falcon-512. */
-type QuantumScheme = 1 | 2;
-
-/** What the background reported for the active account. */
+/**
+ * What the screen shows: the background's answer, or a step of the turn-on
+ * this panel is driving (signing, the frozen fee to confirm, then waiting for
+ * the chain to show the new class and scheme).
+ */
 export type QuantumProtectionState =
-  | { readonly kind: "unavailable" }
-  | { readonly kind: "imported"; readonly scheme: QuantumScheme }
-  | { readonly kind: "off"; readonly scheme: QuantumScheme }
+  | QuantumStatus
   | { readonly kind: "signing"; readonly scheme: QuantumScheme }
-  | { readonly kind: "unknown" }
-  | { readonly kind: "on"; readonly scheme: QuantumScheme };
+  | {
+      readonly fee: FeeEstimate;
+      readonly kind: "review";
+      readonly preparationId: string;
+      readonly scheme: QuantumScheme;
+    }
+  | { readonly kind: "submitted"; readonly scheme: QuantumScheme };
 
 const schemeName = (scheme: QuantumScheme): string =>
   t(scheme === 1 ? "settings.quantum.hashBased" : "settings.quantum.lattice");
@@ -54,6 +61,15 @@ const body = (state: QuantumProtectionState): string => {
       return `<p class="hint">${escapeHtml(t("settings.quantum.unavailable"))}</p>`;
     case "unknown":
       return `<p class="hint" role="status">${escapeHtml(t("settings.quantum.unknown"))}</p>`;
+    case "review":
+      return `<p class="hint">${escapeHtml(schemeName(state.scheme))}</p>
+        <p>${escapeHtml(estimatedFeeText(state.fee))}</p>
+        <div class="stack-tight">
+          ${button({ attributes: { id: "quantum-cancel" }, label: t("settings.quantum.cancel"), variant: "secondary" })}
+          ${button({ attributes: { id: "quantum-confirm" }, icon: "shield", label: t("settings.quantum.confirm"), variant: "primary" })}
+        </div>`;
+    case "submitted":
+      return `<p class="hint" role="status">${escapeHtml(t("settings.quantum.submitted"))}</p>`;
     case "on":
       return pill(t("settings.quantum.on", { scheme: schemeName(state.scheme) }), {
         icon: "shield",

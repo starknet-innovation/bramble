@@ -1,0 +1,132 @@
+/**
+ * Bindings for Settings > Quantum protection (issue 1140): scheme choice,
+ * Turn on → frozen fee review → Confirm → waiting for the chain.
+ *
+ * The panel never decides the account is protected. After the background
+ * accepts the transaction, the screen keeps asking `wallet.quantumStatus`,
+ * which answers "on" only once the chain shows the new class and scheme and
+ * the key matches this wallet's phrase. A turn-on whose outcome is unknown
+ * shows "status unknown", never "failed", so nobody pays for it twice.
+ */
+import { SubmissionUnknownError } from "@bramble/wallet-protocol/submission-unknown";
+import { t } from "../../../i18n/messages";
+import type { WalletStatus } from "../../../popup/responses/responses";
+import type { SidepanelWallet } from "../../runtime/runtime";
+import { failureTone } from "../../runtime/runtime-errors";
+import { errorDetails, showToast } from "../../shared/dom";
+import type { QuantumScheme } from "./quantum-protection-runtime";
+import type { QuantumProtectionState } from "./quantum-protection-ui";
+
+/** How often, and how many times, the panel re-reads the chain after submitting. */
+export const QUANTUM_POLL = { attempts: 40, intervalMs: 3_000 } as const;
+
+/** Collaborators the Quantum protection bindings close over. */
+export type QuantumProtectionUiDeps = {
+  readonly app: Element | null;
+  readonly render: (status: WalletStatus) => Promise<void>;
+  readonly setState: (state: QuantumProtectionState) => void;
+  readonly state: () => QuantumProtectionState;
+  readonly status: () => WalletStatus;
+  /** Timer seam: resolves after `ms`; tests pass an immediate one. */
+  readonly wait?: (ms: number) => Promise<void>;
+  readonly wallet: Pick<
+    SidepanelWallet,
+    "loadQuantumStatus" | "prepareQuantumProtection" | "turnOnQuantumProtection"
+  >;
+};
+
+const defaultWait = (ms: number): Promise<void> =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+const schemeOf = (state: QuantumProtectionState): QuantumScheme =>
+  "scheme" in state ? state.scheme : 1;
+
+// Re-reads the chain until it shows protection; anything else ends in "unknown".
+const awaitProtection = async (deps: QuantumProtectionUiDeps): Promise<void> => {
+  const wait = deps.wait ?? defaultWait;
+  for (let attempt = 0; attempt < QUANTUM_POLL.attempts; attempt += 1) {
+    await wait(QUANTUM_POLL.intervalMs);
+    if (deps.state().kind !== "submitted") return;
+    const status = await deps.wallet.loadQuantumStatus().catch(() => null);
+    if (status?.kind === "on") {
+      deps.setState(status);
+      showToast(t("settings.quantum.turnedOn"), "success", deps.app);
+      await deps.render(deps.status());
+      return;
+    }
+  }
+  deps.setState({ kind: "unknown" });
+  await deps.render(deps.status());
+};
+
+const fail = async (
+  deps: QuantumProtectionUiDeps,
+  error: unknown,
+  scheme: QuantumScheme,
+): Promise<void> => {
+  if (error instanceof SubmissionUnknownError) {
+    deps.setState({ kind: "unknown" });
+  } else {
+    deps.setState({ kind: "off", scheme });
+    showToast(errorDetails(error, "quantum protection unavailable"), failureTone(error), deps.app);
+  }
+  await deps.render(deps.status());
+};
+
+const turnOn = async (deps: QuantumProtectionUiDeps, scheme: QuantumScheme): Promise<void> => {
+  deps.setState({ kind: "signing", scheme });
+  await deps.render(deps.status());
+  try {
+    const preparation = await deps.wallet.prepareQuantumProtection(scheme);
+    deps.setState({
+      fee: preparation.fee,
+      kind: "review",
+      preparationId: preparation.id,
+      scheme: preparation.scheme,
+    });
+    await deps.render(deps.status());
+  } catch (error) {
+    await fail(deps, error, scheme);
+  }
+};
+
+const confirm = async (deps: QuantumProtectionUiDeps): Promise<void> => {
+  const state = deps.state();
+  if (state.kind !== "review") return;
+  deps.setState({ kind: "signing", scheme: state.scheme });
+  await deps.render(deps.status());
+  try {
+    await deps.wallet.turnOnQuantumProtection(state.preparationId);
+  } catch (error) {
+    await fail(deps, error, state.scheme);
+    return;
+  }
+  deps.setState({ kind: "submitted", scheme: state.scheme });
+  await deps.render(deps.status());
+  await awaitProtection(deps);
+};
+
+const onClick = (deps: QuantumProtectionUiDeps, selector: string, run: () => void): void => {
+  deps.app?.querySelector<HTMLButtonElement>(selector)?.addEventListener("click", run);
+};
+
+/** Binds the scheme choice and the turn-on, confirm and cancel controls. */
+export const bindQuantumProtection = (deps: QuantumProtectionUiDeps): void => {
+  deps.app?.querySelectorAll<HTMLButtonElement>("[data-quantum-scheme]").forEach((control) => {
+    control.addEventListener("click", () => {
+      const state = deps.state();
+      const scheme = Number(control.dataset["quantumScheme"]);
+      if ((state.kind !== "off" && state.kind !== "imported") || (scheme !== 1 && scheme !== 2)) {
+        return;
+      }
+      deps.setState({ ...state, scheme });
+      void deps.render(deps.status());
+    });
+  });
+  onClick(deps, "#quantum-turn-on", () => void turnOn(deps, schemeOf(deps.state())));
+  onClick(deps, "#quantum-confirm", () => void confirm(deps));
+  onClick(deps, "#quantum-cancel", () => {
+    deps.setState({ kind: "off", scheme: schemeOf(deps.state()) });
+    void deps.render(deps.status());
+  });
+};

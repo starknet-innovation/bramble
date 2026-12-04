@@ -16,6 +16,7 @@ import type { ConnectedSitesState } from "../screens/support-flows";
 import type { WalletView } from "../screens/views";
 import type { DeploymentCache } from "./deployment-cache";
 import { hydrateNfts } from "./hydrate-nfts";
+import { hydrateQuantum } from "./hydrate-quantum";
 import { hydrateStaking } from "./hydrate-staking";
 import type { RefreshReason } from "./refresh-scheduler";
 import type { SignabilityCache } from "./signability-cache";
@@ -406,6 +407,7 @@ export const hydrateView = async (deps: HydrateDeps): Promise<void> => {
   }
   // The collectibles journey is parked unless its preview is on.
   hydrateNfts({ activeView, ambient: refreshReason === "ambient", cache, status, wallet }, fill);
+  hydrateQuantum({ activeView, ambient: refreshReason === "ambient", cache, wallet }, fill);
   if (registryView) {
     primaryJobs.push(
       hydrateMultisigs(cache.multisigs, multisig, status.networkId).then((value) => {
