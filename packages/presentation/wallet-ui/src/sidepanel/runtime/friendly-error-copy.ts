@@ -403,6 +403,15 @@ export const ERROR_COPY: ReadonlyMap<string, string> = new Map([
   ["staking action failed", SUBMISSION_UNKNOWN("The staking transaction")],
   ["staking preparation failed", "Couldn't prepare this staking action. Try again."],
   ["review this staking action again.", "Review this staking action again."],
+  ["review quantum protection again.", "Review quantum protection again."],
+  [
+    "quantum protection isn't available for this account",
+    "Quantum protection isn't available for this account.",
+  ],
+  [
+    "couldn't read this account's protection. try again.",
+    "Couldn't read this account's protection. Try again.",
+  ],
   ["staking isn't available on this network.", "Staking isn't available on this network."],
   ["staking option unavailable.", "Staking option unavailable."],
   [

@@ -96,6 +96,8 @@ describe("key boundary", () => {
     expect(excused.map((entry) => typeOf(entry.message)).sort()).toEqual([
       "wallet.createKeyVault",
       "wallet.prepareArgentMultisigStrk20",
+      "wallet.quantumExecute",
+      "wallet.quantumPrepare",
       "wallet.refreshArgentMultisigStrk20",
       "wallet.removeMultisig",
       "wallet.shareArgentMultisigIntent",

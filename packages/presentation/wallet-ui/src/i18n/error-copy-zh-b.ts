@@ -18,6 +18,9 @@ export const ERROR_COPY_ZH_B: Readonly<Record<string, string>> = {
   "Removing 2FA or a guardian isn't available for Ledger accounts.":
     "Ledger 账户无法移除双重验证或守护者。",
   "Review this staking action again.": "重新检查此质押操作。",
+  "Review quantum protection again.": "重新检查抗量子保护。",
+  "Quantum protection isn't available for this account.": "此账户无法使用抗量子保护。",
+  "Couldn't read this account's protection. Try again.": "无法读取此账户的保护状态。请重试。",
   "Save a co-signer's wallet card before sharing securely.":
     "安全分享前，先保存共同签名者的钱包名片。",
   "Secure co-signer sharing isn't set up for this wallet.":

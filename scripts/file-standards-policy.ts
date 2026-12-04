@@ -49,6 +49,9 @@ export const SECRET_MATERIAL_FILES = new Set([
   // passphrase from the session at each signature and hands it to the vault;
   // it never stores, logs or returns it.
   "apps/extension/src/background/accounts/post-quantum-signing.ts",
+  // Quantum protection messages (issue 1140): pass the session's vault
+  // credential to the vault for key derivation and signing; never kept.
+  "apps/extension/src/background/accounts/quantum-ops.ts",
   // Privileged first-run boundary: the phrase is validated through Krusty and
   // only the boolean verdict returns; the phrase is never logged or persisted.
   "apps/extension/src/background/onboarding/onboarding-ops.ts",

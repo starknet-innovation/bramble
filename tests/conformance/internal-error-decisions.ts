@@ -62,7 +62,6 @@ export const SECURITY_FACTS: ReadonlySet<string> = new Set([
   "Invalid quantum protection record",
   "Krusty KMS returned an invalid post-quantum public key",
   "Krusty KMS returned an invalid post-quantum signature",
-  "Quantum protection isn't available for this account",
   "Quantum protection key does not match this account",
   "This account has no quantum protection",
   "Unknown post-quantum scheme or mode",

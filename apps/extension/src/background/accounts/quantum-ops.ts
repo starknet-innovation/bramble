@@ -1,0 +1,280 @@
+/**
+ * Quantum protection messages (issue 1140). Privileged: extension pages only,
+ * absent from the dapp allowlist.
+ *
+ * - `wallet.quantumStatus` reports the active account's protection from the
+ *   chain. When the chain shows protection the vault has not recorded (just
+ *   turned on, or a restored wallet), the signer is recorded only if the key
+ *   the chain holds is the one this wallet's phrase derives for that scheme;
+ *   anything else is "unknown", never "on".
+ * - `wallet.quantumPrepare` derives the key, signs its proof, builds exactly
+ *   `[upgrade, initialize_pq]` (hybrid) and prices it; the fee is frozen with
+ *   the calls for one confirm.
+ * - `wallet.quantumExecute` claims that preparation once and submits it,
+ *   Stark-signed, within the frozen fee. A lost reply is "status unknown".
+ */
+import { hasOnlyKnownKeys, isRecord } from "@bramble/core/json";
+import type { FeeEstimate } from "@bramble/starknet/fee-bounds";
+import {
+  type PqOnChainState,
+  pqUpgradeCalls,
+  readPqOnChainState,
+  readPqPublicKey,
+} from "@bramble/starknet/post-quantum-account";
+import { IndeterminateRpcWriteError, withRpcFallback } from "@bramble/starknet/provider";
+import type { AccountRef } from "@bramble/wallet-model/accounts";
+import { STARKNET_NETWORKS, sameFelt } from "@bramble/wallet-model/networks";
+import {
+  isPqScheme,
+  PQ_MODE_HYBRID,
+  type PqScheme,
+  pqAccountClassHash,
+} from "@bramble/wallet-model/post-quantum";
+import { submissionUnknownResponse } from "@bramble/wallet-protocol/submission-unknown";
+import { readTypeOnlyInput } from "../routing/message-inputs";
+import {
+  activeAccountContext,
+  networkRpcUrls,
+  observedAccountContext,
+} from "../runtime/runtime-state";
+import type { RuntimeResponse } from "../runtime/runtime-types";
+import { captureSessionAuthorization } from "../runtime/session";
+import { afterBroadcast, recordSubmittedActivity } from "../transactions/activity-recording";
+import { signerForContext } from "./wallet-ops";
+import type { WalletOpsDeps } from "./wallet-ops-deps";
+
+/** What the chain says about an account: its state and the key it holds. */
+type QuantumChainRead = (
+  rpcUrls: readonly string[],
+  address: string,
+  pqClassHash: string,
+) => Promise<{ readonly key: readonly string[]; readonly state: PqOnChainState }>;
+
+const readChain: QuantumChainRead = (rpcUrls, address, pqClassHash) =>
+  withRpcFallback(rpcUrls, async (provider) => {
+    const state = await readPqOnChainState(provider, address, pqClassHash);
+    return {
+      key: state.status === "protected" ? await readPqPublicKey(provider, address) : [],
+      state,
+    };
+  });
+
+type Preparation = {
+  readonly accountId: string;
+  readonly calls: ReturnType<typeof pqUpgradeCalls>;
+  readonly networkId: AccountRef["networkId"];
+  readonly reviewedFee: FeeEstimate;
+  readonly scheme: PqScheme;
+};
+
+/** Collaborators beyond the wallet's own; both default to production. */
+export type QuantumOpsDeps = WalletOpsDeps & {
+  readonly quantumChain?: QuantumChainRead;
+  readonly quantumPreparations?: Map<string, Preparation>;
+};
+
+const PREPARATIONS = new Map<string, Preparation>();
+const SUMMARY = "Turn on quantum protection";
+const REVIEW_AGAIN = { error: "Review quantum protection again." } as const;
+const UNREADABLE = { error: "Couldn't read this account's protection. Try again." } as const;
+
+const isOwnAccount = (account: AccountRef): boolean =>
+  account.accountContractType === "openzeppelin" &&
+  account.derivation.kind === "starknet-bip44" &&
+  account.derivation.addressIndex === 0;
+
+const rpcUrlsFor = async (deps: QuantumOpsDeps, networkId: AccountRef["networkId"]) =>
+  networkRpcUrls(STARKNET_NETWORKS[networkId], await deps.preferencesStore.read());
+
+// Records a chain-confirmed signer the vault lacks. The vault re-derives the
+// key from the phrase and refuses a mismatch, which is reported as unknown.
+const recordConfirmed = async (
+  deps: QuantumOpsDeps,
+  account: AccountRef,
+  vaultPassphrase: string,
+  chain: { readonly key: readonly string[]; readonly state: PqOnChainState },
+): Promise<RuntimeResponse> => {
+  if (chain.state.status !== "protected" || !deps.wallet.recordPqSigner) {
+    return { ok: true, quantum: { kind: "unknown" } };
+  }
+  const { mode, scheme } = chain.state;
+  const pqClass = pqAccountClassHash(account.networkId);
+  const origin = pqClass !== null && sameFelt(account.classHash, pqClass) ? "created" : "upgraded";
+  try {
+    await deps.wallet.recordPqSigner({
+      accountId: account.id,
+      signer: { mode, origin, publicKey: chain.key, scheme },
+      vaultPassphrase,
+    });
+    return { ok: true, quantum: { kind: "on", scheme } };
+  } catch {
+    return { ok: true, quantum: { kind: "unknown" } };
+  }
+};
+
+const statusResponse = async (deps: QuantumOpsDeps): Promise<RuntimeResponse> => {
+  const context = await observedAccountContext(deps.wallet, deps.session, deps.preferencesStore);
+  if (context.error !== undefined) return { error: context.error };
+  const { account, networkId, vaultPassphrase } = context;
+  const pqClass = pqAccountClassHash(networkId);
+  if (pqClass === null || !deps.wallet.readPqSigners) {
+    return { ok: true, quantum: { kind: "unavailable" } };
+  }
+  if (account.accountContractType === "argent" || account.accountContractType === "braavos") {
+    return { ok: true, quantum: { kind: "imported", scheme: 1 } };
+  }
+  if (!isOwnAccount(account)) return { ok: true, quantum: { kind: "unavailable" } };
+  const recorded = (await deps.wallet.readPqSigners(vaultPassphrase))[account.id];
+  const chain = await (deps.quantumChain ?? readChain)(
+    await rpcUrlsFor(deps, networkId),
+    account.address,
+    pqClass,
+  ).catch(() => null);
+  if (chain === null) return UNREADABLE;
+  if (chain.state.status !== "protected") {
+    // A recorded signer the chain no longer shows is not reported as off.
+    return { ok: true, quantum: recorded ? { kind: "unknown" } : { kind: "off", scheme: 1 } };
+  }
+  if (recorded?.scheme === chain.state.scheme && recorded.mode === chain.state.mode) {
+    return { ok: true, quantum: { kind: "on", scheme: recorded.scheme } };
+  }
+  return recordConfirmed(deps, account, vaultPassphrase, chain);
+};
+
+const readPrepareInput = (message: unknown): PqScheme | null =>
+  isRecord(message) &&
+  hasOnlyKnownKeys(message, ["scheme", "type"]) &&
+  message["type"] === "wallet.quantumPrepare" &&
+  isPqScheme(message["scheme"])
+    ? message["scheme"]
+    : null;
+
+const readExecuteInput = (message: unknown): string | null =>
+  isRecord(message) &&
+  hasOnlyKnownKeys(message, ["preparationId", "type"]) &&
+  message["type"] === "wallet.quantumExecute" &&
+  typeof message["preparationId"] === "string" &&
+  message["preparationId"].length <= 200
+    ? message["preparationId"]
+    : null;
+
+const prepareResponse = async (
+  deps: QuantumOpsDeps,
+  scheme: PqScheme,
+): Promise<RuntimeResponse> => {
+  const context = await activeAccountContext(deps.wallet, deps.session, deps.preferencesStore);
+  if (context.error !== undefined) return { error: context.error };
+  const { account, networkId, vaultPassphrase } = context;
+  const pqClass = pqAccountClassHash(networkId);
+  if (pqClass === null || !isOwnAccount(account) || !deps.wallet.preparePqSigner) {
+    return { error: "Quantum protection isn't available for this account" };
+  }
+  const prepared = await deps.wallet.preparePqSigner({
+    accountId: account.id,
+    chainId: STARKNET_NETWORKS[networkId].chainId,
+    scheme,
+    vaultPassphrase,
+  });
+  const calls = pqUpgradeCalls({
+    accountAddress: account.address,
+    mode: PQ_MODE_HYBRID,
+    pqClassHash: pqClass,
+    proof: prepared.proof,
+    publicKey: prepared.publicKey,
+    scheme,
+  });
+  const reviewedFee = await deps.runtimeRpc
+    .estimateInvokeFee({
+      account,
+      calls,
+      rpcUrls: await rpcUrlsFor(deps, networkId),
+      signHash: signerForContext(deps, context),
+    })
+    .catch(() => null);
+  if (!reviewedFee) {
+    return { error: "Couldn't estimate the network fee, so nothing was signed. Try again." };
+  }
+  const id = `${account.id}:${scheme}`;
+  (deps.quantumPreparations ?? PREPARATIONS).set(id, {
+    accountId: account.id,
+    calls,
+    networkId,
+    reviewedFee,
+    scheme,
+  });
+  return { ok: true, quantumPreparation: { id, reviewedFee, scheme } };
+};
+
+const executeResponse = async (deps: QuantumOpsDeps, id: string): Promise<RuntimeResponse> => {
+  const store = deps.quantumPreparations ?? PREPARATIONS;
+  const preparation = store.get(id);
+  store.delete(id);
+  if (!preparation) return REVIEW_AGAIN;
+  const authorized = captureSessionAuthorization(deps.session);
+  const context = await activeAccountContext(deps.wallet, deps.session, deps.preferencesStore);
+  if (context.error !== undefined) return { error: context.error };
+  const { account, networkId } = context;
+  if (account.id !== preparation.accountId || networkId !== preparation.networkId) {
+    return REVIEW_AGAIN;
+  }
+  const record = (hash: string) =>
+    recordSubmittedActivity(deps.activity, {
+      accountId: account.id,
+      hash,
+      kind: "invoke",
+      networkId,
+      summary: SUMMARY,
+    });
+  let signedHash: string | undefined;
+  try {
+    const result = await deps.runtimeRpc.submitInvokeTransaction({
+      account,
+      calls: preparation.calls,
+      isAuthorized: authorized.isCurrent,
+      onSigned: async (signed) => {
+        signedHash = signed.transactionHash;
+      },
+      reviewedFee: preparation.reviewedFee,
+      rpcUrls: await rpcUrlsFor(deps, networkId),
+      signHash: signerForContext(deps, context),
+    });
+    await afterBroadcast(() => record(result.transactionHash));
+    return { ok: true, transactionHash: result.transactionHash };
+  } catch (error) {
+    if (!(error instanceof IndeterminateRpcWriteError)) {
+      return {
+        error:
+          error instanceof Error && error.message ? error.message : "Couldn't turn on protection",
+      };
+    }
+    const pending = signedHash;
+    if (pending !== undefined) await afterBroadcast(() => record(pending));
+    return submissionUnknownResponse(error.message, pending);
+  }
+};
+
+/** Handles the quantum protection messages; returns null for every other type. */
+export const handleQuantumOps = async (
+  deps: QuantumOpsDeps,
+  messageType: string,
+  message: unknown,
+): Promise<RuntimeResponse | null> => {
+  if (messageType === "wallet.quantumStatus") {
+    return readTypeOnlyInput(message, "wallet.quantumStatus")
+      ? statusResponse(deps)
+      : { error: "invalid quantum protection request" };
+  }
+  if (messageType === "wallet.quantumPrepare") {
+    const scheme = readPrepareInput(message);
+    return scheme === null
+      ? { error: "invalid quantum protection request" }
+      : prepareResponse(deps, scheme);
+  }
+  if (messageType === "wallet.quantumExecute") {
+    const id = readExecuteInput(message);
+    return id === null
+      ? { error: "invalid quantum protection request" }
+      : executeResponse(deps, id);
+  }
+  return null;
+};
