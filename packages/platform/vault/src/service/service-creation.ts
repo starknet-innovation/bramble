@@ -25,7 +25,7 @@ import {
 } from "../accounts/accounts";
 import type { EncryptedStore } from "../encrypted-store";
 import type { KmsPort } from "../kms-port";
-import { CURRENT_SCHEMA_VERSION, isVaultV14, type Vault } from "../schema/schema";
+import { CURRENT_SCHEMA_VERSION, isVaultV15, type Vault } from "../schema/schema";
 import type { ImportRawKeyAccountInput, WalletVaultService } from "./service-types";
 import { requireVaultCapacity } from "./vault-capacity";
 
@@ -45,7 +45,7 @@ export const writeVault = async (
   beforeCommit?: () => void,
 ): Promise<void> => {
   requireVaultCapacity(vault);
-  if (!isVaultV14(vault)) {
+  if (!isVaultV15(vault)) {
     throw new WalletError("Invalid vault");
   }
   await encryptedStore.write(vault, vaultPassphrase, beforeCommit);

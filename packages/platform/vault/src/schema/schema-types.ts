@@ -1,9 +1,14 @@
 /**
- * Legacy vault type declarations (schemas v1–v3) and the shared reference
+ * Legacy vault type declarations (schemas v1–v7) and the shared reference
  * shapes they build on, split from schema.ts on the size budget. Types only —
  * every validator stays beside the current schema in schema.ts.
  */
-import type { LegacyAccountRef } from "@bramble/wallet-model/accounts";
+import type {
+  AccountRef,
+  LegacyAccountRef,
+  LegacyV6AccountRef,
+} from "@bramble/wallet-model/accounts";
+import type { AccountSecretRef } from "../accounts/account-secrets";
 
 /**
  * Encrypted-vault reference from an account id to its private key.
@@ -72,4 +77,42 @@ export type VaultV3 = {
   readonly originGrants: readonly OriginGrant[];
   readonly schemaVersion: 3;
   readonly signingKeys: readonly SigningKeyRef[];
+};
+
+/**
+ * Current encrypted vault schema. Optional account secrets are deliberately
+ * separate from {@link AccountRef}: account metadata is safe to project to the
+ * UI and granted origins, while this collection never leaves the privileged
+ * encrypted-vault boundary. An account has no record until it retains an
+ * optional secret.
+ */
+export type VaultV4 = {
+  readonly accounts: readonly LegacyAccountRef[];
+  readonly accountSecrets: readonly AccountSecretRef[];
+  readonly activeAccountId: string | null;
+  readonly mnemonic: string | null;
+  readonly originGrants: readonly OriginGrant[];
+  readonly schemaVersion: 4;
+  readonly signingKeys: readonly SigningKeyRef[];
+};
+/**
+ * Current encrypted vault schema. Version 5 makes every account identity and
+ * public-key felt canonical so aliases cannot survive as distinct records.
+ */
+export type VaultV5 = Omit<VaultV4, "schemaVersion"> & { readonly schemaVersion: 5 };
+/**
+ * Current encrypted vault schema. Every account carries explicit contract
+ * semantics; historical accounts migrate deterministically to OpenZeppelin.
+ */
+export type VaultV6 = Omit<VaultV4, "accounts" | "schemaVersion"> & {
+  readonly accounts: readonly LegacyV6AccountRef[];
+  readonly schemaVersion: 6;
+};
+/**
+ * Current encrypted vault schema. Argent accounts retain the exact deployment
+ * salt so externally created accounts remain deployable at their real address.
+ */
+export type VaultV7 = Omit<VaultV4, "accounts" | "schemaVersion"> & {
+  readonly accounts: readonly AccountRef[];
+  readonly schemaVersion: 7;
 };

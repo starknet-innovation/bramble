@@ -53,7 +53,7 @@ const v13 = (
 
 describe("schema v13 (historical)", () => {
   test("retains its adjacent historical step", () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(14);
+    expect(CURRENT_SCHEMA_VERSION).toBe(15);
     expect(VAULT_MIGRATIONS.find((step) => step.fromVersion === 12)).toMatchObject({
       fromVersion: 12,
       toVersion: 13,
@@ -62,7 +62,7 @@ describe("schema v13 (historical)", () => {
 
   test("old: a v12 vault migrates to empty collections and nothing else", () => {
     expect(isVaultV12(v12)).toBe(true);
-    expect(migrateVault(v12) as unknown).toEqual({ ...v13([]), schemaVersion: 14 });
+    expect(migrateVault(v12) as unknown).toEqual({ ...v13([]), schemaVersion: 15 });
     expect(migrateVault(structuredClone(v12))).toEqual(migrateVault(v12));
     expect(isVaultV12({ ...v12, multisigStrk20ViewingKeys: [] })).toBe(false);
   });
@@ -78,7 +78,7 @@ describe("schema v13 (historical)", () => {
         ),
       ),
     ).toBe(true);
-    expect(migrateVault(v13([key])) as unknown).toEqual({ ...v13([key]), schemaVersion: 14 });
+    expect(migrateVault(v13([key])) as unknown).toEqual({ ...v13([key]), schemaVersion: 15 });
   });
 
   test("invalid: a bad key, a foreign chain, or a conflict without a key fails closed", () => {

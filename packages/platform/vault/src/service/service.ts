@@ -33,11 +33,12 @@ import { findVaultAccount } from "../accounts/vault-account";
 import type { EncryptedStore } from "../encrypted-store";
 import type { KmsPort } from "../kms-port";
 import { migrateVault } from "../schema/migrations";
-import { isVaultV14, type Vault } from "../schema/schema";
+import { isVaultV15, type Vault } from "../schema/schema";
 import { readMigratedVault } from "../schema/store-migration";
 import { requireGrantAuthorization, rollbackRevokedGrant } from "./grant-authorization";
 import { createGrantCache } from "./grant-cache";
 import { multisigStrk20KeyMethods } from "./multisig-strk20-key";
+import { vaultPqMethods } from "./service-pq";
 
 export {
   isMultisigStrk20CapacityRefusal,
@@ -163,6 +164,7 @@ export const createWalletVaultService = ({
 
   const service: WalletVaultService = {
     ...vaultCreationMethods({ encryptedStore, kms, readVaultSnapshot }),
+    ...vaultPqMethods({ encryptedStore, kms, readVault, readVaultSnapshot, serialized }),
     async deriveStrk20ViewingKey(input) {
       const vault = await readVault(input.vaultPassphrase);
       return deriveVaultStrk20ViewingKey(
@@ -408,7 +410,7 @@ export const createWalletVaultService = ({
       serialized(async () => {
         requirePassphrase(vaultPassphrase);
         const vault = migrateVault(await encryptedStore.readUnverified(vaultPassphrase));
-        invariant(isVaultV14(vault), "Unsupported vault schema");
+        invariant(isVaultV15(vault), "Unsupported vault schema");
         // A rollback can restore a revoked site connection or a removed viewing
         // key; the user cannot tell which, so recovery drops them all. A
         // multisig's shared key is kept: co-owners already hold it, so a rolled

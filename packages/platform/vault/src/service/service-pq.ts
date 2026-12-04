@@ -1,0 +1,159 @@
+/**
+ * Post-quantum vault operations (issue 1140): preparing a protected account's
+ * post-quantum signer, recording it once the chain confirms it, and signing
+ * account transactions with it.
+ *
+ * Background-only, like every vault method. Keys never leave Krusty: the vault
+ * hands Krusty the stored phrase and the account's ladder index, and gets back
+ * public keys and signatures. Only this wallet's own OpenZeppelin accounts on
+ * its own ladder (address index 0) can be protected, and only when the stored
+ * phrase, with no BIP-39 passphrase, re-derives the account's stored Stark key
+ * — otherwise the post-quantum key could not be re-derived on recovery, so the
+ * operation is refused before anything is signed.
+ */
+import { WalletError } from "@bramble/core/errors";
+import { pqKeyProofHash } from "@bramble/starknet/post-quantum-account";
+import type { AccountRef } from "@bramble/wallet-model/accounts";
+import { isStarkFieldElement, sameFelt } from "@bramble/wallet-model/networks";
+import {
+  composePqAccountSignature,
+  isPqMode,
+  isPqScheme,
+  isPqSignerRef,
+  PQ_MODE_HYBRID,
+  type PqMode,
+} from "@bramble/wallet-model/post-quantum";
+import type { EncryptedStore } from "../encrypted-store";
+import type { KmsPort } from "../kms-port";
+import type { Vault } from "../schema/schema";
+import { writeVault } from "./service-creation";
+import type { PqVaultMethods } from "./service-pq-types";
+
+/** Refusal when an account cannot carry quantum protection. */
+const PQ_UNAVAILABLE = "Quantum protection isn't available for this account";
+
+type PqKms = Required<Pick<KmsPort, "derivePqPublicKey" | "signPqHash">> &
+  Pick<KmsPort, "deriveStarknetKeypair" | "signStarkHash">;
+
+const requirePqKms = (kms: KmsPort): PqKms => {
+  if (kms.derivePqPublicKey === undefined || kms.signPqHash === undefined) {
+    throw new WalletError(PQ_UNAVAILABLE);
+  }
+  return kms as PqKms;
+};
+
+type Protectable = {
+  readonly account: AccountRef;
+  readonly index: number;
+  readonly mnemonic: string;
+};
+
+// The account, its ladder index and phrase, or a refusal. Checking that the
+// phrase re-derives the stored Stark key rules out an account created under a
+// BIP-39 passphrase, which the vault does not keep.
+const protectable = async (
+  kms: Pick<KmsPort, "deriveStarknetKeypair">,
+  vault: Vault,
+  accountId: string,
+): Promise<Protectable> => {
+  const account = vault.accounts.find((entry) => entry.id === accountId);
+  if (
+    account?.accountContractType !== "openzeppelin" ||
+    account.derivation.kind !== "starknet-bip44" ||
+    account.derivation.addressIndex !== 0
+  ) {
+    throw new WalletError(PQ_UNAVAILABLE);
+  }
+  const { seedId, accountIndex } = account.derivation;
+  const mnemonic =
+    seedId === undefined
+      ? vault.mnemonic
+      : (vault.importedSeeds.find((seed) => seed.id === seedId)?.mnemonic ?? null);
+  if (mnemonic === null) {
+    throw new WalletError(PQ_UNAVAILABLE);
+  }
+  const stark = await kms.deriveStarknetKeypair(mnemonic, 0, accountIndex);
+  if (!sameFelt(stark.publicKeyX, account.publicKeyX)) {
+    throw new WalletError(PQ_UNAVAILABLE);
+  }
+  return { account, index: accountIndex, mnemonic };
+};
+
+const sameKey = (left: readonly string[], right: readonly string[]): boolean =>
+  left.length === right.length && left.every((felt, index) => sameFelt(felt, right[index] ?? ""));
+
+/** Builds the post-quantum vault methods over the service's own primitives. */
+export const vaultPqMethods = (deps: {
+  readonly encryptedStore: EncryptedStore;
+  readonly kms: KmsPort;
+  readonly readVault: (vaultPassphrase: string) => Promise<Vault>;
+  /** Unserialized read, for use inside {@link serialized} (a queued read there would deadlock). */
+  readonly readVaultSnapshot: (vaultPassphrase: string) => Promise<Vault>;
+  readonly serialized: <T>(run: () => Promise<T>) => Promise<T>;
+}): PqVaultMethods => ({
+  async preparePqSigner(input) {
+    const kms = requirePqKms(deps.kms);
+    if (!isPqScheme(input.scheme) || !isStarkFieldElement(input.chainId)) {
+      throw new WalletError("Invalid quantum protection input");
+    }
+    const vault = await deps.readVault(input.vaultPassphrase);
+    const { account, index, mnemonic } = await protectable(kms, vault, input.accountId);
+    const publicKey = await kms.derivePqPublicKey(mnemonic, input.scheme, index);
+    const proofHash = pqKeyProofHash(input.chainId, account.address, input.scheme, publicKey);
+    const proof = await kms.signPqHash(mnemonic, input.scheme, index, proofHash);
+    return { proof, publicKey };
+  },
+  async readPqSigners(vaultPassphrase) {
+    return (await deps.readVault(vaultPassphrase)).pqSigners ?? {};
+  },
+  recordPqSigner: (input) =>
+    deps.serialized(async () => {
+      const kms = requirePqKms(deps.kms);
+      if (!isPqSignerRef(input.signer)) {
+        throw new WalletError("Invalid quantum protection record");
+      }
+      const vault = await deps.readVaultSnapshot(input.vaultPassphrase);
+      const { index, mnemonic } = await protectable(kms, vault, input.accountId);
+      const derived = await kms.derivePqPublicKey(mnemonic, input.signer.scheme, index);
+      if (!sameKey(derived, input.signer.publicKey)) {
+        throw new WalletError("Quantum protection key does not match this account");
+      }
+      await writeVault(
+        deps.encryptedStore,
+        { ...vault, pqSigners: { ...vault.pqSigners, [input.accountId]: input.signer } },
+        input.vaultPassphrase,
+      );
+    }),
+  async signAccountHash(input) {
+    const kms = requirePqKms(deps.kms);
+    if (!isStarkFieldElement(input.messageHash)) {
+      throw new WalletError("Invalid message hash");
+    }
+    const vault = await deps.readVault(input.vaultPassphrase);
+    const signer = vault.pqSigners?.[input.accountId];
+    if (signer === undefined || !isPqMode(signer.mode)) {
+      throw new WalletError("This account has no quantum protection");
+    }
+    const { index, mnemonic } = await protectable(kms, vault, input.accountId);
+    const pq = await kms.signPqHash(mnemonic, signer.scheme, index, input.messageHash);
+    const stark = await starkHalf(kms, vault, input.accountId, signer.mode, input.messageHash);
+    return composePqAccountSignature(signer.scheme, signer.mode, stark, pq);
+  },
+});
+
+const starkHalf = async (
+  kms: PqKms,
+  vault: Vault,
+  accountId: string,
+  mode: PqMode,
+  messageHash: string,
+): Promise<{ readonly r: string; readonly s: string } | null> => {
+  if (mode !== PQ_MODE_HYBRID) {
+    return null;
+  }
+  const signingKey = vault.signingKeys.find((key) => key.accountId === accountId);
+  if (!signingKey) {
+    throw new WalletError("Signing key unavailable");
+  }
+  return kms.signStarkHash(signingKey.privateKey, messageHash);
+};
