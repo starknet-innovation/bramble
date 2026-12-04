@@ -68,7 +68,8 @@ const checkpoints: readonly ScenarioCheckpoint[] = [
     content: screen({ kind: "submitted", scheme: 1 }),
     id: "quantum-submitted",
     label: "Waiting for the network",
-    narrative: "Sent; the screen says protected only once the chain shows the new class and scheme.",
+    narrative:
+      "Sent; the screen says protected only once the chain shows the new class and scheme.",
     state: { submitted: true },
   },
   {
@@ -89,7 +90,8 @@ const checkpoints: readonly ScenarioCheckpoint[] = [
     content: screen({ kind: "imported", scheme: 1 }, argentSoftwareAccount),
     id: "quantum-imported",
     label: "Imported Argent or Braavos",
-    narrative: "Imported accounts can't turn protection on in place; Create protected account opens Deploy.",
+    narrative:
+      "Imported accounts can't turn protection on in place; Create protected account opens Deploy.",
     state: { family: "argent" },
   },
   {
