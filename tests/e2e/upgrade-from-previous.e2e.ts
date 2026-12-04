@@ -137,12 +137,14 @@ const seedOnPreviousBuild = async (sidepanel: Page, dappUrl: string, dappOrigin:
 
 test("a wallet set up on the previous release survives the upgrade", async () => {
   test.skip(
-    !previousBuild,
+    previousBuild === undefined,
     "BRAMBLE_E2E_PREVIOUS_BUILD is unset (bun scripts/fetch-previous-release.ts <dir>)",
   );
   test.setTimeout(180_000);
-  const previous = resolve(previousBuild ?? "");
   // Set but empty means the nightly fetch failed: fail here, never skip.
+  if (!previousBuild)
+    throw new Error("BRAMBLE_E2E_PREVIOUS_BUILD is empty; did fetch-previous-release fail?");
+  const previous = resolve(previousBuild);
   const previousManifest = await readFile(join(previous, "manifest.json"), "utf8").catch(() => {
     throw new Error(`${previous} holds no previous build; did fetch-previous-release fail?`);
   });
