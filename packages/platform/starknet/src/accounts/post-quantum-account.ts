@@ -16,12 +16,13 @@ import {
   isPqPublicKey,
   isPqScheme,
   isPqSignature,
+  PQ_DEPLOY_MIN_L1_DATA_GAS,
   PQ_VALIDATION_L2_GAS,
   type PqMode,
   type PqScheme,
   pqConstructorCalldata,
 } from "@bramble/wallet-model/post-quantum";
-import { type Call, hash, type RpcProvider, shortString } from "starknet";
+import { Account, type Call, hash, num, type RpcProvider, Signer, shortString } from "starknet";
 
 /** Domain tag of the message a new post-quantum key signs (contract `proof.cairo`). */
 export const PQ_KEY_PROOF_DOMAIN = "bramble.pq.accept_pq_key.v1";
@@ -190,28 +191,90 @@ export const isProtectionConfirmed = (
 ): boolean =>
   state.status === "protected" && state.scheme === expected.scheme && state.mode === expected.mode;
 
-/** Resource bounds as starknet.js 10 takes them (bigint amounts and prices). */
-type Bounds = Readonly<
-  Record<
-    "l1_data_gas" | "l1_gas" | "l2_gas",
-    { readonly max_amount: bigint; readonly max_price_per_unit: bigint }
-  >
->;
+type Resource = { readonly max_amount: unknown; readonly max_price_per_unit: unknown };
+
+/** Resource bounds as a node estimate carries them (bigint, number or hex amounts). */
+export type PqBounds = Readonly<Record<"l1_data_gas" | "l1_gas" | "l2_gas", Resource>>;
+
+const amount = (value: unknown): bigint =>
+  typeof value === "bigint" || typeof value === "number" || typeof value === "string"
+    ? BigInt(value)
+    : 0n;
+
+const resource = (value: Resource, maxAmount: bigint) => ({
+  max_amount: maxAmount,
+  max_price_per_unit: amount(value.max_price_per_unit),
+});
 
 /**
  * Bounds from an estimate taken with validation skipped, raised by the L2 gas
  * the post-quantum `__validate__` costs. Without it the estimate misses 30–51M
  * L2 gas (measured on Sepolia) and the node refuses the transaction. Prices
- * are kept; only the amount the transaction may burn grows, so the reviewed
- * fee must be computed from the returned bounds, never from the estimate.
+ * are kept; only the amount the transaction may burn grows, and review and
+ * submission both apply it, so the reviewed fee and the signed bounds agree.
  */
-export const withPqValidationGas = (bounds: Bounds, scheme: PqScheme): Bounds => ({
-  ...bounds,
-  l2_gas: {
-    ...bounds.l2_gas,
-    max_amount: bounds.l2_gas.max_amount + PQ_VALIDATION_L2_GAS[scheme],
-  },
+export const withPqValidationGas = (bounds: PqBounds, scheme: PqScheme) => ({
+  l1_data_gas: resource(bounds.l1_data_gas, amount(bounds.l1_data_gas.max_amount)),
+  l1_gas: resource(bounds.l1_gas, amount(bounds.l1_gas.max_amount)),
+  l2_gas: resource(bounds.l2_gas, amount(bounds.l2_gas.max_amount) + PQ_VALIDATION_L2_GAS[scheme]),
 });
+
+/**
+ * Deploy bounds for a new protected account: the validation gas above (its
+ * `__validate_deploy__` checks the post-quantum signer) and an L1 data gas
+ * floor, since a Falcon constructor writes a 29-felt key (~3,520 measured)
+ * and a bound below that fails on chain.
+ */
+export const withPqDeployBounds = (bounds: PqBounds, scheme: PqScheme) => {
+  const raised = withPqValidationGas(bounds, scheme);
+  const floor = PQ_DEPLOY_MIN_L1_DATA_GAS[scheme];
+  return {
+    ...raised,
+    l1_data_gas: {
+      ...raised.l1_data_gas,
+      max_amount: raised.l1_data_gas.max_amount > floor ? raised.l1_data_gas.max_amount : floor,
+    },
+  };
+};
+
+/** Signs one account transaction hash with a protected account's full signer. */
+export type PqAccountHashSigner = (messageHash: string) => Promise<readonly string[]>;
+
+/**
+ * starknet.js signer for a protected account: every transaction and deploy
+ * hash is signed by the vault's `signAccountHash`, which returns the whole
+ * `[1, scheme, (r, s)?, ...pq]` array. Nothing here holds key material.
+ */
+export class PqStarknetSigner extends Signer {
+  public constructor(
+    private readonly publicKey: string,
+    private readonly signAccountHash: PqAccountHashSigner,
+  ) {
+    super("0x1");
+  }
+
+  public override async getPubKey(): Promise<string> {
+    return this.publicKey;
+  }
+
+  protected override async signRaw(messageHash: string): Promise<string[]> {
+    return [...(await this.signAccountHash(num.toHex(messageHash)))];
+  }
+}
+
+/** A starknet.js account that signs through {@link PqStarknetSigner}. */
+export const pqStarknetAccount = (
+  provider: RpcProvider,
+  address: string,
+  starkPublicKey: string,
+  signAccountHash: PqAccountHashSigner,
+): Account =>
+  new Account({
+    address,
+    cairoVersion: "1",
+    provider,
+    signer: new PqStarknetSigner(starkPublicKey, signAccountHash),
+  });
 
 /**
  * The post-quantum public key an account reports on chain (empty before one is
