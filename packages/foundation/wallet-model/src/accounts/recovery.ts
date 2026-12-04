@@ -71,6 +71,7 @@ export type RecoveryPqCoordinate = {
   readonly scheme: PqScheme;
 };
 
+/** Exact validator for a {@link RecoveryPqCoordinate} from an untrusted message. */
 export const isRecoveryPqCoordinate = (value: unknown): value is RecoveryPqCoordinate =>
   isRecord(value) &&
   hasOnlyKnownKeys(value, ["addressScheme", "mode", "scheme"]) &&

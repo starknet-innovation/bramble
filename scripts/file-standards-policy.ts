@@ -62,6 +62,9 @@ export const SECRET_MATERIAL_FILES = new Set([
   // an on-chain owner; only public account metadata leaves, nothing is
   // persisted or logged, and the phrase is never echoed.
   "apps/extension/src/background/onboarding/address-import.ts",
+  // Created protected accounts in discovery (issue 1140): previews public keys
+  // and addresses from the phrase through the vault; nothing is persisted.
+  "apps/extension/src/background/onboarding/pq-discovery.ts",
   // Builds the signHash for the recovery submissions; the phrase key signs
   // in the platform layer and nothing is logged or persisted.
   "apps/extension/src/background/accounts/account-recovery.ts",
@@ -369,4 +372,7 @@ export const SECRET_MATERIAL_FILES = new Set([
   // and sign through Krusty; only public keys and signatures leave the vault.
   "packages/platform/vault/src/service/service-pq.ts",
   "packages/platform/vault/src/service/service-pq-types.ts",
+  // Restoring created protected accounts: derives through Krusty from the
+  // phrase it is handed; only accounts, public keys and signers leave.
+  "packages/platform/vault/src/service/service-pq-recovery.ts",
 ]);

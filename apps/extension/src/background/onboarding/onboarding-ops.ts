@@ -51,6 +51,7 @@ import { type ActiveStateCoordinator, networkRpcUrls } from "../runtime/runtime-
 import type { RuntimeResponse } from "../runtime/runtime-types";
 import { captureSessionAuthorization, type UnlockSession } from "../runtime/session";
 import { findAccountByAddress, verifyAddressSelections } from "./address-import";
+import { scanPqRecoveryIndex, verifyPqSelections } from "./pq-discovery";
 import type { RecoveryDiscoveryCache } from "./recovery-cache";
 
 type OnboardingOpsDeps = {
@@ -291,14 +292,10 @@ const runRecoveryDiscovery = async (
     // `maxScannedIndexes` far below it and a manual index is refused at input,
     // so this only holds the line if either bound ever moves.
     if (accountIndex === RESERVED_AGENT_ACCOUNT_INDEX) continue;
-    const candidates = await scanRecoveryIndex(
-      deps,
-      input,
-      accountIndex,
-      tokens,
-      rpcUrls,
-      poolAddress,
-    );
+    const candidates = [
+      ...(await scanRecoveryIndex(deps, input, accountIndex, tokens, rpcUrls, poolAddress)),
+      ...(await scanPqRecoveryIndex(deps, input, accountIndex, tokens, rpcUrls)),
+    ];
     discovered.push(
       ...candidates.filter(
         (candidate) =>
@@ -407,7 +404,8 @@ const recoverAccounts = async (
   if (!input) return { error: "invalid recover accounts request" };
   if (!recover) return { error: "wallet unavailable" };
   // An account picked by its address is re-proved before anything is written.
-  const refusal = await verifyAddressSelections(deps, input);
+  const refusal =
+    (await verifyAddressSelections(deps, input)) ?? (await verifyPqSelections(deps, input));
   if (refusal) return refusal;
   // The unlock lands inside the coordinator task, as every other vault-creation
   // path does: a queued task (a Ready-key import holding the old session's

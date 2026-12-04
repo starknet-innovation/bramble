@@ -1,3 +1,7 @@
+/**
+ * The background's wallet reader forwards every post-quantum vault method
+ * (issue 1140), and fails closed when the vault service is unavailable.
+ */
 import { describe, expect, test } from "bun:test";
 import type { WalletVaultService } from "@bramble/vault/service";
 import { createWalletReader } from "../../../apps/extension/src/background/accounts/wallet-reader";

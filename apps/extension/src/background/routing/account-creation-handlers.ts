@@ -27,6 +27,7 @@ import { readCreateKeyVaultInput, readImportAccountInput } from "../accounts/imp
 import { verifyReadyKeyClasses } from "../accounts/ready-key-accounts";
 import { verifyKeyAddressPick } from "../accounts/ready-key-address";
 import { verifyAddressSelections } from "../onboarding/address-import";
+import { verifyPqSelections } from "../onboarding/pq-discovery";
 import {
   runUnlockedNetworkMutation,
   runVaultCreationWithNetwork,
@@ -233,7 +234,8 @@ const handleImportSeedAccounts: RouterHandler = async (ctx, messageType, message
   }
   // An account picked by its address is re-proved before the guarded write,
   // which locks the session on any error.
-  const refusal = await verifyAddressSelections(ctx, input);
+  const refusal =
+    (await verifyAddressSelections(ctx, input)) ?? (await verifyPqSelections(ctx, input));
   if (refusal) return refusal;
   return ctx.activeStateCoordinator.run(async () => {
     const accounts = await runUnlockedNetworkMutation(
@@ -263,7 +265,7 @@ const proveOwnAddressSelections = async (
     readonly selections: readonly RecoveryAccountSelection[];
   },
 ): Promise<{ readonly error: string } | { readonly proof: OwnAddressProof | null }> => {
-  if (input.selections.every((selection) => selection.address === undefined)) {
+  if (input.selections.every((selection) => selection.address === undefined && !selection.pq)) {
     return { proof: null };
   }
   const passphrase = ctx.session.peekPassphrase();
@@ -271,7 +273,9 @@ const proveOwnAddressSelections = async (
   const authorized = captureSessionAuthorization(ctx.session);
   const { mnemonic } = await ctx.wallet.readVault(passphrase);
   if (mnemonic === null) return { error: "This wallet has no recovery phrase to scan" };
-  const refusal = await verifyAddressSelections(ctx, { ...input, mnemonic });
+  const refusal =
+    (await verifyAddressSelections(ctx, { ...input, mnemonic })) ??
+    (await verifyPqSelections(ctx, { ...input, mnemonic }));
   return refusal ?? { proof: { authorized, mnemonic } };
 };
 
