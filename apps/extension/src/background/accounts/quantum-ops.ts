@@ -10,7 +10,8 @@
  * - `wallet.quantumPrepare` derives the key, signs its proof, builds exactly
  *   `[upgrade, initialize_pq]` (hybrid) and prices it; the fee is frozen with
  *   the calls for one confirm.
- * - `wallet.quantumExecute` claims that preparation once and submits it,
+ * - `wallet.quantumExecute` claims that preparation once, by the unguessable
+ *   id the panel displayed and only under the same unlock, and submits it,
  *   Stark-signed, within the frozen fee. A lost reply is "status unknown".
  */
 import { WalletError } from "@bramble/core/errors";
@@ -38,6 +39,7 @@ import type { RuntimeResponse } from "../runtime/runtime-types";
 import { captureSessionAuthorization } from "../runtime/session";
 import { afterBroadcast, recordSubmittedActivity } from "../transactions/activity-recording";
 import { type QuantumChainRead, readQuantumChain } from "./pq-guard";
+import { createQuantumPreparations, type QuantumPreparationStore } from "./quantum-preparations";
 import { signerForContext } from "./wallet-ops";
 import type { WalletOpsDeps } from "./wallet-ops-deps";
 
@@ -53,10 +55,10 @@ type Preparation = {
 /** Collaborators beyond the wallet's own; both default to production. */
 export type QuantumOpsDeps = WalletOpsDeps & {
   readonly quantumChain?: QuantumChainRead;
-  readonly quantumPreparations?: Map<string, Preparation>;
+  readonly quantumPreparations?: QuantumPreparationStore<Preparation>;
 };
 
-const PREPARATIONS = new Map<string, Preparation>();
+const PREPARATIONS = createQuantumPreparations<Preparation>();
 const SUMMARY = "Turn on quantum protection";
 const REVIEW_AGAIN = { error: "Review quantum protection again." } as const;
 const UNAVAILABLE = "Quantum protection isn't available for this account";
@@ -156,6 +158,8 @@ const prepareResponse = async (
   deps: QuantumOpsDeps,
   scheme: PqScheme,
 ): Promise<RuntimeResponse> => {
+  // The preparation is bound to this unlock: a lock or re-unlock voids it.
+  const authorized = captureSessionAuthorization(deps.session);
   const context = await activeAccountContext(deps.wallet, deps.session, deps.preferencesStore);
   if (context.error !== undefined) return { error: context.error };
   const { account, networkId, vaultPassphrase } = context;
@@ -188,22 +192,17 @@ const prepareResponse = async (
   if (!reviewedFee) {
     return { error: "Couldn't estimate the network fee, so nothing was signed. Try again." };
   }
-  const id = `${account.id}:${scheme}`;
-  (deps.quantumPreparations ?? PREPARATIONS).set(id, {
-    accountId: account.id,
-    calls,
-    networkId,
-    publicKey: prepared.publicKey,
-    reviewedFee,
-    scheme,
-  });
+  const id = (deps.quantumPreparations ?? PREPARATIONS).put(
+    { accountId: account.id, calls, networkId, publicKey: prepared.publicKey, reviewedFee, scheme },
+    authorized,
+  );
   return { ok: true, quantumPreparation: { id, reviewedFee, scheme } };
 };
 
 const executeResponse = async (deps: QuantumOpsDeps, id: string): Promise<RuntimeResponse> => {
-  const store = deps.quantumPreparations ?? PREPARATIONS;
-  const preparation = store.get(id);
-  store.delete(id);
+  // Only the exact id the panel displayed, once, under the unlock it was
+  // prepared in.
+  const preparation = (deps.quantumPreparations ?? PREPARATIONS).take(id);
   if (!preparation) return REVIEW_AGAIN;
   const authorized = captureSessionAuthorization(deps.session);
   const context = await activeAccountContext(deps.wallet, deps.session, deps.preferencesStore);

@@ -5,8 +5,9 @@
  */
 import { describe, expect, test } from "bun:test";
 import { handleQuantumOps } from "../../../apps/extension/src/background/accounts/quantum-ops";
+import { createQuantumPreparations } from "../../../apps/extension/src/background/accounts/quantum-preparations";
 
-const deps = { quantumPreparations: new Map() } as never;
+const deps = { quantumPreparations: createQuantumPreparations() } as never;
 
 describe("handleQuantumOps", () => {
   test("ignores other message types", async () => {

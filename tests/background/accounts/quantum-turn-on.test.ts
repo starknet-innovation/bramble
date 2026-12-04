@@ -25,6 +25,7 @@ import {
   handleQuantumOps,
   type QuantumOpsDeps,
 } from "../../../apps/extension/src/background/accounts/quantum-ops";
+import { createQuantumPreparations } from "../../../apps/extension/src/background/accounts/quantum-preparations";
 import { createWalletReader } from "../../../apps/extension/src/background/accounts/wallet-reader";
 import { createUnlockSession } from "../../../apps/extension/src/background/runtime/session";
 
@@ -84,7 +85,7 @@ const setup = async (outcome: Outcome = "accepted") => {
     now: () => 5_000,
     preferencesStore,
     quantumChain,
-    quantumPreparations: new Map(),
+    quantumPreparations: createQuantumPreparations(),
     runtimeRpc,
     session,
     wallet,
