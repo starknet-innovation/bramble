@@ -201,5 +201,31 @@ describe("an earlier opening's answers are dropped (fix verification)", () => {
     expect(h.calls.created).toHaveLength(1);
     expect(h.calls.closed).toBe(0);
     expect(h.calls.deployed).toBe(0);
+    // Once it ends, the opening on screen repaints with its controls enabled.
+    expect(h.mount.querySelector<HTMLButtonElement>("[data-quantum-switch]")?.disabled).toBe(false);
+  });
+
+  test("an earlier opening's failed creation re-enables the current controls, silently", async () => {
+    let fail: () => void = () => undefined;
+    const h = harness(
+      async () => true,
+      () => new Promise<string>((_resolve, reject) => (fail = () => reject(new Error("refused")))),
+    );
+    h.quantum.reset();
+    await h.quantum.loadFlag();
+    h.repaint();
+    click(h.mount, "[data-quantum-switch]");
+    click(h.mount, "[data-quantum-create]");
+    await tick();
+    h.quantum.reset();
+    await h.quantum.loadFlag();
+    h.repaint();
+    expect(h.mount.querySelector<HTMLButtonElement>("[data-quantum-switch]")?.disabled).toBe(true);
+    fail();
+    await tick();
+    expect(h.mount.querySelector<HTMLButtonElement>("[data-quantum-switch]")?.disabled).toBe(false);
+    expect(document.body.textContent).not.toContain("refused");
+    expect(h.calls.closed).toBe(0);
+    expect(h.calls.deployed).toBe(0);
   });
 });

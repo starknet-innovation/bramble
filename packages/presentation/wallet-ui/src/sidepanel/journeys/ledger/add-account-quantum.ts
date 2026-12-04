@@ -101,6 +101,9 @@ export const createAddAccountQuantum = (deps: AddAccountQuantumDeps): AddAccount
   // can never start beside it.
   let opening = 0;
   let creating = false;
+  // The repaint of the opening on screen now: when a creation from an earlier
+  // opening ends, the current controls (disabled while it ran) repaint enabled.
+  let currentRepaint: (() => void) | undefined;
 
   const markup = (): string => addAccountQuantumMarkup({ busy: busy || creating, on, scheme });
 
@@ -114,14 +117,14 @@ export const createAddAccountQuantum = (deps: AddAccountQuantumDeps): AddAccount
       await deps.wallet.createQuantumAccount(deps.networkId(), scheme);
     } catch (error) {
       creating = false;
-      if (started !== opening) return;
+      if (started !== opening) return currentRepaint?.();
       busy = false;
       showToast(errorDetails(error, "add account failed"), failureTone(error), mount);
       repaint();
       return;
     }
     creating = false;
-    if (started !== opening) return;
+    if (started !== opening) return currentRepaint?.();
     busy = false;
     on = false;
     showToast(t("settings.quantum.created"), "success", mount);
@@ -131,6 +134,7 @@ export const createAddAccountQuantum = (deps: AddAccountQuantumDeps): AddAccount
 
   return {
     bind(mount, repaint) {
+      currentRepaint = repaint;
       if (!shown) return;
       mount
         .querySelector<HTMLButtonElement>("[data-quantum-switch]")
@@ -169,6 +173,7 @@ export const createAddAccountQuantum = (deps: AddAccountQuantumDeps): AddAccount
     },
     reset() {
       opening += 1;
+      currentRepaint = undefined;
       shown = false;
       on = false;
       busy = false;
