@@ -32,8 +32,13 @@ final class PrivacyFlowTests: XCTestCase {
 
     /// Launches against both fixtures, importing the published phrase on a fresh install or
     /// unlocking the wallet an earlier test left.
-    private func launch(node: String, privacy: String, network: String = "mainnet") -> XCUIApplication {
-        let app = UITest.launch(fixtures: node, network: network, extra: ["-BramblePrivacyFixture", privacy])
+    private func launch(
+        node: String,
+        privacy: String,
+        network: String = "mainnet",
+        extra: [String] = []
+    ) -> XCUIApplication {
+        let app = UITest.launch(fixtures: node, network: network, extra: ["-BramblePrivacyFixture", privacy] + extra)
         UITest.openWallet(app)
         return app
     }
@@ -86,6 +91,72 @@ final class PrivacyFlowTests: XCTestCase {
         snapshot(app, "privacy-receive-notice")
         tap(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Enable privacy")).firstMatch)
         assertUnsupported(app)
+    }
+
+    /// With the DEBUG writes switch, Enable privacy proves the registration offline and stops at
+    /// its review; nothing is confirmed.
+    func testActivationReachesItsReview() {
+        let app = launch(node: "ready", privacy: "unregistered", extra: ["-BrambleStrk20Writes"])
+        tap(app.buttons["Receive"])
+        tap(app.buttons.containing(NSPredicate(format: "label CONTAINS %@", "Enable privacy")).firstMatch)
+        let activate = app.buttons["Activate private balances"]
+        XCTAssertTrue(activate.waitForExistence(timeout: 30))
+        XCTAssertTrue(activate.isEnabled)
+        XCTAssertFalse(app.staticTexts["Pool fee"].exists)
+        snapshot(app, "privacy-activate-review")
+    }
+
+    /// With the DEBUG writes switch, token detail's Shield opens the shield; a first shield also
+    /// activates, and the review stops before anything is confirmed.
+    func testAFirstShieldFromTokenDetailReachesItsReview() {
+        let app = launch(node: "ready", privacy: "unregistered", extra: ["-BrambleStrk20Writes"])
+        openToken(app, "STRK")
+        tap(app.buttons["Shield"])
+        let field = app.textFields["Amount to shield"]
+        UITest.wait(field)
+        tap(field)
+        field.typeText("1")
+        tap(app.buttons["Review shield"])
+        XCTAssertTrue(app.buttons["Confirm and shield"].waitForExistence(timeout: 30))
+        XCTAssertTrue(app.staticTexts["6 STRK from public STRK"].exists)
+        snapshot(app, "privacy-shield-review")
+    }
+
+    /// With the DEBUG writes switch, token detail's Unshield opens a private spend to this
+    /// account's public balance; the review stops before anything is confirmed.
+    func testAnUnshieldFromTokenDetailReachesItsReview() {
+        let app = launch(node: "ready", privacy: "registered", extra: ["-BrambleStrk20Writes"])
+        openToken(app, "STRK")
+        tap(app.buttons["Unshield"])
+        let field = app.textFields["Amount to unshield"]
+        UITest.wait(field)
+        tap(field)
+        field.typeText("1")
+        tap(app.buttons["Review unshield"])
+        XCTAssertTrue(app.buttons["Confirm and unshield"].waitForExistence(timeout: 30))
+        XCTAssertTrue(UITest.labelled(app, containing: "Fee taken from your private balance").exists)
+        XCTAssertTrue(UITest.labelled(app, containing: "Amount and recipient address are public").exists)
+        snapshot(app, "privacy-unshield-review")
+    }
+
+    /// Switching the destination to the private balance and paying another address is a private
+    /// send, with Send's copy; the review stops before anything is confirmed.
+    func testAPrivateSendReachesItsReview() {
+        let app = launch(node: "ready", privacy: "registered", extra: ["-BrambleStrk20Writes"])
+        openToken(app, "STRK")
+        tap(app.buttons["Unshield"])
+        tap(app.buttons["Switch to the private balance"])
+        let recipient = app.textFields["Send to"]
+        UITest.wait(recipient)
+        tap(recipient)
+        recipient.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: 80) + "0x123")
+        let amount = app.textFields["Amount to send"]
+        tap(amount)
+        amount.typeText("1")
+        tap(app.buttons["Review send"])
+        XCTAssertTrue(app.buttons["Confirm and send"].waitForExistence(timeout: 30))
+        XCTAssertTrue(UITest.labelled(app, containing: "recipient address are confidential").exists)
+        snapshot(app, "privacy-private-send-review")
     }
 
     func testServiceFailureOffersARetry() {

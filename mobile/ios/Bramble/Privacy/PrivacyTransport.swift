@@ -8,6 +8,20 @@ import Foundation
 /// It returns every status with its body: the core judges non-2xx replies (retry text, 409).
 protocol PrivacyTransport: Sendable {
     func post(_ body: Data, to url: URL) async throws -> (status: Int, body: Data)
+    /// A STRK20 proof step's POST, under the step's own deadline (milliseconds left) and reply bound.
+    func post(_ body: Data, to url: URL, deadlineMs: UInt64, maxBytes: UInt64) async throws -> (status: Int, body: Data)
+}
+
+extension PrivacyTransport {
+    /// In-memory transports (fixtures, test doubles) answer at once and hold their replies already.
+    func post(
+        _ body: Data,
+        to url: URL,
+        deadlineMs _: UInt64,
+        maxBytes _: UInt64
+    ) async throws -> (status: Int, body: Data) {
+        try await post(body, to: url)
+    }
 }
 
 enum PrivacyTransportFailure: Error { case notHttps, tooLarge, noResponse }
@@ -22,13 +36,17 @@ struct URLSessionPrivacyTransport: PrivacyTransport {
     static let deadlineMs: UInt64 = 60_000
 
     func post(_ body: Data, to url: URL) async throws -> (status: Int, body: Data) {
+        try await post(body, to: url, deadlineMs: Self.deadlineMs, maxBytes: UInt64(maxPrivacyResponseBytes()))
+    }
+
+    func post(
+        _ body: Data,
+        to url: URL,
+        deadlineMs: UInt64,
+        maxBytes: UInt64
+    ) async throws -> (status: Int, body: Data) {
         guard url.scheme == "https" else { throw PrivacyTransportFailure.notHttps }
-        let outcome = await http.post(
-            body,
-            to: url,
-            maxBodyBytes: UInt64(maxPrivacyResponseBytes()),
-            deadlineMs: Self.deadlineMs
-        )
+        let outcome = await http.post(body, to: url, maxBodyBytes: maxBytes, deadlineMs: deadlineMs)
         guard outcome.status != 0 else { throw PrivacyTransportFailure.noResponse }
         guard let data = outcome.body else { throw PrivacyTransportFailure.tooLarge }
         return (Int(outcome.status), data)
