@@ -14,6 +14,7 @@ import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
 import org.bramble.core.FeeAffordability
 import org.bramble.core.Strk20ShieldReview
+import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleControl
 import org.bramble.wallet.design.BrambleField
 import org.bramble.wallet.design.BrambleIconName
@@ -26,6 +27,7 @@ import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.send.CopyableMessage
 import org.bramble.wallet.send.Outcome
 import org.bramble.wallet.send.RisksPanel
 import org.bramble.wallet.send.SendCopy
@@ -37,6 +39,7 @@ import org.bramble.wallet.send.reviewRisks
  */
 @Composable
 fun Strk20ShieldScreen(
+    store: WalletStore,
     model: Strk20Shield,
     leave: () -> Unit,
     viewActivity: () -> Unit,
@@ -80,7 +83,7 @@ fun Strk20ShieldScreen(
                 BrambleIconName.ALERT,
                 if (stage.unknown) skin.warning else skin.danger,
                 if (stage.unknown) PrivacyCopy.failureStatusUnknown else PrivacyCopy.shieldFailed,
-                message = stage.message,
+                detail = { CopyableMessage(store, stage.message, PrivacyCopy.failureCopyDetails) },
             ) {
                 if (stage.unknown) {
                     PillButton(PrivacyCopy.actionViewActivity, icon = BrambleIconName.ACTIVITY, onClick = viewActivity)
