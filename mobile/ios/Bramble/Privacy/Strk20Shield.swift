@@ -2,10 +2,12 @@ import BrambleCore
 import Foundation
 import Observation
 
-/// A self-paid shield of one token into this account's private balance (`prepareStrk20Shield`,
-/// recipient nil). The core proves the shield, then hands a `Strk20ShieldPlan` whose send and
-/// check steps this model relays on the node that proved the chain. Nothing is signed before
-/// Confirm; leaving cancels the session or the plan. A first shield also activates (`activates`).
+/// A shield of one token into this account's private balance (`prepareStrk20Shield`, recipient
+/// nil). The core asks the sponsor first: a yes hands a `Strk20SponsoredShieldPlan` (the sponsor
+/// pays the pool fee and gas, relayed once), anything else a self-paid `Strk20ShieldPlan` whose
+/// send and check steps this model relays on the node that proved the chain. Nothing is signed
+/// before Confirm; leaving before it cancels the session or the plan, and a confirmed sponsored
+/// write runs on without the screen. A first shield also activates (`activates`).
 @MainActor
 @Observable
 final class Strk20Shield {
@@ -13,7 +15,10 @@ final class Strk20Shield {
         case amount
         case proving
         case review(Strk20ShieldReview)
+        case sponsoredReview(Strk20SponsoredShieldReview)
         case working
+        /// The sponsor's relay took it: a hash, still pending on Starknet (Activity settles it).
+        case submitted(String)
         /// The receipt line, "{amount} {symbol} shielded into your private balance".
         case success(String)
         /// `retry` is false when another attempt is refused the same way (`Strk20Activation.retries`).
@@ -33,6 +38,8 @@ final class Strk20Shield {
     private let track: (Strk20ShieldPlan) -> Void
     private let shielded: () async -> Void
     private var plan: Strk20ShieldPlan?
+    /// The sponsor's frozen offer; not tracked for lock, since the core refuses it after one.
+    private var sponsored: Strk20SponsoredShieldPlanProtocol?
     private var prover: Strk20ProofDriver?
     /// The proving run `begin` started, cancelled by `close` so leaving abandons the proof.
     private var work: Task<Void, Never>?
@@ -81,6 +88,16 @@ final class Strk20Shield {
                 accountId: account.id, tokenAddress: token.address, amount: amount, recipient: nil
             )
             let step = try await proof.prepare(session) { [weak self] progress in await self?.show(progress) }
+            if case let .sponsoredShieldReview(offer) = step {
+                // Left while proving: never keep an offer `close` can no longer reach.
+                if Task.isCancelled {
+                    offer.cancel()
+                    return
+                }
+                sponsored = offer
+                stage = .sponsoredReview(offer.review())
+                return
+            }
             guard case let .shieldReview(shieldPlan) = step else {
                 fail(nil)
                 return
@@ -104,6 +121,10 @@ final class Strk20Shield {
 
     /// "Confirm and shield": signs and broadcasts the reviewed shield, then waits for the chain.
     func confirm() async {
+        if case .sponsoredReview = stage {
+            await confirmSponsored()
+            return
+        }
         guard let plan, case .review = stage else { return }
         stage = .working
         do {
@@ -126,6 +147,35 @@ final class Strk20Shield {
         if case .success = stage { await shielded() }
     }
 
+    /// Hands the sponsor's reviewed offer to its relay once. The plan is detached first, so leaving
+    /// cannot cancel it while the write is outstanding.
+    private func confirmSponsored() async {
+        guard let offer = sponsored, let prover else {
+            fail(nil)
+            return
+        }
+        sponsored = nil
+        stage = .working
+        do {
+            switch try await prover.sponsored(offer, from: offer.advance(reply: .confirm)) {
+            case let .submitted(hash):
+                stage = .submitted(hash)
+                await shielded()
+
+            case .outcomeUnknown:
+                let unknown = SendFailureText.message(SendFailure(code: .submissionIndeterminate, hash: nil))
+                stage = .failure(unknown, unknown: true, retry: false)
+
+            default:
+                fail(nil)
+            }
+        } catch let error as Strk20ProofError {
+            fail(error)
+        } catch {
+            fail(nil)
+        }
+    }
+
     /// Back from the review to the amount, closing the reviewed plan.
     func edit() {
         closePlan()
@@ -142,6 +192,8 @@ final class Strk20Shield {
     private func closePlan() {
         plan?.cancel()
         plan = nil
+        sponsored?.cancel()
+        sponsored = nil
     }
 
     private func show(_ progress: Strk20Progress) { self.progress = progress }

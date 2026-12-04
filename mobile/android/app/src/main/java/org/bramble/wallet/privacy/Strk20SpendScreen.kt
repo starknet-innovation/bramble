@@ -81,9 +81,9 @@ fun Strk20SpendScreen(
     }
 }
 
-/** Send's pending receipt: the relay answered with a hash; Activity settles it. */
+/** Send's pending receipt: the relay answered with a hash; Activity settles it. Shield shares it. */
 @Composable
-private fun SpendSubmitted(
+internal fun SpendSubmitted(
     hash: String,
     leave: () -> Unit,
     viewActivity: () -> Unit,

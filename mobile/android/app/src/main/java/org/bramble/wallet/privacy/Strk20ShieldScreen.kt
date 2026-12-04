@@ -14,6 +14,7 @@ import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
 import org.bramble.core.FeeAffordability
 import org.bramble.core.Strk20ShieldReview
+import org.bramble.core.Strk20SponsoredShieldReview
 import org.bramble.wallet.design.BrambleControl
 import org.bramble.wallet.design.BrambleField
 import org.bramble.wallet.design.BrambleIconName
@@ -32,7 +33,7 @@ import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.send.reviewRisks
 
 /**
- * A self-paid shield, twin of the iOS `Strk20ShieldView` (the extension's Send in shield mode):
+ * A shield, self-paid or sponsored, twin of the iOS `Strk20ShieldView` (the extension's Send in shield mode):
  * the amount, the proving wait, "Review shield", the working wait, then the receipt.
  */
 @Composable
@@ -59,8 +60,16 @@ fun Strk20ShieldScreen(
             ShieldReviewCard(stage.review, edit = model::edit) { scope.launch { model.confirm() } }
         }
 
+        is ShieldStage.SponsoredReview -> {
+            SponsoredShieldReviewCard(stage.review, edit = model::edit) { scope.launch { model.confirm() } }
+        }
+
         ShieldStage.Working -> {
             Busy(PrivacyCopy.shieldWorking) {}
+        }
+
+        is ShieldStage.Submitted -> {
+            SpendSubmitted(stage.hash, leave, viewActivity)
         }
 
         is ShieldStage.Success -> {
@@ -178,6 +187,44 @@ private fun ShieldReviewCard(
             enabled = review.transaction.canConfirm,
             onClick = confirm,
         )
+        PillButton(SendCopy.back, kind = PillKind.SECONDARY, onClick = edit)
+    }
+}
+
+/**
+ * The sponsored "Review shield" (`transfer-review-routes.ts`, `sponsoredFeeHtml`): the same card
+ * with a Cost box that attributes every charge to the sponsor, so "free" never hides one.
+ */
+@Composable
+private fun SponsoredShieldReviewCard(
+    review: Strk20SponsoredShieldReview,
+    edit: () -> Unit,
+    confirm: () -> Unit,
+) {
+    val skin = LocalSkin.current
+    val paid = { amount: String ->
+        PrivacyCopy.feeAmountPaidBy.replace("{amount}", amount).replace("{sponsor}", review.sponsor)
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg)) {
+        Text(
+            PrivacyCopy.shieldReviewTitle,
+            color = skin.text,
+            style = textStyle(BrambleTypeScale.title, BrambleWeight.bold),
+        )
+        Rows(listOf(PrivacyCopy.reviewAmount to "${review.amount} ${review.tokenSymbol}"))
+        if (review.activates) {
+            Text(PrivacyCopy.reviewRegistrationPublic, color = skin.muted, style = textStyle(BrambleTypeScale.caption))
+        }
+        Eyebrow(PrivacyCopy.reviewCost)
+        Rows(
+            listOfNotNull(
+                PrivacyCopy.feeFee to PrivacyCopy.feePaidBy.replace("{sponsor}", review.sponsor),
+                strkFromFri(review.poolFeeFri)?.let { PrivacyCopy.feePool to paid(it) },
+                review.estimatedNetworkFeeFri?.let(::strkFromFri)?.let { PrivacyCopy.feeEstimated to paid(it) },
+            ),
+        )
+        Text(PrivacyCopy.shieldNote, color = skin.muted, style = textStyle(BrambleTypeScale.caption))
+        PillButton(PrivacyCopy.shieldConfirm, icon = BrambleIconName.SHIELD, onClick = confirm)
         PillButton(SendCopy.back, kind = PillKind.SECONDARY, onClick = edit)
     }
 }

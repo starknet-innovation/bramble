@@ -524,11 +524,14 @@ core until the journeys and a maintainer-authorized mainnet smoke pass.
 Cancelling the task, or any refusal, cancels the session, which releases its maturity claim.
 
 Since `v0.13.0` a self-shield asks the sponsor first (a `Post` with purpose `SponsorQuote`). The
-apps have no sponsored review yet, so the host never sends it: the body is wiped and the step is
-answered with a transport failure through `advance` (not `answer_sponsor_quote`), which the core
-reads as "no sponsor" and keeps the self-paid route. The terminal steps the apps have no screen
-for (`Held` and `CallSetProved`, multisig; `SponsoredShieldReview`) end the session as
-`Strk20ProofError.Refused`.
+host sends it, and the sponsored execute later, only under `/api/sponsored-shield/` on the
+gateway's host (`sponsorAllowed` / `strk20SponsorAllowed`: HTTPS, the discovery URL's host and
+port, no credentials, query or `..`);
+the sponsor route is a sibling of the gateway directory, and neither body carries the viewing key.
+The answer goes back through `answer_sponsor_quote` with the wall-clock Unix ms, the only wall
+time the flow reads. Any failure, refusal or late answer is the core's self-paid route, decided
+before review. The terminal steps the apps have no screen for (`Held` and `CallSetProved`,
+multisig) end the session as `Strk20ProofError.Refused`.
 
 **DEBUG capability switch.** `PrivacyWrites` reads `privacy_capabilities()`; a DEBUG build started
 with `-BrambleStrk20Writes` (iOS) or the boolean extra `BrambleStrk20Writes` (Android,
@@ -595,9 +598,16 @@ private and public balances re-read); pending or a lost broadcast is Status unkn
 refused at Confirm (balances or pool fees changed) reads its refusal, not a lock. Refusals, the
 Stranded no-retry rule, leaving mid-proof and the double-tap guard are activation's. Shield plans
 are tracked on the store and closed on lock.
-Not built: a sponsored shield. `v0.13.0` asks the sponsor during a self-shield; the host never
-sends that quote (see the proof host above), so the core always offers the self-paid route and
-`SponsoredShieldReview` is never reached. Also not built: shielding to another account; and the extension's Send-screen shield mode
+Sponsored shield: when the sponsor says yes the session ends at `SponsoredShieldReview`, and the
+review is the extension's sponsored one (`sponsoredFeeHtml`): Fee "paid by {sponsor}", Pool fee
+and the sponsor's estimated network fee "{amount}, paid by {sponsor}", the activation sentence
+when it registers, the note and "Confirm and shield". There is no self-paid fallback after review.
+Confirm detaches the plan, then the driver (`sponsored`) relays its check reads on the same node
+and posts `Execute` once, and hands the reply back so the core records it. Leaving cannot abort a
+confirmed run (iOS: an unowned task; Android: `NonCancellable` from Confirm on), since a cancel
+after the core journals the write would orphan it. A hash is Send's pending receipt; a lost
+reply is Status unknown with no retry. The plan is not tracked for lock: the core refuses it after
+one, and a confirmed write must outlive a lock. Also not built: shielding to another account; and the extension's Send-screen shield mode
 (`transferModeFor`) — mobile has a dedicated shield screen, so there is no mode to derive.
 Tests: `Strk20ShieldTests` (iOS) and `Strk20ShieldTest` (Android, instrumented) prove a first
 shield to its review, refuse a broadcast the fixture rejects, refuse a pool key that is not this
@@ -606,7 +616,11 @@ the screen leaves;
 `PrivacyFlowTests.testAFirstShieldFromTokenDetailReachesItsReview` drives the iOS UI to the
 review. A registered account's shield is not covered offline: the fixture now answers the
 account's real pool key, but the scripted prover reply is not bound to the reviewed action, so the
-core refuses it.
+core refuses it. The sponsored route is covered by the driver alone (`Strk20ProofDriverTests` /
+`Strk20ProofDriverTest`, JVM): the quote and execute go only to the gateway host, the quote is
+answered with the wall clock, checks are relayed and the write is posted once. No offline fixture
+reaches `SponsoredShieldReview` (the fixture's sponsor answers 404, so shields stay self-paid
+there); the sponsored review screens and a live sponsor are unverified.
 
 **Private send and unshield** (`Strk20Spend.swift` / `.kt`, `Strk20SpendView.swift`,
 `Strk20SpendScreen.kt`). Token detail's Unshield (with `can_unshield` on) opens the spend on the

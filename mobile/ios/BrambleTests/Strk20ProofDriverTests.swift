@@ -7,6 +7,9 @@ import XCTest
 /// prepared against the offline fixture through to the send plan's review.
 final class Strk20ProofDriverTests: XCTestCase {
     private let gateway = "https://wallet.nodes.starknet.org/api/strk20/"
+    private let sponsor = "https://wallet.nodes.starknet.org/api/sponsored-shield/mainnet"
+    private static let wallClock: UInt64 = 1_700_000_000_000
+    private static let statusOK = 200
 
     func testTheGatewayIsTheDiscoveryUrlsDirectory() {
         XCTAssertEqual(Strk20ProofDriver.gateway("https://wallet.nodes.starknet.org/api/strk20/discovery"), gateway)
@@ -65,29 +68,82 @@ final class Strk20ProofDriverTests: XCTestCase {
         XCTAssertTrue(body.allSatisfy { $0 == 0 }, "the body the step handed over is zeroed")
     }
 
-    func testTheSponsorIsNeverAskedAndItsBodyIsWiped() async throws {
+    func testTheSponsorIsAskedOnTheGatewayHostWithTheWallClock() async throws {
         let body = Data("{\"caller\":\"0x1\"}".utf8)
-        let session = ScriptedProofSession(
-            post: "https://wallet.nodes.starknet.org/api/strk20/paymaster", body: body, purpose: .sponsorQuote
-        )
+        let session = ScriptedProofSession(post: sponsor, body: body, purpose: .sponsorQuote)
         let recorder = RecordingPrivacyTransport()
         let driver = try Strk20ProofDriver(
             endpoint: RpcEndpoint(network: mainnet(), transport: recorder),
             network: .mainnet,
             privacy: recorder
-        )
+        ) { Self.wallClock }
         do {
             _ = try await driver.prepare(session)
             XCTFail("the scripted session refuses after one reply")
         } catch {
             XCTAssertTrue(session.cancelled)
         }
-        XCTAssertEqual(recorder.posts, 0, "the sponsor is never asked")
-        guard case .transportFailure = session.replies.last else {
-            XCTFail("expected a transport failure, got \(String(describing: session.replies.last))")
+        XCTAssertEqual(recorder.posts, 2, "the sponsor once, then the prover")
+        XCTAssertEqual(session.quotes, 1, "only the quote's answer goes through answerSponsorQuote")
+        XCTAssertEqual(session.quotedAt, Self.wallClock, "the quote's answer carries the wall clock")
+        guard case .http = session.replies.last else {
+            XCTFail("expected the sponsor's answer, got \(String(describing: session.replies.last))")
             return
         }
         XCTAssertTrue(body.allSatisfy { $0 == 0 })
+    }
+
+    func testTheSponsorRouteStaysOnTheGatewayHost() throws {
+        XCTAssertTrue(Strk20ProofDriver.sponsorAllowed(try XCTUnwrap(URL(string: sponsor)), gateway: gateway))
+        let refused = [
+            "https://wallet.nodes.starknet.org.evil.example/api/sponsored-shield/mainnet",
+            "https://evil.example/api/sponsored-shield/mainnet",
+            "https://wallet.nodes.starknet.org/api/strk20/prover",
+            "http://wallet.nodes.starknet.org/api/sponsored-shield/mainnet",
+            "https://user@wallet.nodes.starknet.org/api/sponsored-shield/mainnet",
+            "https://wallet.nodes.starknet.org:8443/api/sponsored-shield/mainnet",
+            "https://wallet.nodes.starknet.org/api/sponsored-shield/mainnet?to=elsewhere",
+            "https://wallet.nodes.starknet.org/api/sponsored-shield/../../rpc"
+        ]
+        for text in refused {
+            XCTAssertFalse(Strk20ProofDriver.sponsorAllowed(try XCTUnwrap(URL(string: text)), gateway: gateway), text)
+        }
+        XCTAssertFalse(Strk20ProofDriver.sponsorAllowed(try XCTUnwrap(URL(string: sponsor)), gateway: nil))
+    }
+
+    func testASponsoredShieldRelaysItsChecksThenPostsTheWriteOnce() async throws {
+        let plan = ScriptedSponsoredPlan(execute: sponsor)
+        let recorder = RecordingPrivacyTransport()
+        let driver = try Strk20ProofDriver(
+            endpoint: RpcEndpoint(network: mainnet(), transport: recorder), network: .mainnet, privacy: recorder
+        )
+        let end = try await driver.sponsored(plan, from: plan.advance(reply: .confirm))
+        guard case .submitted(transactionHash: "0x777") = end else {
+            XCTFail("expected the relay's hash, got \(end)")
+            return
+        }
+        XCTAssertEqual(recorder.posts, 1, "the write is posted once")
+        XCTAssertEqual(plan.replies, [
+            .confirm,
+            .transportFailure(id: ScriptedSponsoredPlan.checkId),
+            .http(id: ScriptedSponsoredPlan.executeId, status: UInt16(Self.statusOK), body: Data())
+        ])
+        XCTAssertFalse(plan.cancelled)
+    }
+
+    func testASponsoredWriteOffTheGatewayHostIsNeverSent() async throws {
+        let plan = ScriptedSponsoredPlan(execute: "https://evil.example/api/sponsored-shield/mainnet")
+        let recorder = RecordingPrivacyTransport()
+        let driver = try Strk20ProofDriver(
+            endpoint: RpcEndpoint(network: mainnet(), transport: recorder), network: .mainnet, privacy: recorder
+        )
+        let end = try await driver.sponsored(plan, from: plan.advance(reply: .confirm))
+        guard case .outcomeUnknown = end else {
+            XCTFail("expected an unknown outcome, got \(end)")
+            return
+        }
+        XCTAssertEqual(recorder.posts, 0)
+        XCTAssertEqual(plan.replies.last, .transportFailure(id: ScriptedSponsoredPlan.executeId))
     }
 
     func testARegistrationIsPreparedOfflineAndQuotedOnTheSameNode() async throws {
@@ -136,6 +192,10 @@ private final class ScriptedProofSession: Strk20ProofSessionProtocol, @unchecked
     private let purpose: Strk20ProofPurpose
     private(set) var replies: [PrivacyReply] = []
     private(set) var cancelled = false
+    private(set) var quotedAt: UInt64?
+    private(set) var quotes = 0
+    private static let prover = "https://wallet.nodes.starknet.org/api/strk20/prover"
+    private static let proverId: UInt64 = 2
 
     init(post url: String, body: Data, purpose: Strk20ProofPurpose = .prove) {
         self.url = url
@@ -153,14 +213,78 @@ private final class ScriptedProofSession: Strk20ProofSessionProtocol, @unchecked
         throw Strk20ProofError.ServiceUnavailable
     }
 
-    func answerSponsorQuote(reply _: PrivacyReply, unixMs _: UInt64) throws -> Strk20ProofStep {
-        XCTFail("the host never answers a sponsor quote")
-        throw Strk20ProofError.Refused
+    /// After a sponsor quote, one more `Post` (to the prover) whose reply must come back through
+    /// `advance`, so a stuck quote flag shows as a second `quotedAt` call.
+    func answerSponsorQuote(reply: PrivacyReply, unixMs: UInt64) -> Strk20ProofStep {
+        quotes += 1
+        quotedAt = unixMs
+        replies.append(reply)
+        return .post(
+            id: Self.proverId,
+            url: Self.prover,
+            body: Data(),
+            purpose: .prove,
+            deadlineMs: .max,
+            maxResponseBytes: Self.maxBytes
+        )
     }
 
     func cancel() { cancelled = true }
 
     func progress() -> Strk20Progress? { nil }
+}
+
+/// A confirmed sponsored plan: one check read, one execute, then the relay's hash (or, when the
+/// execute was never answered, an unknown outcome).
+private final class ScriptedSponsoredPlan: Strk20SponsoredShieldPlanProtocol, @unchecked Sendable {
+    private let url: String
+    private(set) var replies: [Strk20SponsoredShieldReply] = []
+    private(set) var cancelled = false
+
+    init(execute url: String) { self.url = url }
+
+    static let checkId: UInt64 = 7
+    static let executeId: UInt64 = 8
+    /// The reply count (Confirm, then the check's answer) after which the write is due.
+    private static let executeAt = 2
+    private static let maxBytes: UInt64 = 1_024
+
+    func advance(reply: Strk20SponsoredShieldReply) -> Strk20SponsoredShieldStep {
+        replies.append(reply)
+        switch replies.count {
+        case 1:
+            return .check(step: .rpc(
+                id: Self.checkId, body: "{}", purpose: .poolFee, deadlineMs: .max, maxResponseBytes: Self.maxBytes
+            ))
+
+        case Self.executeAt:
+            return .execute(
+                id: Self.executeId, url: url, body: Data("{}".utf8), deadlineMs: .max, maxResponseBytes: Self.maxBytes
+            )
+
+        default:
+            break
+        }
+        if case .http = reply { return .submitted(transactionHash: "0x777") }
+        return .outcomeUnknown
+    }
+
+    func cancel() { cancelled = true }
+
+    func review() -> Strk20SponsoredShieldReview {
+        Strk20SponsoredShieldReview(
+            amount: "1",
+            tokenSymbol: "STRK",
+            recipient: "0x1",
+            activates: false,
+            sponsor: "Sponsor",
+            poolFeeFri: "1",
+            estimatedNetworkFeeFri: nil,
+            authorizedCaller: "0x2",
+            authorizationStartsAt: 0,
+            authorizationExpiresAt: 1
+        )
+    }
 }
 
 /// Counts what reaches the network.
