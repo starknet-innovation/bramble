@@ -196,8 +196,8 @@ Trigger: every **`pull_request` into `main`**, and every **`push` to `main`**
   status that passes only when all three do. No vendor toolchain, build or E2E,
   so feedback is fast.
 - **`changes`** — reads the PR's changed-file list (no checkout). When every
-  changed path is documentation (`*.md`, `docs/**`) or a standalone app
-  (`apps/ui-lab`, `apps/website`), `release-validation` is
+  changed path is documentation (`*.md`, `docs/**`), `.github/CODEOWNERS` or a
+  standalone app (`apps/ui-lab`, `apps/website`), `release-validation` is
   skipped: none of those reach the extension build, package or E2E. A Terminal
   change still runs it, because its production build is checked only there. If this job
   fails or reports nothing, `release-validation` runs.
