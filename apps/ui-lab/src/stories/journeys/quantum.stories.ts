@@ -15,6 +15,12 @@ export const TurnOnFalcon = checkpointStory(
   "quantum-off-falcon",
 );
 export const Signing = checkpointStory("Signing", "quantum-protection", "quantum-signing");
+export const ReviewFee = checkpointStory("Review fee", "quantum-protection", "quantum-review");
+export const Waiting = checkpointStory(
+  "Waiting for the network",
+  "quantum-protection",
+  "quantum-submitted",
+);
 export const Protected = checkpointStory("Protected", "quantum-protection", "quantum-on");
 export const StatusUnknown = checkpointStory(
   "Status unknown",

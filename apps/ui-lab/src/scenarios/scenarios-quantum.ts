@@ -53,6 +53,25 @@ const checkpoints: readonly ScenarioCheckpoint[] = [
     state: { signing: true },
   },
   {
+    content: screen({
+      fee: { overallFee: "1000000000000000000", unit: "FRI" },
+      kind: "review",
+      preparationId: "SN_SEPOLIA:0x1:1",
+      scheme: 1,
+    }),
+    id: "quantum-review",
+    label: "Review fee",
+    narrative: "The fee is estimated once and frozen with the calls; Turn on submits exactly that.",
+    state: { review: true },
+  },
+  {
+    content: screen({ kind: "submitted", scheme: 1 }),
+    id: "quantum-submitted",
+    label: "Waiting for the network",
+    narrative: "Sent; the screen says protected only once the chain shows the new class and scheme.",
+    state: { submitted: true },
+  },
+  {
     content: screen({ kind: "on", scheme: 1 }),
     id: "quantum-on",
     label: "Protected",
@@ -70,7 +89,7 @@ const checkpoints: readonly ScenarioCheckpoint[] = [
     content: screen({ kind: "imported", scheme: 1 }, argentSoftwareAccount),
     id: "quantum-imported",
     label: "Imported Argent or Braavos",
-    narrative: "Imported accounts can't turn protection on in place; a new account is offered.",
+    narrative: "Imported accounts can't turn protection on in place; Create protected account opens Deploy.",
     state: { family: "argent" },
   },
   {
