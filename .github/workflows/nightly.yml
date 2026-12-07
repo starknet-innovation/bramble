@@ -369,22 +369,23 @@ jobs:
             // Only digits reach a key or the summary. A failing property run is
             // keyed by its seed, and that key stays until a human closes the issue.
             const PROP = "gate: Security property suite";
-            const seeded = /^gate: Security property suite \(seed \d{1,10}\)$/;
+            const seeded = /^gate: Security property suite \(seed (\d{1,10}), runs (\d{1,7})\)$/;
             const validSeed = /^\d{1,10}$/.test(env.PROPERTY_SEED || "") && /^\d{1,7}$/.test(env.PROPERTY_RUNS || "");
             const seed = validSeed ? env.PROPERTY_SEED : "";
             const key = (g) => {
               const base = `gate: ${g.name}`;
-              return seed && base === PROP ? `${base} (seed ${seed})` : base;
+              return seed && base === PROP ? `${base} (seed ${seed}, runs ${env.PROPERTY_RUNS})` : base;
             };
             const current = [...failingGates.map(key), ...failedTests.map((t) => `test: ${t}`)];
-            // Each seeded key reproduces with its own seed, not tonight's.
-            const reproduce = (s) => ` (reproduce: \`BRAMBLE_PROPERTY_SEED=${s} BRAMBLE_PROPERTY_RUNS=${env.PROPERTY_RUNS} bun test tests/property\`)`;
+            // Each seeded key reproduces with its own seed and run count, not tonight's.
+            const reproduce = (s, r) => ` (reproduce: \`BRAMBLE_PROPERTY_SEED=${s} BRAMBLE_PROPERTY_RUNS=${r} bun test tests/property\`)`;
             // slice(6) drops the "gate: " / "test: " prefix.
             const show = (k) => {
               const name = k.slice(6);
               if (k.startsWith("test: ")) return `- ${code(name)}`;
               const gate = failingGates.find((g) => key(g) === k);
-              const repro = seeded.test(k) && validSeed ? reproduce(/\d+(?=\)$)/.exec(k)[0]) : "";
+              const m = seeded.exec(k);
+              const repro = m ? reproduce(m[1], m[2]) : "";
               return (gate ? `- ${name} (${gate.outcome || "no result"})` : `- ${name}`) + repro;
             };
 
@@ -412,7 +413,7 @@ jobs:
             const report = [
               `Nightly run for \`main\` at ${code(revision)}: ${runUrl}`,
               ...(seed
-                ? ["", `Property seed: ${seed}${reproduce(seed)}`]
+                ? ["", `Property seed: ${seed}${reproduce(seed, env.PROPERTY_RUNS)}`]
                 : []),
               ...(failing.some((k) => seeded.test(k))
                 ? ["", "A seeded property failure needs a fixed-seed regression test committed; then a human closes this issue."]

@@ -134,7 +134,7 @@ describe("nightly report", () => {
       "Property seed: 123 (reproduce: `BRAMBLE_PROPERTY_SEED=123 BRAMBLE_PROPERTY_RUNS=3000 bun test tests/property`)",
     );
     expect(issues[0]?.body).toContain("Property seed: 123");
-    expect(seeded.summary).toContain("- Security property suite (seed 123) (failure)");
+    expect(seeded.summary).toContain("- Security property suite (seed 123, runs 3000) (failure)");
     expect(issues[0]?.body).toMatch(/<!-- nightly-state: .* -->$/);
     const hostile = await run({ PROPERTY_SEED: "1`; x", PROPERTY_RUNS: "3000" }, []);
     expect(hostile.summary).not.toContain("Property seed");
@@ -143,11 +143,15 @@ describe("nightly report", () => {
   test("a seeded property failure keeps its seed and blocks auto-close after a green seed", async () => {
     const issues: Issue[] = [];
     await run({ PROPERTIES: "failure", PROPERTY_SEED: "111", PROPERTY_RUNS: "3000" }, issues);
-    const green = await run({ PROPERTY_SEED: "222", PROPERTY_RUNS: "3000" }, issues);
+    const green = await run({ PROPERTY_SEED: "222", PROPERTY_RUNS: "500" }, issues);
     expect(issues[0]?.state).toBe("open");
     expect(green.comments).toEqual([]);
-    expect(green.summary).toContain("### Still failing\n- Security property suite (seed 111)");
-    expect(green.summary).toContain("(seed 111) (reproduce: `BRAMBLE_PROPERTY_SEED=111 ");
+    expect(green.summary).toContain(
+      "### Still failing\n- Security property suite (seed 111, runs 3000)",
+    );
+    expect(green.summary).toContain(
+      "(reproduce: `BRAMBLE_PROPERTY_SEED=111 BRAMBLE_PROPERTY_RUNS=3000 bun test tests/property`)",
+    );
     expect(green.summary).toContain("fixed-seed regression test");
     expect(green.summary).not.toContain("All gates passed");
     await run({ E2E: "failure", PROPERTY_SEED: "333", PROPERTY_RUNS: "3000" }, issues);
@@ -158,6 +162,7 @@ describe("nightly report", () => {
     const forged = [
       "gate: Security property suite (seed 1`; x)",
       "gate: Security property suite (seed )",
+      "gate: Security property suite (seed 1, runs 1`; x)",
     ];
     const issues: Issue[] = [
       {
@@ -175,7 +180,7 @@ describe("nightly report", () => {
 
   test("a seeded failure past the 100-entry state cap is still carried", async () => {
     const tests = Array.from({ length: 150 }, (_, i) => `test: old failure ${i}`);
-    const state = [...tests, "gate: Security property suite (seed 444)"];
+    const state = [...tests, "gate: Security property suite (seed 444, runs 3000)"];
     const issues: Issue[] = [
       {
         number: 1,
@@ -186,7 +191,9 @@ describe("nightly report", () => {
     ];
     const green = await run({ PROPERTY_SEED: "555", PROPERTY_RUNS: "3000" }, issues);
     expect(issues[0]?.state).toBe("open");
-    expect(green.summary).toContain("### Still failing\n- Security property suite (seed 444)");
+    expect(green.summary).toContain(
+      "### Still failing\n- Security property suite (seed 444, runs 3000)",
+    );
     expect(issues[0]?.body).toContain("seed 444");
   });
 
