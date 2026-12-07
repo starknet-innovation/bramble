@@ -51,6 +51,8 @@ final class PrivacyBridgeTests: XCTestCase {
             poolAddress: "0x1"
         )
         for row in try XCTUnwrap(rules["static"] as? [[String: Any]]) {
+            // `PrivacyReading.otherWallet` arrives with the wallet-core release that carries A5.
+            if row["reading"] as? String == "other-wallet" { continue }
             let (network, reading) = Self.reading(row["reading"] as? String ?? "")
             let deployment: DeploymentState = switch row["deployment"] as? String {
             case "deployed":
