@@ -37,6 +37,10 @@ import {
   renderMultisigImportParity,
 } from "./mobile-parity-multisig-import";
 import { NFTS_PARITY_FIXTURE_PATH, renderNftsParity } from "./mobile-parity-nfts";
+import {
+  NODE_REJECTION_PARITY_FIXTURE_PATH,
+  renderNodeRejectionParity,
+} from "./mobile-parity-node-rejection";
 import { PORTFOLIO_PARITY_FIXTURE_PATH, renderPortfolioParity } from "./mobile-parity-portfolio";
 import { ACCOUNTS_SCAN_FIXTURE_PATHS, computeScanParity } from "./mobile-parity-scan";
 import { renderSettingsParity, SETTINGS_PARITY_FIXTURE_PATH } from "./mobile-parity-settings";
@@ -207,6 +211,10 @@ console.log(`wrote ${SWAP_PARITY_FIXTURE_PATH}`);
 
 await writeFile(GASLESS_PARITY_FIXTURE_PATH, await renderGaslessParity());
 console.log(`wrote ${GASLESS_PARITY_FIXTURE_PATH}`);
+
+// The node's own reason for refusing a transaction (audit A12).
+await writeFile(NODE_REJECTION_PARITY_FIXTURE_PATH, await renderNodeRejectionParity());
+console.log(`wrote ${NODE_REJECTION_PARITY_FIXTURE_PATH}`);
 
 await writeFile(DAPP_PARITY_FIXTURE_PATH, await renderDappParity());
 console.log(`wrote ${DAPP_PARITY_FIXTURE_PATH}`);
