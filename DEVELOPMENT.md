@@ -160,8 +160,8 @@ migrations, the background, content script and provider, value-moving features
 
 ### Merging
 
-- Merge with **squash** once `pr-guards`, `pr-checklist`, `fast-checks`, and
-  `release-validation` are green and the branch is up to date with `main`.
+- Merge with **squash** once `pr-guards`, `pr-checklist`, `fast-checks`,
+  `release-validation` and `mobile-checks` are green and the branch is up to date with `main`.
 - The author may merge their own PR: a `wallet-merge-team` member once the
   checks are green, anyone else once it also has the approval above. Coding
   agents never merge (see `AGENTS.md`).
@@ -175,7 +175,7 @@ migrations, the background, content script and provider, value-moving features
 ## Layered CI
 
 Files: `.github/workflows/ci.yml`, `mobile.yml`, `nightly.yml`, `ledger-e2e.yml`,
-`mainnet-e2e.yml`. Only the `ci.yml` jobs and `mobile-checks` are merge gates.
+`mainnet-e2e.yml`. Only the `ci.yml` jobs, `pr-checklist` and `mobile-checks` are merge gates.
 
 ### 1. PR CI (`ci.yml`)
 
