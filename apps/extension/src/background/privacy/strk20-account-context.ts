@@ -17,6 +17,7 @@ import {
   sameFelt,
 } from "@bramble/wallet-model/networks";
 import type { Call } from "starknet";
+import { protectedAccountSigner } from "../accounts/post-quantum-signing";
 import type { WalletStatusReader } from "../accounts/wallet-reader";
 import { accountHashSigner } from "../ledger/account-hash-signer";
 import type { LedgerSignQueue } from "../ledger/ledger-sign-queue";
@@ -67,6 +68,9 @@ export const isPoolShapedBatch = (
 export const strk20AccountContext = (
   deps: {
     readonly ledgerSignQueue?: LedgerSignQueue;
+    /** Absent in narrow callers: `protectedSigner` then answers null. */
+    readonly preferencesStore?: Pick<WalletPreferencesStore, "read">;
+    readonly runtimeRpc?: Pick<RuntimeRpc, "getTransactionStatuses">;
     readonly session: PassiveUnlockSession;
     readonly wallet: WalletStatusReader;
   },
@@ -89,6 +93,18 @@ export const strk20AccountContext = (
     account: resolved.account,
     config,
     isAuthorized: authorized.isCurrent,
+    // The full signer of a protected account (issue 1140), or null; throws
+    // while its turn-on is pending. Used where a relay signs (gasless).
+    protectedSigner: () => {
+      const preferencesStore = deps.preferencesStore;
+      return preferencesStore === undefined
+        ? Promise.resolve(null)
+        : protectedAccountSigner(
+            { ...deps, preferencesStore },
+            resolved.account,
+            resolved.passphrase,
+          );
+    },
     rpcUrls: resolved.rpcUrls,
     signHash: accountHashSigner(deps, resolved.account, resolved.passphrase),
     viewingKey: async () => {

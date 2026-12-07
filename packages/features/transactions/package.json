@@ -18,6 +18,7 @@
     "./gasless-ceiling": "./src/gasless/gasless-ceiling.ts",
     "./gasless-config": "./src/gasless/gasless-config.ts",
     "./gasless-errors": "./src/gasless/gasless-errors.ts",
+    "./gasless-pq-cap": "./src/gasless/gasless-pq-cap.ts",
     "./gasless-request": "./src/gasless/gasless-request.ts",
     "./gasless-rpc": "./src/gasless/gasless-rpc.ts",
     "./gasless-submit": "./src/gasless/gasless-submit.ts",

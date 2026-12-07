@@ -42,14 +42,17 @@ import {
   withMultisigInvoke,
 } from "./multisig-dapp-invoke";
 import type { MultisigOriginGrantStore } from "./multisig-grants";
-import { type ResolvedOriginAccount, resolveOriginAccount } from "./provider-grant";
+import {
+  invokeFeeReviewTarget,
+  type ResolvedOriginAccount,
+  resolveOriginAccount,
+} from "./provider-grant";
 import { invokeFailureResponse } from "./provider-invoke-failure";
 
 /** Re-exports the grant-resolution surface from its size-budget split. */
 export type { ResolvedOriginAccount } from "./provider-grant";
 
 import type { SignatureWaiters } from "../approvals/signature-waiters";
-import { accountHashSigner } from "../ledger/account-hash-signer";
 import type { LedgerSignQueue } from "../ledger/ledger-sign-queue";
 import { allowanceOwner, recordApproveAllowances } from "../portfolio/allowance-recording";
 import { isPoolShapedBatch, strk20AccountContext } from "../privacy/strk20-account-context";
@@ -117,24 +120,17 @@ export type ProviderOpsDeps = {
  */
 export type { InvokeExecuteDeps } from "./held-invoke-submit";
 
-const feeReviewTarget = (
-  deps: Pick<ProviderOpsDeps, "ledgerSignQueue" | "session" | "wallet">,
-  resolved: ResolvedOriginAccount,
-  calls: readonly Call[],
-  proof?: ApprovalPayload["proof"],
-) => ({
-  account: resolved.account,
-  calls,
-  preferences: resolved.preferences,
-  ...(proof ? { proof } : {}),
-  signer: () => accountHashSigner(deps, resolved.account, resolved.passphrase),
-});
-
 /** Queues an invoke and starts its fee review. */
 export const queueInvokeApproval = async (
   deps: Pick<
     ProviderOpsDeps,
-    "allowanceStore" | "approvals" | "ledgerSignQueue" | "runtimeRpc" | "session" | "wallet"
+    | "allowanceStore"
+    | "approvals"
+    | "ledgerSignQueue"
+    | "preferencesStore"
+    | "runtimeRpc"
+    | "session"
+    | "wallet"
   >,
   resolved: ResolvedOriginAccount,
   input: {
@@ -183,7 +179,7 @@ export const queueInvokeApproval = async (
   if (revision) {
     void estimateInvokeApprovalFee(
       deps,
-      feeReviewTarget(deps, resolved, input.calls, input.proof),
+      invokeFeeReviewTarget(deps, resolved, input.calls, input.proof),
     ).then(
       (fee) => {
         if (deps.approvals.updateFee(revision, { kind: "invoke", review: fee })) {
@@ -326,7 +322,7 @@ const handleRetryApprovalFee: ProviderOpsHandler = async (deps, message) => {
   notifyApprovalsChanged();
   const fee = await estimateInvokeApprovalFee(
     deps,
-    feeReviewTarget(deps, resolved, payload.calls, payload.proof),
+    invokeFeeReviewTarget(deps, resolved, payload.calls, payload.proof),
   ).catch(() => FAILED_INVOKE_FEE);
   if (!deps.approvals.updateFee(revision, { kind: "invoke", review: fee })) {
     return { error: "a newer fee estimate replaced this one" };

@@ -40,7 +40,7 @@ import { recordRequiredRelaySignature } from "../transactions/relay-record";
 import { reviewWalletFundedFees } from "../transactions/transfer-fee-review";
 import { withTrustedRecipients } from "../transactions/trusted-recipients";
 import { recordAutoDeployment } from "./deployment-ops";
-import { protectedAccountSigner } from "./post-quantum-signing";
+import { gaslessSigningOf, protectedAccountSigner } from "./post-quantum-signing";
 import type { WalletOpsDeps } from "./wallet-ops-deps";
 
 type WalletOpsHandler = (deps: WalletOpsDeps, message: unknown) => Promise<RuntimeResponse>;
@@ -194,6 +194,10 @@ export const handleReviewTransfer: WalletOpsHandler = async (deps, message) => {
     sendAmount: sameFelt(token.address, STRK_TOKEN_ADDRESS) ? amountRaw : null,
   });
   const prices = deps.prices;
+  // An unreadable policy offers no gasless fee rather than guessing "stark".
+  const signing = await gaslessSigningOf(deps, account, vaultPassphrase).catch(
+    () => "blocked" as const,
+  );
   const gaslessFees = prices
     ? await reviewGaslessOffers({
         account,
@@ -201,6 +205,7 @@ export const handleReviewTransfer: WalletOpsHandler = async (deps, message) => {
         preferences,
         prices,
         runtimeRpc: deps.runtimeRpc,
+        signing,
         strkAffordability: feeAffordability,
         strkFee: fees.totalFee,
       }).catch(() => [])

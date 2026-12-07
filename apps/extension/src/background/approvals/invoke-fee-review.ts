@@ -21,6 +21,7 @@ import { UndeployedBraavosError } from "@bramble/starknet/deployment";
 import { type FeeEstimate, sumFeeEstimates } from "@bramble/starknet/fee-bounds";
 import type { StarkHashSigner } from "@bramble/starknet/provider";
 import { resolveFeeAffordability } from "@bramble/transactions/fee-funds";
+import type { GaslessSigning } from "@bramble/transactions/gasless-account";
 import { gaslessStrkAffordability } from "@bramble/transactions/gasless-request";
 import { isDeployableBraavos } from "@bramble/wallet-model/account-families";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
@@ -57,6 +58,11 @@ export type InvokeFeeReviewDeps = {
 export type InvokeFeeReviewTarget = {
   readonly account: AccountRef;
   readonly calls: readonly Call[];
+  /**
+   * The account's gasless signing policy (issue 1140), on demand like the
+   * signer. A failure offers no gasless fee.
+   */
+  readonly gaslessSigning: () => Promise<GaslessSigning>;
   readonly preferences: WalletPreferences;
   readonly proof?: Strk20Proof;
   /**
@@ -117,6 +123,7 @@ const gaslessOffersFor = async (
     readonly calls: InvokeFeeReviewTarget["calls"];
     readonly fee: InvokeFeeReview["fee"];
     readonly feeAffordability: InvokeFeeReview["feeAffordability"];
+    readonly gaslessSigning: InvokeFeeReviewTarget["gaslessSigning"];
     readonly preferences: InvokeFeeReviewTarget["preferences"];
     readonly proof?: InvokeFeeReviewTarget["proof"];
   },
@@ -131,12 +138,14 @@ const gaslessOffersFor = async (
   ) {
     return [];
   }
+  const signing = await input.gaslessSigning().catch(() => "blocked" as const);
   return reviewGaslessOffers({
     account: input.account,
     calls: [...input.calls],
     preferences: input.preferences,
     prices,
     runtimeRpc: deps.runtimeRpc,
+    signing,
     strkAffordability: input.feeAffordability,
     strkFee: input.fee,
   }).catch(() => []);
@@ -153,6 +162,7 @@ const reviewedGaslessFees = async (
     calls: review.calls,
     fee,
     feeAffordability: gaslessStrkAffordability(review.calls, balance, fee),
+    gaslessSigning: review.gaslessSigning,
     preferences: review.preferences,
     ...(review.proof ? { proof: review.proof } : {}),
   });

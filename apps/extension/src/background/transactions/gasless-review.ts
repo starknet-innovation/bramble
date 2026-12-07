@@ -18,7 +18,7 @@ import { withRpcFallback } from "@bramble/starknet/provider";
 import { type FeeEstimate, formatTokenAmount } from "@bramble/starknet/rpc";
 import { clampActivitySummary, systemClock } from "@bramble/transactions/activity";
 import type { FeeAffordability } from "@bramble/transactions/fee-funds";
-import type { GaslessAccountClass } from "@bramble/transactions/gasless-account";
+import type { GaslessAccountClass, GaslessSigning } from "@bramble/transactions/gasless-account";
 import {
   type GaslessRoute,
   gaslessRoute,
@@ -97,6 +97,7 @@ export const gaslessAccountState = async (
 const accountForGasless = (
   account: AccountRef,
   state: { readonly deployed: boolean; readonly liveClassHash: string | null },
+  postQuantum: boolean,
 ): GaslessAccountClass & {
   readonly accountContractType: AccountRef["accountContractType"];
   readonly address: string;
@@ -108,6 +109,7 @@ const accountForGasless = (
   ...(account.accountContractType === "braavos" && state.liveClassHash !== null
     ? { liveClassHash: state.liveClassHash }
     : {}),
+  ...(postQuantum ? { postQuantum: true } : {}),
 });
 
 const deploymentFor = (
@@ -162,8 +164,10 @@ const providerFor = (): MakeProvider | undefined =>
 
 /**
  * Offers for one review. Empty when gasless is off, STRK covers the fee, the
- * account cannot sign SNIP-9 v2, or the route cannot be checked. Failures
- * hide the choice; they do not fail the STRK review.
+ * account cannot sign SNIP-9 v2, its quantum protection is turning on
+ * (`signing` "blocked"), or the route cannot be checked. Failures hide the
+ * choice; they do not fail the STRK review. A protected account's offer is
+ * the raised fee cap it would sign.
  */
 export const reviewGaslessOffers = async (input: {
   readonly account: AccountRef;
@@ -171,11 +175,14 @@ export const reviewGaslessOffers = async (input: {
   readonly preferences: WalletPreferences;
   readonly prices: PriceService;
   readonly runtimeRpc: Pick<RuntimeRpc, "getTokenBalances">;
+  /** The account's signing policy now; see {@link GaslessSigning}. */
+  readonly signing: GaslessSigning;
   readonly strkAffordability: FeeAffordability;
   readonly strkFee: FeeEstimate | null;
 }): Promise<readonly GaslessFeeOffer[]> => {
   const route = routeFor(input.account.networkId);
   if (
+    input.signing === "blocked" ||
     !gaslessRouteReady(route) ||
     input.strkAffordability !== "insufficient" ||
     input.strkFee === null ||
@@ -211,7 +218,7 @@ export const reviewGaslessOffers = async (input: {
     .catch(() => []);
   const reference = createStrk20FeeReference(input.prices);
   return quoteGaslessOffers({
-    account: accountForGasless(input.account, state),
+    account: accountForGasless(input.account, state, input.signing === "pq"),
     calls: input.calls,
     deployment: deploymentFor(input.account, state.deployed),
     http: httpFor(),
@@ -269,7 +276,9 @@ export const executeReviewedGasless = async (input: {
     input.strkFee !== null && input.strkFee.unit === "FRI" ? BigInt(input.strkFee.overallFee) : 0n;
   const reference = createStrk20FeeReference(input.prices);
   return submitReviewedGaslessInvoke({
-    account: accountForGasless(input.account, state),
+    // The full signer is given exactly when the policy is "pq", so it also
+    // marks the fee cap to raise.
+    account: accountForGasless(input.account, state, input.signAccountHash !== undefined),
     calls: input.calls,
     deployment: deploymentFor(input.account, state.deployed),
     ...(input.beforeExecute ? { beforeExecute: input.beforeExecute } : {}),

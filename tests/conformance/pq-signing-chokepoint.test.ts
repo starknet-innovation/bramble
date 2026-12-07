@@ -212,6 +212,8 @@ describe("2. every runtime RPC method, for a protected account", () => {
 const STARK_SIGNER_CREATORS: Record<string, string> = {
   "accounts/account-recovery.ts": "Argent/Braavos recovery; never an own protectable account",
   "accounts/deploy-account-ops.ts": "deploys through the wrapped runtime RPC (refused for pq)",
+  "accounts/post-quantum-signing.ts":
+    "invokeReviewSigners: the dapp fee review's signer, estimated through the wrapped RPC",
   "accounts/quantum-ops.ts": "the turn-on, which holds the account's activation lock",
   "accounts/transfer-ops.ts":
     "Send through the wrapped submitErc20Transfer; gasless via protectedAccountSigner",
@@ -231,12 +233,10 @@ const STARK_SIGNER_CREATORS: Record<string, string> = {
   "portfolio/nft-ops.ts": "estimates through the wrapped estimateInvokeFee",
   "portfolio/nft-transfer-submit.ts": "submits through the wrapped submitInvokeTransaction",
   "privacy/strk20-account-context.ts":
-    "STRK20 pool signatures; the vault refuses a protected account",
+    "STRK20 pool signatures, the vault refuses a protected account; gasless via protectedSigner",
   "provider/multisig-dapp-invoke.ts":
     "multisig co-signer key; the vault refuses a protected account",
   "provider/multisig-dapp-sign.ts": "multisig co-signer key; the vault refuses a protected account",
-  "provider/provider-ops.ts":
-    "dapp invokes through the wrapped RPC; typed data via protectedAccountSigner",
   "staking/staking-action.ts": "submits through the wrapped submitInvokeTransaction",
   "transactions/chain-ops.ts": "SNIP-12/SNIP-9 via protectedAccountSigner, else the vault refuses",
   "transactions/declare-ops.ts": "declares through the wrapped runtime RPC (refused for pq)",

@@ -25,10 +25,13 @@
 import { WalletError } from "@bramble/core/errors";
 import { isRecord } from "@bramble/core/json";
 import { isAccountValidationRefusal } from "@bramble/starknet/account-validation-refusal";
+import type { StarkHashSigner } from "@bramble/starknet/provider";
 import type { InvokeInput } from "@bramble/starknet/rpc-submit";
 import { systemClock } from "@bramble/transactions/activity";
+import type { GaslessSigning } from "@bramble/transactions/gasless-account";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
 import { pqAccountClassHash } from "@bramble/wallet-model/post-quantum";
+import { type AccountHashSignerDeps, accountHashSigner } from "../ledger/account-hash-signer";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
 import type { PassiveUnlockSession } from "../runtime/session";
 import { assertOrdinarySigner, PQ_ACTIVATION_LOCKS, PqSigningRefusal } from "./pq-activation-lock";
@@ -217,3 +220,30 @@ export const protectedAccountSigner = async (
     throw new WalletError("Quantum protection isn't available for this account");
   return (messageHash) => signAccountHash({ accountId: account.id, messageHash, vaultPassphrase });
 };
+
+/**
+ * How a gasless fee may be paid for `account` right now (issue 1140): "pq"
+ * signs with the full signer under a raised fee cap, "blocked" (a turn-on
+ * pending or unconfirmed) offers no gasless fee, "stark" is unchanged.
+ */
+export const gaslessSigningOf = async (
+  deps: PqGuardDeps,
+  account: GuardedAccount,
+  vaultPassphrase: string,
+): Promise<GaslessSigning> => (await signingPolicy(deps, account, vaultPassphrase)).kind;
+
+/**
+ * What a dapp invoke's fee review builds on demand for `account`: its hash
+ * signer and its gasless signing. Neither runs until the review asks.
+ */
+export const invokeReviewSigners = (
+  deps: AccountHashSignerDeps & PqGuardDeps,
+  account: AccountRef,
+  vaultPassphrase: string,
+): {
+  readonly gaslessSigning: () => Promise<GaslessSigning>;
+  readonly signer: () => StarkHashSigner;
+} => ({
+  gaslessSigning: () => gaslessSigningOf(deps, account, vaultPassphrase),
+  signer: () => accountHashSigner(deps, account, vaultPassphrase),
+});
