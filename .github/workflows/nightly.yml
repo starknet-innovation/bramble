@@ -377,12 +377,15 @@ jobs:
               return seed && base === PROP ? `${base} (seed ${seed})` : base;
             };
             const current = [...failingGates.map(key), ...failedTests.map((t) => `test: ${t}`)];
+            // Each seeded key reproduces with its own seed, not tonight's.
+            const reproduce = (s) => ` (reproduce: \`BRAMBLE_PROPERTY_SEED=${s} BRAMBLE_PROPERTY_RUNS=${env.PROPERTY_RUNS} bun test tests/property\`)`;
             // slice(6) drops the "gate: " / "test: " prefix.
             const show = (k) => {
               const name = k.slice(6);
               if (k.startsWith("test: ")) return `- ${code(name)}`;
               const gate = failingGates.find((g) => key(g) === k);
-              return gate ? `- ${name} (${gate.outcome || "no result"})` : `- ${name}`;
+              const repro = seeded.test(k) && validSeed ? reproduce(/\d+(?=\)$)/.exec(k)[0]) : "";
+              return (gate ? `- ${name} (${gate.outcome || "no result"})` : `- ${name}`) + repro;
             };
 
             // The open tracking issue is the baseline: a hidden state line lists
@@ -409,7 +412,7 @@ jobs:
             const report = [
               `Nightly run for \`main\` at ${code(revision)}: ${runUrl}`,
               ...(seed
-                ? ["", `Property seed: ${seed} (reproduce: \`BRAMBLE_PROPERTY_SEED=${seed} BRAMBLE_PROPERTY_RUNS=${env.PROPERTY_RUNS} bun test tests/property\`)`]
+                ? ["", `Property seed: ${seed}${reproduce(seed)}`]
                 : []),
               ...(failing.some((k) => seeded.test(k))
                 ? ["", "A seeded property failure needs a fixed-seed regression test committed; then a human closes this issue."]

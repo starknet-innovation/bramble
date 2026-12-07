@@ -147,6 +147,7 @@ describe("nightly report", () => {
     expect(issues[0]?.state).toBe("open");
     expect(green.comments).toEqual([]);
     expect(green.summary).toContain("### Still failing\n- Security property suite (seed 111)");
+    expect(green.summary).toContain("(seed 111) (reproduce: `BRAMBLE_PROPERTY_SEED=111 ");
     expect(green.summary).toContain("fixed-seed regression test");
     expect(green.summary).not.toContain("All gates passed");
     await run({ E2E: "failure", PROPERTY_SEED: "333", PROPERTY_RUNS: "3000" }, issues);
