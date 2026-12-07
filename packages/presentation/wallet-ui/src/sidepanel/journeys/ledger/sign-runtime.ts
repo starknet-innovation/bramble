@@ -47,9 +47,11 @@ export type LedgerSignRuntimeDeps = {
   readonly status: () => WalletStatus;
   /**
    * Makes the side panel the toolbar's surface, for the popup's notice that a
-   * parked Ledger sign can only be completed there (issue 1135).
+   * parked Ledger sign can only be completed there (issue 1135). Required: the
+   * notice confirms the switch only after this resolves, and a rejection keeps
+   * the switch on screen behind an error toast so the user can try again.
    */
-  readonly switchToSidePanel?: () => Promise<void>;
+  readonly switchToSidePanel: () => Promise<void>;
   /** Timer seam for the takeover's stage pacing; platform timers when absent. */
   readonly timers?: StageTimers;
   readonly wallet: Pick<SidepanelWallet, "completeLedgerSign" | "loadLedgerSignPending">;
@@ -198,8 +200,7 @@ export const createLedgerSignRuntime = (deps: LedgerSignRuntimeDeps): LedgerSign
     mount
       .querySelector<HTMLButtonElement>("[data-ledger-surface-switch]")
       ?.addEventListener("click", () => {
-        const switching = deps.switchToSidePanel?.() ?? Promise.resolve();
-        void switching.then(
+        void deps.switchToSidePanel().then(
           () => {
             if (popupNoticeFor !== first.id) return;
             renderFragment(mount, ledgerSurfaceSwitched());
