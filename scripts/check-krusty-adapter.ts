@@ -14,14 +14,14 @@ import { deriveAccount } from "@bramble/vault/accounts";
 import { DEFAULT_NETWORK, isStarkFieldElement } from "@bramble/wallet-model/networks";
 
 const packageName = "@starknetfoundation/krusty-kms-wasm";
-const packageVersion = "3.1.0";
+const packageVersion = "4.0.0";
 const packageRoot = `node_modules/${packageName}`;
 const packageManifest = `${packageRoot}/package.json`;
 const wasmPackage = `${packageRoot}/krusty_kms_wasm.js`;
 const wasmBinary = `${packageRoot}/krusty_kms_wasm_bg.wasm`;
 const expectedRuntimeDigests: Readonly<Record<string, string>> = {
-  [wasmPackage]: "03d504c63aa94f599f82fd23a7495c9f75555b699d5bad52e9f444a4c14caf23",
-  [wasmBinary]: "6fe9493b8bd82d8b2229859152ad2a0c02b09b2f153adbccea66a6f873dc95d5",
+  [wasmPackage]: "9076c74fb1428dd3cf760be58a8ae5b39227b4a75430fb44f3cf3d5fac750866",
+  [wasmBinary]: "75f37a6f3979416f8ce401a8b7498cf91e175b031f3d1032a9ac9677a4d7a9dd",
 };
 
 // A published BIP-39 test phrase, never a wallet phrase: it exists so the
