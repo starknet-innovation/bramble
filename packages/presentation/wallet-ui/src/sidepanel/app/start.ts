@@ -118,6 +118,7 @@ export const startWalletUi = async (
     mount: ledgerSignMount,
     onSignatureReported: transfer.markTransferLedgerAuthorized,
     status: () => cache.status,
+    switchToSidePanel: () => wallet.setDisplay({ approvalSurface: "side-panel" }),
     wallet,
   });
   const ledgerOnboardMount = hiddenOverlayMount("ledger-onboard-overlay");
