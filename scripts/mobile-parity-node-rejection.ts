@@ -18,10 +18,14 @@
  * `bun run check` fails on drift. Every error is made up.
  */
 
-import { networkRejectionMessage, nodeRejectionReason } from "@bramble/starknet/node-rejection";
-import { createRpcProvider } from "@bramble/starknet/provider";
+import {
+  NETWORK_REJECTION_MESSAGE_MAX,
+  networkRejectionMessage,
+  nodeRejectionReason,
+} from "@bramble/starknet/node-rejection";
+import { createRpcProvider, withRpcWrite } from "@bramble/starknet/provider";
 import { toProviderPayload } from "@bramble/wallet-protocol/results";
-import { logger } from "starknet";
+import { logger, type RpcProvider } from "starknet";
 import { invokeFailureResponse } from "../apps/extension/src/background/provider/provider-invoke-failure";
 
 /** Repository-relative path of the committed fixture the Rust tests read. */
@@ -29,8 +33,9 @@ export const NODE_REJECTION_PARITY_FIXTURE_PATH =
   "mobile/core/tests/fixtures/extension-node-rejection.jsonl";
 
 const METHOD = "starknet_addInvokeTransaction";
-// `NETWORK_REJECTION_MESSAGE_MAX` less the prefix and the full stop it may add.
-const REASON_MAX = 260;
+// `NETWORK_REJECTION_MESSAGE_MAX` less the prefix and the full stop it may add, as the extension
+// computes it (`REASON_MAX` in node-rejection.ts).
+const REASON_MAX = NETWORK_REJECTION_MESSAGE_MAX - networkRejectionMessage("").length;
 const BALANCE = "Insufficient account balance";
 
 type NodeError = { readonly code?: unknown; readonly data?: unknown; readonly message?: unknown };
@@ -112,19 +117,37 @@ const CASES: readonly Case[] = [
 ];
 
 // A real starknet.js provider whose node answers every request with the case's error, so the
-// thrown error is the one the wallet's write or fee estimate sees.
+// thrown error is the one the wallet's write sees. It runs through `withRpcWrite`, as an invoke
+// does, so the broadcast guard decides what an answer without a numeric code becomes. Each case
+// gets its own URL: a transport failure cools its endpoint down.
+const CHAIN_ID = "0x534e5f5345504f4c4941";
+let caseNumber = 0;
 const thrownBy = async (error: NodeError): Promise<unknown> => {
-  const provider = createRpcProvider("https://rpc.example.com/v0_10", {
-    baseFetch: async (_input, init) => {
-      const id = JSON.parse(String(init?.body)).id;
-      return new Response(JSON.stringify({ error, id, jsonrpc: "2.0" }));
+  caseNumber += 1;
+  const makeProvider = (nodeUrl: string): RpcProvider =>
+    createRpcProvider(nodeUrl, {
+      baseFetch: async (_input, init) => {
+        const { id, method } = JSON.parse(String(init?.body));
+        const body =
+          method === "starknet_chainId"
+            ? { id, jsonrpc: "2.0", result: CHAIN_ID }
+            : { error, id, jsonrpc: "2.0" };
+        return new Response(JSON.stringify(body));
+      },
+    });
+  const outcome = await withRpcWrite(
+    [`https://rpc.example.com/v0_10/case-${caseNumber}`],
+    CHAIN_ID,
+    async (provider) => {
+      const channel = Reflect.get(provider, "channel", provider) as object;
+      const fetchEndpoint = Reflect.get(channel, "fetchEndpoint", channel) as (
+        method: string,
+        params: unknown,
+      ) => Promise<unknown>;
+      return fetchEndpoint(METHOD, {});
     },
-  });
-  const fetchEndpoint = Reflect.get(provider.channel, "fetchEndpoint") as (
-    method: string,
-    params: unknown,
-  ) => Promise<unknown>;
-  const outcome = await fetchEndpoint.call(provider.channel, METHOD, {}).then(
+    makeProvider,
+  ).then(
     () => null,
     (thrown: unknown) => thrown,
   );
