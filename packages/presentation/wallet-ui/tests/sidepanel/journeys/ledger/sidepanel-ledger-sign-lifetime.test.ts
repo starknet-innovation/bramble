@@ -307,6 +307,9 @@ describe("the toolbar popup never starts a device sign", () => {
     // screen read "Waiting for your Ledger" while nothing reached the device.
     expect(host.mount.hidden).toBe(false);
     expect(host.mount.textContent).toContain("Ledger needs the side panel");
+    // Sign wording, not the onboarding "Connecting a Ledger…" copy.
+    expect(host.mount.textContent).toContain("Your request is waiting there");
+    expect(host.mount.textContent).not.toContain("Connecting a Ledger");
     expect(host.mount.querySelector("[data-ledger-surface-switch]")).not.toBeNull();
     expect(host.reports).toEqual([]);
   });
@@ -331,6 +334,7 @@ describe("the toolbar popup never starts a device sign", () => {
 
     expect(host.switches()).toBe(1);
     expect(host.mount.textContent).toContain("Switched to the side panel");
+    expect(host.mount.textContent).toContain("approve the request on your Ledger");
     // A repaint keeps the confirmation rather than offering the switch again.
     await host.runtime.poll();
     await tick();

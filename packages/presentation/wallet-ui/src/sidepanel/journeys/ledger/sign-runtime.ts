@@ -194,7 +194,7 @@ export const createLedgerSignRuntime = (deps: LedgerSignRuntimeDeps): LedgerSign
     // A repaint keeps the notice (and a switch already made) as it is.
     if (popupNoticeFor === first.id) return;
     popupNoticeFor = first.id;
-    renderFragment(mount, ledgerSurfaceNotice());
+    renderFragment(mount, ledgerSurfaceNotice("sign"));
     mount.hidden = false;
     bindPopupCancel(first.id);
     mount
@@ -203,7 +203,7 @@ export const createLedgerSignRuntime = (deps: LedgerSignRuntimeDeps): LedgerSign
         void deps.switchToSidePanel().then(
           () => {
             if (popupNoticeFor !== first.id) return;
-            renderFragment(mount, ledgerSurfaceSwitched());
+            renderFragment(mount, ledgerSurfaceSwitched("sign"));
             bindPopupCancel(first.id);
           },
           (error: unknown) => {
