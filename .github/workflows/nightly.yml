@@ -372,10 +372,7 @@ jobs:
             const seeded = /^gate: Security property suite \(seed (\d{1,10}), runs (\d{1,7})\)$/;
             const validSeed = /^\d{1,10}$/.test(env.PROPERTY_SEED || "") && /^\d{1,7}$/.test(env.PROPERTY_RUNS || "");
             const seed = validSeed ? env.PROPERTY_SEED : "";
-            const key = (g) => {
-              const base = `gate: ${g.name}`;
-              return seed && base === PROP ? `${base} (seed ${seed}, runs ${env.PROPERTY_RUNS})` : base;
-            };
+            const key = (g) => (seed && `gate: ${g.name}` === PROP ? `${PROP} (seed ${seed}, runs ${env.PROPERTY_RUNS})` : `gate: ${g.name}`);
             const current = [...failingGates.map(key), ...failedTests.map((t) => `test: ${t}`)];
             // Each seeded key reproduces with its own seed and run count, not tonight's.
             const reproduce = (s, r) => ` (reproduce: \`BRAMBLE_PROPERTY_SEED=${s} BRAMBLE_PROPERTY_RUNS=${r} bun test tests/property\`)`;
@@ -385,8 +382,7 @@ jobs:
               if (k.startsWith("test: ")) return `- ${code(name)}`;
               const gate = failingGates.find((g) => key(g) === k);
               const m = seeded.exec(k);
-              const repro = m ? reproduce(m[1], m[2]) : "";
-              return (gate ? `- ${name} (${gate.outcome || "no result"})` : `- ${name}`) + repro;
+              return (gate ? `- ${name} (${gate.outcome || "no result"})` : `- ${name}`) + (m ? reproduce(m[1], m[2]) : "");
             };
 
             // The open tracking issue is the baseline: a hidden state line lists
@@ -400,8 +396,7 @@ jobs:
             const stored = existing ? strings(parse(stateLine.exec(existing.body || "")?.[1]), Infinity) : [];
             // Seeded keys are digits-only and wait for a human, so the cap never drops them.
             const known = [...stored.filter((k) => !seeded.test(k)).slice(0, 100), ...stored.filter((k) => seeded.test(k))];
-            // A seeded failure from an earlier night stays failing: a green run on
-            // a different seed does not fix it.
+            // An earlier seeded failure stays failing: a green run on another seed does not fix it.
             const carried = known.filter((k) => seeded.test(k) && !current.includes(k));
             const failing = [...current, ...carried];
             const newly = failing.filter((key) => !known.includes(key));
@@ -412,9 +407,7 @@ jobs:
             const section = (heading, lines) => (lines.length ? ["", `### ${heading}`, ...lines] : []);
             const report = [
               `Nightly run for \`main\` at ${code(revision)}: ${runUrl}`,
-              ...(seed
-                ? ["", `Property seed: ${seed}${reproduce(seed, env.PROPERTY_RUNS)}`]
-                : []),
+              ...(seed ? ["", `Property seed: ${seed}${reproduce(seed, env.PROPERTY_RUNS)}`] : []),
               ...(failing.some((k) => seeded.test(k))
                 ? ["", "A seeded property failure needs a fixed-seed regression test committed; then a human closes this issue."]
                 : []),
