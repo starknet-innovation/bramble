@@ -73,13 +73,25 @@ final class DataSharingTests: XCTestCase {
         UITest.wait(app.otherElements["ActivityListView"], 10)
         snapshot(app, "diagnostics-share")
         let sheet = app.otherElements["ActivityListView"]
-        if app.buttons["Close"].exists { app.buttons["Close"].tap() } else { app.swipeDown(velocity: .fast) }
-        wait(for: [expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: sheet)], timeout: 10)
+        dismissShareSheet(app, sheet)
 
         set(diagnostics, false)
         UITest.tap(app.buttons["Reliability diagnostics"])
         analytics = expand(app, "Product analytics", Self.analyticsRow)
         set(analytics, false)
         snapshot(app, "data-sharing-off")
+    }
+
+    /// Closes the system share sheet. A Close tap that lands while iOS is still presenting the
+    /// sheet is dropped (seen on iOS 27), so it is retried until the sheet is gone.
+    private func dismissShareSheet(_ app: XCUIApplication, _ sheet: XCUIElement) {
+        let gone = NSPredicate(format: "exists == false")
+        for _ in 0 ..< 3 {
+            if app.buttons["Close"].exists { app.buttons["Close"].tap() } else { app.swipeDown(velocity: .fast) }
+            if XCTWaiter().wait(for: [expectation(for: gone, evaluatedWith: sheet)], timeout: 4) == .completed {
+                return
+            }
+        }
+        XCTFail("the share sheet stayed open")
     }
 }
