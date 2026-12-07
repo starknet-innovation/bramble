@@ -14,14 +14,14 @@ import { deriveAccount } from "@bramble/vault/accounts";
 import { DEFAULT_NETWORK, isStarkFieldElement } from "@bramble/wallet-model/networks";
 
 const packageName = "@starknetfoundation/krusty-kms-wasm";
-const packageVersion = "4.0.0";
+const packageVersion = "4.1.0";
 const packageRoot = `node_modules/${packageName}`;
 const packageManifest = `${packageRoot}/package.json`;
 const wasmPackage = `${packageRoot}/krusty_kms_wasm.js`;
 const wasmBinary = `${packageRoot}/krusty_kms_wasm_bg.wasm`;
 const expectedRuntimeDigests: Readonly<Record<string, string>> = {
-  [wasmPackage]: "9076c74fb1428dd3cf760be58a8ae5b39227b4a75430fb44f3cf3d5fac750866",
-  [wasmBinary]: "75f37a6f3979416f8ce401a8b7498cf91e175b031f3d1032a9ac9677a4d7a9dd",
+  [wasmPackage]: "d6e219c152ace0f9468f9ea68c62aaf8b22f799fa78195660d54420149becd55",
+  [wasmBinary]: "106756a264d507811429540480cf643120bec09b7c0b82f5dd61ebbaf36fea6d",
 };
 
 // A published BIP-39 test phrase, never a wallet phrase: it exists so the
@@ -156,7 +156,7 @@ if (
 
 // Post-quantum account signers (issue 1140), required: a build without them
 // is not the reviewed one. Krusty's own vectors (pq_account_vectors.json at
-// krusty-kms de859d2), over the published BIP-39 test phrase. Keys and
+// Krusty 4.1.0), over the published BIP-39 test phrase. Keys and
 // signatures are pinned by the SHA-256 of their comma-joined canonical felts,
 // so the gate stays short; the Rust, Python and Cairo checks pin the felts.
 const pqMnemonic =
