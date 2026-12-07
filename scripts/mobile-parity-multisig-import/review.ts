@@ -139,12 +139,6 @@ const cases = (
   ];
 };
 
-/** Cases whose pinned answer is the extension's today but awaits a decision. */
-const DIVERGENCES: Readonly<Record<string, string>> = {
-  "an approve to a contact's lookalike":
-    "Not refused today because the poisoning check reads only payees; a fix on main will refuse a lookalike spender.",
-};
-
 /** Every case: its calls, whether the current config is known, and the summary or refusal. */
 export const computeReviews = async (setup: Setup): Promise<readonly object[]> => {
   // The review reads no chain state; the reads are the import block's defaults.
@@ -166,11 +160,9 @@ export const computeReviews = async (setup: Setup): Promise<readonly object[]> =
     } catch (error) {
       outcome = { thrown: error instanceof Error ? error.message : String(error) };
     }
-    const divergence = DIVERGENCES[name];
     results.push({
       calls,
       currentConfig: config,
-      ...(divergence ? { divergence } : {}),
       name,
       ...outcome,
     });
