@@ -159,6 +159,18 @@ const CASES: readonly Case[] = [
   },
   { calls: [swap(CONTACT_TWIN)], name: "a swap paying a lookalike" },
   {
+    calls: [call(STRK, "approve", [CONTACT_TWIN, ONE_AND_A_HALF, 0])],
+    name: "an approve to a lookalike spender",
+  },
+  {
+    calls: [call(NFT, "set_approval_for_all", [CONTACT_TWIN, 1])],
+    name: "an operator grant to a lookalike",
+  },
+  {
+    calls: [call(STRK, "approve", [CONTACT_TWIN, 0, 0])],
+    name: "a revoke of a lookalike spender",
+  },
+  {
     calls: [send(CONTACT), grant("approve", U128_MAX, STRK, U128_MAX), send(ETH, ETH)],
     name: "a sepolia batch",
     networkId: "SN_SEPOLIA",
