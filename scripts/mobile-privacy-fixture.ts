@@ -12,6 +12,7 @@ import { renderPrivacyRouting } from "./mobile-assets/privacy";
 import { PARITY_MNEMONIC } from "./mobile-parity";
 import { computePrivacyCopy } from "./mobile-privacy-copy";
 import { computeGates } from "./mobile-privacy-gates";
+import { computeRegistration } from "./mobile-privacy-registration";
 import { computeViewingKeys, computeWire } from "./mobile-privacy-wire";
 
 const GENERATED_BY =
@@ -45,6 +46,8 @@ export const computePrivacyFixture = async (): Promise<ReadonlyMap<string, unkno
   // The wire capture swaps `fetch`; it runs before the gate capture registers a DOM.
   const viewingKeys = await computeViewingKeys();
   const wire = await computeWire();
+  // Also swaps `fetch`, for the pool's `get_public_key` read.
+  const registration = await computeRegistration(viewingKeys.accounts);
   const gates = await computeGates();
   const copy = computePrivacyCopy(gates);
   const plain = (value: unknown): unknown => JSON.parse(JSON.stringify(value));
@@ -68,6 +71,12 @@ export const computePrivacyFixture = async (): Promise<ReadonlyMap<string, unkno
         generatedBy: GENERATED_BY,
         journeys: rows(gates.journeys),
         privateEth: gates.privateEth,
+        registration: {
+          address: registration.address,
+          blocks: rows(registration.blocks),
+          foreign: rows(registration.foreign),
+          texts: registration.texts,
+        },
         static: rows(gates.static),
         unified: rows(gates.unified),
       }),
