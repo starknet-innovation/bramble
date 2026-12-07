@@ -33,6 +33,10 @@ import { CALLS_PARITY_FIXTURE_PATH, renderCallsParity } from "./mobile-parity-ca
 import { DAPP_PARITY_FIXTURE_PATH, renderDappParity } from "./mobile-parity-dapp";
 import { GASLESS_PARITY_FIXTURE_PATH, renderGaslessParity } from "./mobile-parity-gasless";
 import {
+  GATEWAY_REFUSAL_PARITY_FIXTURE_PATH,
+  renderGatewayRefusalParity,
+} from "./mobile-parity-gateway-refusal";
+import {
   MULTISIG_IMPORT_FIXTURE_PATH,
   renderMultisigImportParity,
 } from "./mobile-parity-multisig-import";
@@ -215,6 +219,10 @@ console.log(`wrote ${GASLESS_PARITY_FIXTURE_PATH}`);
 // The node's own reason for refusing a transaction (audit A12).
 await writeFile(NODE_REJECTION_PARITY_FIXTURE_PATH, await renderNodeRejectionParity());
 console.log(`wrote ${NODE_REJECTION_PARITY_FIXTURE_PATH}`);
+
+// The wallet gateway's coded refusal of a broadcast (audit A3).
+await writeFile(GATEWAY_REFUSAL_PARITY_FIXTURE_PATH, await renderGatewayRefusalParity());
+console.log(`wrote ${GATEWAY_REFUSAL_PARITY_FIXTURE_PATH}`);
 
 await writeFile(DAPP_PARITY_FIXTURE_PATH, await renderDappParity());
 console.log(`wrote ${DAPP_PARITY_FIXTURE_PATH}`);
