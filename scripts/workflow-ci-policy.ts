@@ -195,6 +195,33 @@ export const prChecklistFailures = (source: string): string[] => {
     "pr-checklist must fail a PR whose Checks section is incomplete",
   );
   requireText(failures, job, "\n    permissions: {}\n", "pr-checklist must hold no token scopes");
+  // Named policies skip the baseline runner and trigger guards, so pin them here.
+  requireText(
+    failures,
+    source,
+    "\non:\n  pull_request:\n",
+    "pr-checklist must run on the pull_request trigger",
+  );
+  requireText(
+    failures,
+    job,
+    "\n    runs-on: ubuntu-latest\n",
+    "pr-checklist must run on a hosted runner",
+  );
+  for (const trigger of ["pull_request_target:", "workflow_run:"]) {
+    forbidText(
+      failures,
+      source,
+      trigger,
+      `pr-checklist must never use ${trigger}; it would run with the base repository's privileges`,
+    );
+  }
+  requireText(
+    failures,
+    job,
+    'context.payload.pull_request.user.login === "dependabot[bot]"',
+    "pr-checklist must pass Dependabot PRs, whose bodies have no Checks section",
+  );
   forbidText(
     failures,
     source,

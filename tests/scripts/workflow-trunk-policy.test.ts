@@ -248,6 +248,35 @@ const cases = [
     replacement: "    permissions:\n      pull-requests: write\n",
     failure: "pr-checklist must hold no token scopes",
   },
+  {
+    name: "rejects a PR checklist on a self-hosted runner",
+    workflow: "pr-checklist.yml",
+    search: "  pr-checklist:\n    runs-on: ubuntu-latest\n",
+    replacement: "  pr-checklist:\n    runs-on: self-hosted\n",
+    failure: "pr-checklist must run on a hosted runner",
+  },
+  {
+    name: "rejects a PR checklist on a privileged trigger",
+    workflow: "pr-checklist.yml",
+    search: "on:\n  pull_request:\n",
+    replacement: "on:\n  pull_request_target:\n",
+    failure: "pr-checklist must run on the pull_request trigger",
+  },
+  {
+    name: "rejects a PR checklist that adds a workflow_run trigger",
+    workflow: "pr-checklist.yml",
+    search: "on:\n  pull_request:\n",
+    replacement: "on:\n  workflow_run:\n    workflows: [CI]\n  pull_request:\n",
+    failure:
+      "pr-checklist must never use workflow_run:; it would run with the base repository's privileges",
+  },
+  {
+    name: "rejects a PR checklist that fails Dependabot PRs",
+    workflow: "pr-checklist.yml",
+    search: 'context.payload.pull_request.user.login === "dependabot[bot]"',
+    replacement: 'context.payload.pull_request.user.login === "nobody"',
+    failure: "pr-checklist must pass Dependabot PRs, whose bodies have no Checks section",
+  },
 ] as const;
 
 describe("trunk-based workflow policy", () => {
