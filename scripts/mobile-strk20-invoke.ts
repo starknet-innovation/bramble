@@ -8,7 +8,8 @@
  * extension handed `signHash`, and every input it depends on, read back from the
  * `starknet_addInvokeTransaction` body) and an `rpc` line (every request body in order, with the
  * reply it got). `refusal` lines run the shape rule's failures; `maturity` lines drive
- * `provingBlock` over scripted block heights.
+ * `provingBlock` over scripted block heights. `poisoning` lines, last of all, run a dapp private
+ * invoke's lookalike gate (`mobile-strk20-invoke-poisoning.ts`).
  *
  * The `invoke` cases run for an OpenZeppelin account, then again (ids prefixed `argent-` and
  * `braavos-`, lines naming `accountContractType`) for an Argent 0.4.0 signer-array account and a
@@ -40,6 +41,7 @@ import { STARKNET_NETWORKS } from "@bramble/wallet-model/networks";
 import type { Strk20Proof } from "@bramble/wallet-protocol/strk20";
 import { type Call, hash, logger } from "starknet";
 import { type Family, LATEST_BLOCK, type Node, providerFor } from "./mobile-strk20-invoke-node";
+import { renderStrk20Poisoning } from "./mobile-strk20-invoke-poisoning";
 import { bytesHex, labelledStream, withRandomStream } from "./mobile-strk20-primitives";
 import { STRK, TRANSACTION_MNEMONIC } from "./mobile-transactions-capture";
 
@@ -449,5 +451,6 @@ export const renderStrk20Invoke = async (): Promise<string> => {
   for (const spec of REFUSALS) lines.push(await runRefusal(spec));
   for (const spec of MATURITY) lines.push(await runMaturity(spec));
   for (const spec of FAMILY_CASES) lines.push(...(await runInvoke(spec)));
+  lines.push(...renderStrk20Poisoning());
   return `${lines.map((line) => JSON.stringify(line)).join("\n")}\n`;
 };
