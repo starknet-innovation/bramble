@@ -153,3 +153,71 @@ if (
 ) {
   throw new Error("Krusty KMS known-answer vectors do not match the reviewed build");
 }
+
+// Post-quantum account signers (issue 1140), required: a build without them
+// is not the reviewed one. Krusty's own vectors (pq_account_vectors.json at
+// krusty-kms de859d2), over the published BIP-39 test phrase. Keys and
+// signatures are pinned by the SHA-256 of their comma-joined canonical felts,
+// so the gate stays short; the Rust, Python and Cairo checks pin the felts.
+const pqMnemonic =
+  "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";
+const pqVectors = [
+  [
+    1,
+    undefined,
+    0,
+    "0x5a1e5",
+    "281680aa686afc6f7c1a435d831e7f760c5ffaef167f607a918dd66677aa26c9",
+    "29ed84302a4d97e0d21d048a7b30a5d3ab14181dca559dfc85fd934b7485bc53",
+  ],
+  [
+    1,
+    "TREZOR",
+    1,
+    "0x7a3b2c1d0e0f00112233445566778899aabbccddeeff0011223344556677889",
+    "5bb8abe51df55869902351ac7e274eb037a6c9cee22b1f4ed643f6c8211a2744",
+    "c6473b44cd0ce977c22790c34d94af4ca1169f25a5a1e9384d336f7087e882ef",
+  ],
+  [
+    2,
+    undefined,
+    0,
+    "0x5a1e5",
+    "6e72f2991f09028d7c9d79682fe298b4281828b97884402b4b9f4998a99a5c48",
+    "6d6eaec079a9f2e50fa86123ccf501ae6b38b739a7aad4b164fd05e09bfd8540",
+  ],
+  [
+    2,
+    "TREZOR",
+    1,
+    "0x7a3b2c1d0e0f00112233445566778899aabbccddeeff0011223344556677889",
+    "edf0f96bc333bd9f8ae1d3381974d09300cca7c863595441506c03d3f819765a",
+    "6e30d3c79eb2ed6e1a51cd34c3b69b163fd8516521275bb6019dec5f6ac8b146",
+  ],
+] as const;
+const feltsDigest = (felts: readonly string[]): string =>
+  createHash("sha256").update(felts.join(",")).digest("hex");
+// Not on the port (the wallet never verifies), so read from the module.
+const { verifyPqHash } = (await import("@starknetfoundation/krusty-kms-wasm")) as Record<
+  string,
+  unknown
+>;
+if (!kms.derivePqPublicKey || !kms.signPqHash || typeof verifyPqHash !== "function") {
+  throw new Error("Krusty KMS lacks the post-quantum account signers");
+}
+for (const [scheme, passphrase, index, hash, keyDigest, signatureDigest] of pqVectors) {
+  const key = await kms.derivePqPublicKey(pqMnemonic, scheme, index, passphrase);
+  const signature = await kms.signPqHash(pqMnemonic, scheme, index, hash, passphrase);
+  const tampered = [...signature];
+  tampered[tampered.length - 1] = `0x${(BigInt(tampered.at(-1) as string) ^ 1n).toString(16)}`;
+  if (
+    feltsDigest(key) !== keyDigest ||
+    feltsDigest(signature) !== signatureDigest ||
+    verifyPqHash(scheme, key, hash, signature) !== true ||
+    verifyPqHash(scheme, key, hash, tampered) !== false
+  ) {
+    throw new Error(
+      `Krusty KMS post-quantum vectors do not match the reviewed build (scheme ${scheme})`,
+    );
+  }
+}
