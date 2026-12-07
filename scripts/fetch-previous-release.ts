@@ -62,13 +62,18 @@ export const previousReleaseTag = (
 };
 
 const run = (command: readonly string[]): string => {
-  const result = Bun.spawnSync([...command], { stderr: "inherit", stdout: "pipe" });
+  // A stalled network call fails the fetch instead of holding the nightly job.
+  const result = Bun.spawnSync([...command], {
+    stderr: "inherit",
+    stdout: "pipe",
+    timeout: 120_000,
+  });
   if (result.exitCode !== 0) throw new Error(`${command[0]} exited with ${result.exitCode}`);
   return result.stdout.toString();
 };
 
 const get = async (url: string): Promise<Response> => {
-  const response = await fetch(url);
+  const response = await fetch(url, { signal: AbortSignal.timeout(300_000) });
   if (!response.ok) throw new Error(`${url} returned HTTP ${response.status}`);
   return response;
 };

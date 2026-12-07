@@ -245,7 +245,10 @@ for (const file of await walk(".")) {
   if (
     isSourceModule(file) &&
     (/\b(?:describe|test|it)\.only\s*\(/.test(text) ||
-      (!CONDITIONAL_SKIP_FILES.has(file) && /\b(?:describe|test|it)\.skip\s*\(/.test(text)))
+      (/\b(?:describe|test|it)\.skip\s*\(/.test(text) &&
+        // An allowlisted file may skip on a condition, never park a titled test.
+        (!CONDITIONAL_SKIP_FILES.has(file) ||
+          /\b(?:describe|test|it)\.skip\s*\(\s*["'`]/.test(text))))
   ) {
     failures.push(`${file} must not commit focused or skipped tests`);
   }
