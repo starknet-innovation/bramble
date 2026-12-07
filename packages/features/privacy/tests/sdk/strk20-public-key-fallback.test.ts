@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { WalletError } from "@bramble/core/errors";
 import { readStrk20PoolFee, readStrk20PublicKey } from "@bramble/privacy/official-sdk-values";
+import { RpcRefusedError } from "@bramble/starknet/provider";
 import type { RpcProvider } from "starknet";
 
 const POOL = "0x123";
@@ -79,6 +80,20 @@ describe("readStrk20PublicKey", () => {
       "0x2",
     );
     // Three same-node retries, then the next endpoint.
+    expect(seen).toEqual([urls[0], urls[0], urls[0], urls[1]]);
+  });
+
+  test("retries the transport's typed refusal on the same node, then fails over", async () => {
+    const { calls, seen, urls } = pair(
+      "refused",
+      async () => {
+        throw new RpcRefusedError("refused", "1");
+      },
+      async () => ["0x3"],
+    );
+    await expect(readStrk20PublicKey(providerFor(calls), urls, POOL, ADDRESS, pause)).resolves.toBe(
+      "0x3",
+    );
     expect(seen).toEqual([urls[0], urls[0], urls[0], urls[1]]);
   });
 

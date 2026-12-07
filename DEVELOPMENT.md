@@ -174,8 +174,8 @@ migrations, the background, content script and provider, value-moving features
 
 ## Layered CI
 
-Files: `.github/workflows/ci.yml`, `nightly.yml`, `ledger-e2e.yml`,
-`mainnet-e2e.yml`. Only the `ci.yml` jobs are merge gates.
+Files: `.github/workflows/ci.yml`, `mobile.yml`, `nightly.yml`, `ledger-e2e.yml`,
+`mainnet-e2e.yml`. Only the `ci.yml` jobs and `mobile-checks` are merge gates.
 
 ### 1. PR CI (`ci.yml`)
 
@@ -269,6 +269,22 @@ posts a short result to Slack when the `SLACK_MAINNET_E2E_WEBHOOK_URL` secret is
 set. It is not a merge gate. Setup is in
 [docs/MAINNET_E2E_CI.md](docs/MAINNET_E2E_CI.md).
 
+### 5. Mobile (`mobile.yml`)
+
+Trigger: every **`pull_request` into `main`** and every **`push` to `main`**,
+on hosted runners only. A `scope` job diffs the change and starts only what it
+touches: the Rust core (`cargo fmt`, `clippy`, `test`) for any mobile input, and
+the strict linters, the iOS unit tests (macOS) and the Android JVM and
+instrumented tests (emulator) for the platforms it changes. A PR with no mobile
+input runs only `scope` and `mobile-checks`. Drafts run the core job only; the
+macOS jobs start when the PR is ready for review. The SwiftLint analyzer rules
+run only on the push to `main`.
+
+**`mobile-checks`** is the required status. It always reports, and passes only
+when every mobile job passed or was skipped as out of scope. The iOS UI suite
+(`BrambleUITests`) stays local: run it, `bun run mobile:lint` and the platform
+unit tests before pushing a mobile change (`mobile/README.md`).
+
 ### What runs where
 
 | Check | `fast-checks` (every PR) | `release-validation` (same-repo PRs + push to `main`) | Nightly (`main`) |
@@ -354,8 +370,8 @@ ruleset would let the trusted team merge on red checks.
 
 **`main-development` — applies to everyone, no bypass actors.**
 
-- **Require status checks to pass:** `pr-guards`, `pr-checklist`, `fast-checks`, and
-  `release-validation`, and **require branches to be up to date**. A job
+- **Require status checks to pass:** `pr-guards`, `pr-checklist`, `fast-checks`,
+  `release-validation`, and `mobile-checks`, and **require branches to be up to date**. A job
   skipped by a [job-level conditional reports success][skipped-job], so a fork
   PR or a documentation-only PR that skips `release-validation` stays mergeable.
 - **Block force-pushes and deletions** of `main`.

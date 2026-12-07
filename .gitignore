@@ -24,5 +24,6 @@ vendor/ledger-app-bin/
 /dist.zip
 .claude/*
 !.claude/skills
+!.claude/workflows
 !.claude/approvals.yml
 .wrangler/
