@@ -6,15 +6,22 @@
  * keys and URL; the rest run the test catalog under the fixture's publisher.
  */
 import { BUNDLED_FLAGS, FEATURE_FLAG_URL, TRUSTED_FLAG_KEYS } from "@bramble/flags/catalog";
+import { MAX_FLAG_DOCUMENT_BYTES } from "@bramble/flags/contract";
 import { FEATURE_FLAG_BUCKET_KEY, FEATURE_FLAG_STORE_KEY } from "@bramble/flags/state";
 import { importTrustedFlagKeys } from "@bramble/flags/verify";
 import { createMemoryStore, type KeyValueStore } from "@bramble/store/kv";
-import { createFeatureFlagClient } from "../../apps/extension/src/background/flags/feature-flag-client";
+import {
+  createFeatureFlagClient,
+  FEATURE_FLAG_REFRESH_MS,
+} from "../../apps/extension/src/background/flags/feature-flag-client";
 import { NOW, payload, stamp } from "../../packages/features/flags/tests/support/flag-fixture";
 import { TEST_CATALOG } from "./evaluate";
 import type { Publisher } from "./publisher";
 
 const MIN = 60_000;
+// The extension's own limits, so the boundary cases move with them.
+const THROTTLE = FEATURE_FLAG_REFRESH_MS;
+const CAP = MAX_FLAG_DOCUMENT_BYTES;
 const DAY = 86_400_000;
 
 type Answer =
@@ -79,8 +86,8 @@ const cases = async (main: Publisher): Promise<Case[]> => {
         refresh(NOW, ok(five)),
         snapshot(NOW),
         refresh(NOW + 29 * MIN),
-        refresh(NOW + 30 * MIN - 1),
-        refresh(NOW + 30 * MIN, "fail"),
+        refresh(NOW + THROTTLE - 1),
+        refresh(NOW + THROTTLE, "fail"),
         refresh(NOW + 31 * MIN, ok(five), true),
         snapshot(NOW + 31 * MIN, null),
       ],
@@ -162,7 +169,7 @@ const cases = async (main: Publisher): Promise<Case[]> => {
         snapshot(NOW),
         snapshot(NOW + 2 * DAY),
         refresh(NOW + 2 * DAY, "fail"),
-        refresh(NOW + 2 * DAY + 29 * MIN),
+        refresh(NOW + 2 * DAY + THROTTLE - MIN),
       ],
     },
     {
@@ -184,7 +191,7 @@ const cases = async (main: Publisher): Promise<Case[]> => {
       version: null,
       draw: 7,
       stored: { state: state(five, 5, NOW + DAY) },
-      steps: [refresh(NOW), refresh(NOW + 30 * MIN, ok(five))],
+      steps: [refresh(NOW), refresh(NOW + THROTTLE, ok(five))],
     },
     {
       name: "an unreadable store applies and fetches nothing, then is read again",
@@ -213,13 +220,13 @@ const cases = async (main: Publisher): Promise<Case[]> => {
       steps: [
         refresh(NOW, { status: 500, body: five }),
         refresh(NOW, { status: 204, body: "" }, true),
-        refresh(NOW, ok(five.padEnd(16 * 1024 + 1, " ")), true),
+        refresh(NOW, ok(five.padEnd(CAP + 1, " ")), true),
         refresh(
           NOW,
           {
             status: 200,
             bodyHex: Buffer.concat([
-              Buffer.from(five.trimEnd().padEnd(16 * 1024 - 2, " ")),
+              Buffer.from(five.trimEnd().padEnd(CAP - 2, " ")),
               Buffer.from([0xff, 0xff]),
             ]).toString("hex"),
           },

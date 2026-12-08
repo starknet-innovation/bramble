@@ -38,12 +38,15 @@ const DRAWS: readonly (readonly number[])[] = [
 
 /** `drawInstallBucket` when `crypto.getRandomValues` yields `words` in turn. */
 export const drawRows = (): unknown[] => {
-  const original = crypto.getRandomValues.bind(crypto);
+  // Leave `crypto` as found: a non-writable own property left behind would break the plain
+  // `crypto.getRandomValues = ...` stubs other generators install later in the same process.
+  const own = Object.getOwnPropertyDescriptor(crypto, "getRandomValues");
   try {
     return DRAWS.map((words) => {
       const queue = [...words];
       Object.defineProperty(crypto, "getRandomValues", {
         configurable: true,
+        writable: true,
         value: (array: Uint32Array) => {
           const word = queue.shift();
           if (word === undefined) throw new Error("draw ran past its words");
@@ -55,7 +58,8 @@ export const drawRows = (): unknown[] => {
       return { block: "draw", words, out: drawInstallBucket() };
     });
   } finally {
-    Object.defineProperty(crypto, "getRandomValues", { configurable: true, value: original });
+    if (own) Object.defineProperty(crypto, "getRandomValues", own);
+    else delete (crypto as { getRandomValues?: unknown }).getRandomValues;
   }
 };
 

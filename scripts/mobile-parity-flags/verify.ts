@@ -5,6 +5,7 @@
  */
 import { canonicalBytes, decodeBase64url } from "@bramble/flags/canonical";
 import { FEATURE_FLAG_CHANNEL } from "@bramble/flags/catalog";
+import { MAX_FLAG_DOCUMENT_BYTES } from "@bramble/flags/contract";
 import {
   type FlagVerification,
   importTrustedFlagKeys,
@@ -14,7 +15,7 @@ import { NOW, payload, stamp } from "../../packages/features/flags/tests/support
 import { type Publisher, rawEnvelope } from "./publisher";
 
 const DAY = 86_400_000;
-const CAP = 16 * 1024;
+const CAP = MAX_FLAG_DOCUMENT_BYTES;
 
 const CANONICAL_INPUTS: readonly string[] = [
   `{"b":1,"a":[true,false,null],"c":{"z":"x","y":{}}}`,
