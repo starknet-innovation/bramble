@@ -10,6 +10,10 @@ import org.bramble.core.Strk20ProofException
 import org.bramble.core.Strk20ProofPurpose
 import org.bramble.core.Strk20ProofSessionInterface
 import org.bramble.core.Strk20ProofStep
+import org.bramble.core.Strk20SponsoredShieldPlanInterface
+import org.bramble.core.Strk20SponsoredShieldReply
+import org.bramble.core.Strk20SponsoredShieldReview
+import org.bramble.core.Strk20SponsoredShieldStep
 import org.bramble.wallet.send.RpcEndpoint
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -76,9 +80,9 @@ class Strk20ProofDriverTest {
     }
 
     @Test
-    fun sponsorQuoteIsWipedUnsent() {
+    fun sponsorAskedWithWallClock() {
         val body = """{"caller":"0x1"}""".toByteArray()
-        val session = ScriptedSession(gateway + "paymaster", body, Strk20ProofPurpose.SPONSOR_QUOTE)
+        val session = ScriptedSession(SPONSOR, body, Strk20ProofPurpose.SPONSOR_QUOTE)
         var posts = 0
         val driver =
             Strk20ProofDriver(
@@ -87,6 +91,7 @@ class Strk20ProofDriverTest {
                 clock = { 1uL },
                 privacy = { _, _, _, _ -> (200 to ByteArray(0)).also { posts += 1 } },
                 gateway = gateway,
+                unixMs = { 1_700_000_000_000uL },
             )
         try {
             runBlocking { driver.prepare(session) }
@@ -94,9 +99,122 @@ class Strk20ProofDriverTest {
         } catch (expected: Strk20ProofException) {
             assertTrue(session.cancelled)
         }
-        assertEquals("the sponsor is never asked", 0, posts)
-        assertTrue(session.replies.last() is PrivacyReply.TransportFailure)
+        assertEquals("the sponsor once, then the prover", 2, posts)
+        assertEquals("only the quote's answer uses answerSponsorQuote", 1, session.quotes)
+        assertEquals("the quote's answer carries the wall clock", 1_700_000_000_000uL, session.quotedAt)
+        assertTrue(session.replies.last() is PrivacyReply.Http)
         assertTrue(body.all { it == 0.toByte() })
+    }
+
+    @Test
+    fun sponsorStaysOnGatewayHost() {
+        assertTrue(strk20SponsorAllowed(SPONSOR, gateway))
+        listOf(
+            "https://wallet.nodes.starknet.org.evil.example/api/sponsored-shield/mainnet",
+            "https://evil.example/api/sponsored-shield/mainnet",
+            "https://wallet.nodes.starknet.org/api/strk20/prover",
+            "http://wallet.nodes.starknet.org/api/sponsored-shield/mainnet",
+            "https://user@wallet.nodes.starknet.org/api/sponsored-shield/mainnet",
+            "https://wallet.nodes.starknet.org:8443/api/sponsored-shield/mainnet",
+            "https://wallet.nodes.starknet.org/api/sponsored-shield/mainnet?to=elsewhere",
+            "https://wallet.nodes.starknet.org/api/sponsored-shield/../../rpc",
+        ).forEach { assertFalse(it, strk20SponsorAllowed(it, gateway)) }
+        assertFalse(strk20SponsorAllowed(SPONSOR, null))
+    }
+
+    @Test
+    fun sponsoredWritePostedOnce() {
+        val plan = ScriptedSponsoredPlan(SPONSOR)
+        var posts = 0
+        val end =
+            runBlocking {
+                sponsorDriver { posts += 1 }.sponsored(plan, plan.advance(Strk20SponsoredShieldReply.Confirm))
+            }
+        assertEquals(Strk20SponsoredShieldStep.Submitted("0x777"), end)
+        assertEquals("the write is posted once", 1, posts)
+        assertEquals(Strk20SponsoredShieldReply.TransportFailure(7uL), plan.replies[1])
+        assertTrue(plan.replies[2] is Strk20SponsoredShieldReply.Http)
+        assertFalse(plan.cancelled)
+    }
+
+    @Test
+    fun sponsoredOffHostNeverSent() {
+        val plan = ScriptedSponsoredPlan("https://evil.example/api/sponsored-shield/mainnet")
+        var posts = 0
+        val end =
+            runBlocking {
+                sponsorDriver { posts += 1 }.sponsored(plan, plan.advance(Strk20SponsoredShieldReply.Confirm))
+            }
+        assertEquals(Strk20SponsoredShieldStep.OutcomeUnknown, end)
+        assertEquals(0, posts)
+        assertEquals(Strk20SponsoredShieldReply.TransportFailure(8uL), plan.replies.last())
+    }
+
+    @Test
+    fun lateSponsoredThrowIsUnknown() {
+        val plan = ScriptedSponsoredPlan(SPONSOR, failAfterExecute = true)
+        var posts = 0
+        val end =
+            runBlocking {
+                sponsorDriver { posts += 1 }.sponsored(plan, plan.advance(Strk20SponsoredShieldReply.Confirm))
+            }
+        assertEquals(Strk20SponsoredShieldStep.OutcomeUnknown, end)
+        assertEquals(1, posts)
+        assertTrue(plan.cancelled)
+    }
+
+    @Test
+    fun earlySponsoredThrowRefuses() {
+        val plan = ScriptedSponsoredPlan(SPONSOR, failAtCheck = true)
+        var posts = 0
+        val refused =
+            runCatching {
+                runBlocking {
+                    sponsorDriver { posts += 1 }.sponsored(plan, plan.advance(Strk20SponsoredShieldReply.Confirm))
+                }
+            }.exceptionOrNull()
+        assertTrue(refused is Strk20ProofException)
+        assertEquals(0, posts)
+        assertTrue(plan.cancelled)
+    }
+
+    private fun sponsorDriver(posted: () -> Unit) =
+        Strk20ProofDriver(
+            RpcEndpoint(NETWORK) { _, _, _ -> error("no RPC") },
+            NetworkId.MAINNET,
+            clock = { 1uL },
+            privacy = { _, _, _, _ -> (200 to ByteArray(0)).also { posted() } },
+            gateway = gateway,
+        )
+
+    /** A confirmed sponsored plan: one check read, one execute, then the hash or an unknown outcome. */
+    private class ScriptedSponsoredPlan(
+        private val url: String,
+        private val failAfterExecute: Boolean = false,
+        private val failAtCheck: Boolean = false,
+    ) : Strk20SponsoredShieldPlanInterface {
+        val replies = mutableListOf<Strk20SponsoredShieldReply>()
+        var cancelled = false
+
+        override fun advance(reply: Strk20SponsoredShieldReply): Strk20SponsoredShieldStep {
+            replies += reply
+            if (failAtCheck && replies.size == 2) throw Strk20ProofException.Refused()
+            if (failAfterExecute && replies.size == 3) throw Strk20ProofException.Refused()
+            val check = Strk20ProofStep.Rpc(7uL, "{}", Strk20ProofPurpose.POOL_FEE, ULong.MAX_VALUE, 1uL)
+            return when {
+                replies.size == 1 -> Strk20SponsoredShieldStep.Check(check)
+                replies.size == 2 -> Strk20SponsoredShieldStep.Execute(8uL, url, BODY, ULong.MAX_VALUE, MAX_BYTES)
+                reply is Strk20SponsoredShieldReply.Http -> Strk20SponsoredShieldStep.Submitted("0x777")
+                else -> Strk20SponsoredShieldStep.OutcomeUnknown
+            }
+        }
+
+        override fun cancel() {
+            cancelled = true
+        }
+
+        override fun review(): Strk20SponsoredShieldReview =
+            Strk20SponsoredShieldReview("1", "STRK", "0x1", false, "Sponsor", "1", null, "0x2", 0uL, 1uL)
     }
 
     /** Asks for one `Post`, records the reply, then refuses. */
@@ -107,6 +225,8 @@ class Strk20ProofDriverTest {
     ) : Strk20ProofSessionInterface {
         val replies = mutableListOf<PrivacyReply>()
         var cancelled = false
+        var quotedAt: ULong? = null
+        var quotes = 0
 
         override fun advance(reply: PrivacyReply): Strk20ProofStep {
             replies += reply
@@ -117,7 +237,15 @@ class Strk20ProofDriverTest {
         override fun answerSponsorQuote(
             reply: PrivacyReply,
             unixMs: ULong,
-        ): Strk20ProofStep = error("the host never answers a sponsor quote")
+        ): Strk20ProofStep {
+            // One more Post (the prover) whose reply must come back through advance; a second call
+            // (a stuck quote flag) fails rather than loop forever.
+            check(quotes == 0) { "the sponsor quote was answered twice" }
+            quotes += 1
+            quotedAt = unixMs
+            replies += reply
+            return Strk20ProofStep.Post(2uL, PROVER, ByteArray(0), Strk20ProofPurpose.PROVE, ULong.MAX_VALUE, MAX_BYTES)
+        }
 
         override fun cancel() {
             cancelled = true
@@ -128,6 +256,9 @@ class Strk20ProofDriverTest {
 
     private companion object {
         const val MAX_BYTES = 1_024uL
+        const val PROVER = "https://wallet.nodes.starknet.org/api/strk20/prover"
+        val BODY = "{}".toByteArray()
+        const val SPONSOR = "https://wallet.nodes.starknet.org/api/sponsored-shield/mainnet"
         val NETWORK = NetworkInfo(NetworkId.MAINNET, "0x534e5f4d41494e", "", "Mainnet", emptyList(), emptyList())
     }
 }
