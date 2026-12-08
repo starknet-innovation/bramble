@@ -203,6 +203,31 @@ private fun FlowScreen(
                 .ReadyMultisigScreen(store, back = pop)
         }
 
+        Flow.BROWSER, Flow.ALLOWANCES, Flow.NFTS, Flow.STAKING -> {
+            ExploreFlowScreen(flow, store, arguments, pop)
+        }
+
+        Flow.PRIVACY, Flow.DEPLOY, Flow.TOKEN_DETAIL, Flow.TOKENS, Flow.ADD_TOKEN, Flow.DISCOVER_TOKENS -> {
+            PortfolioFlowScreen(flow, store, arguments, pop, push)
+        }
+
+        Flow.MANAGE_ACCOUNTS, Flow.NETWORK, Flow.APPEARANCE, Flow.SECURITY,
+        Flow.REVEAL, Flow.REMOVE, Flow.PRIVACY_UNLOCK,
+        -> {
+            SettingsFlowScreen(flow, store, pop)
+        }
+    }
+}
+
+/** The flows that open a feature of their own: the browser, allowances, NFTs, staking. */
+@Composable
+private fun ExploreFlowScreen(
+    flow: Flow,
+    store: WalletStore,
+    arguments: FlowArguments,
+    pop: () -> Unit,
+) {
+    when (flow) {
         Flow.BROWSER -> {
             org.bramble.wallet.browser
                 .BrowserScreen(store, back = pop)
@@ -223,14 +248,7 @@ private fun FlowScreen(
                 .StakingScreen(store, viewActivity = arguments.showActivity, back = pop)
         }
 
-        Flow.PRIVACY, Flow.DEPLOY, Flow.TOKEN_DETAIL, Flow.TOKENS, Flow.ADD_TOKEN, Flow.DISCOVER_TOKENS -> {
-            PortfolioFlowScreen(flow, store, arguments, pop, push)
-        }
-
-        // Settings flows (else keeps FlowScreen under detekt LongMethod; SettingsFlowScreen lists them).
-        else -> {
-            SettingsFlowScreen(flow, store, pop)
-        }
+        else -> Unit
     }
 }
 
