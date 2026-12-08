@@ -3,7 +3,6 @@
  * receipt reply, and what `getTransactionFees` yields for it through starknet.js) and
  * `reconcile` (which rows `reconcileScope` reads a receipt fee for, and what it stores).
  */
-import type { WalletPreferences } from "@bramble/settings/preferences";
 import { createRpcProvider } from "@bramble/starknet/provider";
 import {
   getTransactionFees,
@@ -22,6 +21,7 @@ import {
   HASH,
   LARGEST_FELT,
   ONE_HUNDREDTH,
+  PREFERENCES,
   SCOPE,
   SUBMITTED_AT,
   stored,
@@ -111,13 +111,6 @@ export const computeReceiptFees = async () => {
   return cases;
 };
 
-const preferences: WalletPreferences = {
-  activeNetworkId: "SN_MAIN",
-  addressBook: [],
-  schemaVersion: 1,
-  tokens: [],
-};
-
 const RECONCILE_CASES: readonly {
   readonly name: string;
   readonly row: ActivityEntry;
@@ -205,7 +198,7 @@ const reconcileOne = async (
     },
   } as unknown as ReconcileDeps["runtimeRpc"];
   const [after] = await reconcileScope(
-    { activity, preferencesStore: { read: async () => preferences }, runtimeRpc },
+    { activity, preferencesStore: { read: async () => PREFERENCES }, runtimeRpc },
     SCOPE,
     SUBMITTED_AT + 1_000,
   );
