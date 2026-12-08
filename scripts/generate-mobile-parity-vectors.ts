@@ -48,6 +48,10 @@ import {
   MULTISIG_IMPORT_FIXTURE_PATH,
   renderMultisigImportParity,
 } from "./mobile-parity-multisig-import";
+import {
+  MULTISIG_REFRESH_FIXTURE_PATH,
+  renderMultisigRefreshParity,
+} from "./mobile-parity-multisig-refresh";
 import { NFTS_PARITY_FIXTURE_PATH, renderNftsParity } from "./mobile-parity-nfts";
 import {
   NODE_REJECTION_PARITY_FIXTURE_PATH,
@@ -211,6 +215,9 @@ if (Bun.spawnSync(["bunx", "biome", "format", "--write", ...multisig.keys()]).ex
 // And its import and call-summary cases (G7g).
 await writeFile(MULTISIG_IMPORT_FIXTURE_PATH, await renderMultisigImportParity());
 console.log(`wrote ${MULTISIG_IMPORT_FIXTURE_PATH}`);
+// A refresh's stale-intent lookups and its SignerLinked read (audits A20, A8).
+await writeFile(MULTISIG_REFRESH_FIXTURE_PATH, await renderMultisigRefreshParity());
+console.log(`wrote ${MULTISIG_REFRESH_FIXTURE_PATH}`);
 
 console.log(`wrote ${await writeNostrMultisigParity()}`);
 for (const path of await writeNostrCoordinationParity()) console.log(`wrote ${path}`);
