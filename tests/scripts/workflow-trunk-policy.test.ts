@@ -171,7 +171,7 @@ const cases = [
     search: "/^apps\\/(ui-lab|website)\\//];\n",
     replacement: "/^apps\\//];\n",
     failure:
-      "changes may exempt only documentation and the standalone apps from release-validation",
+      "changes may exempt only documentation, CODEOWNERS and the standalone apps from release-validation",
   },
   {
     name: "rejects a rename out of an exempt path hiding its source",
@@ -224,6 +224,14 @@ const cases = [
     search: 'if (!/- \\[x\\] `bun run test:e2e` passes/i.test(pr.body || "")) {',
     replacement: "if (false) {",
     failure: "pr-guards must warn when a pull request does not report a local E2E run",
+  },
+  {
+    name: "rejects exempting every file under .github from release validation",
+    workflow: "ci.yml",
+    search: "/^\\.github\\/CODEOWNERS$/, ",
+    replacement: "/^\\.github\\//, ",
+    failure:
+      "changes may exempt only documentation, CODEOWNERS and the standalone apps from release-validation",
   },
 ] as const;
 

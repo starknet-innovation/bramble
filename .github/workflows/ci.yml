@@ -209,9 +209,10 @@ jobs:
   # Decides whether a PR can affect the extension. It reads the changed-file
   # list from the API and never checks out or runs PR code, so it is safe on a
   # fork PR. `heavy` is "false" only when every changed path (and, for a
-  # rename, the path it came from) is documentation or a standalone app that
-  # the extension build, package or E2E does not read; those apps keep their own
-  # gates (check:workspaces, ui-lab). Terminal is not exempt: only
+  # rename, the path it came from) is documentation, CODEOWNERS (a reviewer
+  # list no script, build or test reads) or a standalone app that the extension
+  # build, package or E2E does not read; those apps keep their own gates
+  # (check:workspaces, ui-lab). Terminal is not exempt: only
   # release-validation builds it and terminal-ci is not required. Anything else,
   # an empty list, or a list at the API's 3000-file cap reports "true".
   # release-validation skips only on the literal "false", so if this job fails,
@@ -229,7 +230,7 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const LIGHT_PATHS = [/\.md$/, /^docs\//, /^apps\/(ui-lab|website)\//];
+            const LIGHT_PATHS = [/\.md$/, /^docs\//, /^\.github\/CODEOWNERS$/, /^apps\/(ui-lab|website)\//];
             const FILE_LIST_CAP = 3000;
             const isLight = (path) => LIGHT_PATHS.some((pattern) => pattern.test(path));
             const files = await github.paginate(github.rest.pulls.listFiles, {
