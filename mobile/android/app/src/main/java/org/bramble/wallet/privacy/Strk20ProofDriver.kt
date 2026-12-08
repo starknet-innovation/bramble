@@ -42,10 +42,11 @@ typealias Strk20Post = suspend (url: String, body: ByteArray, timeoutMs: Int, ma
  * `Post` body is sent unread and unlogged, never redirected, and zeroed when the exchange ends.
  *
  * Added host guarantees: a `Post` goes only to the bundled privacy gateway (the directory of the
- * network's discovery URL, `generated/privacy.json`), anything else is a transport failure and
- * nothing is sent; a request is abandoned at its step's `deadlineMs` (absolute on [clock], the
- * core's monotonic clock); and every RPC step uses [endpoint], the one node that proved the chain,
- * which the review's send plan then reuses.
+ * network's discovery URL, `generated/privacy.json`), or, for the sponsor's quote and execute, to
+ * the sponsor route on the gateway's host; anything else is a transport failure and nothing is sent; a request is
+ * abandoned at its step's `deadlineMs` (absolute on [clock], the core's monotonic clock); and every
+ * RPC step uses [endpoint], the one node that proved the chain, which the review's send plan then
+ * reuses. A confirmed sponsored shield is relayed by [sponsored].
  */
 class Strk20ProofDriver(
     val endpoint: RpcEndpoint,
@@ -54,9 +55,11 @@ class Strk20ProofDriver(
     private val privacy: Strk20Post = ::privacyHttpsPost,
     private val gateway: String? = privacyDiscoveryUrl(network)?.let(::strk20Gateway),
     private val http: PortfolioTransport = BoundedHttp,
+    /** Wall-clock Unix ms, only for the sponsor quote's validity window. */
+    private val unixMs: () -> ULong = { System.currentTimeMillis().toULong() },
 ) {
     /**
-     * Runs [session] to `Review` or `ShieldReview`. Throws the core's refusal; cancellation or
+     * Runs [session] to `Review`, `ShieldReview` or `SponsoredShieldReview`. Throws the core's refusal; cancellation or
      * any failure cancels the session, which releases its claim. [onProgress] sees each new phase.
      */
     suspend fun prepare(
@@ -66,10 +69,15 @@ class Strk20ProofDriver(
         var reply: PrivacyReply = PrivacyReply.Start(clock())
         var shown: Strk20Progress? = null
         var reviewed = false
+        var quoted = false
         try {
             while (true) {
                 kotlin.coroutines.coroutineContext.ensureActive()
-                val step = withContext(Dispatchers.Default) { session.advance(reply) }
+                val answered = reply
+                val step =
+                    withContext(Dispatchers.Default) {
+                        if (quoted) session.answerSponsorQuote(answered, unixMs()) else session.advance(answered)
+                    }
                 session.progress()?.takeIf { it != shown }?.let {
                     shown = it
                     onProgress(it)
@@ -78,6 +86,7 @@ class Strk20ProofDriver(
                     reviewed = true
                     return step
                 }
+                quoted = step is Strk20ProofStep.Post && step.purpose == Strk20ProofPurpose.SPONSOR_QUOTE
             }
         } finally {
             if (!reviewed) session.cancel()
@@ -158,14 +167,9 @@ class Strk20ProofDriver(
     private suspend fun answer(step: Strk20ProofStep): PrivacyReply? =
         when (step) {
             is Strk20ProofStep.Post -> {
-                if (step.purpose == Strk20ProofPurpose.SPONSOR_QUOTE) {
-                    // Sponsored shield has no review yet: never ask the sponsor. A transport
-                    // failure keeps the core on the self-paid route.
-                    step.body.fill(0)
-                    PrivacyReply.TransportFailure(step.id, clock())
-                } else {
-                    post(step.id, step.url, step.body, step.deadlineMs, step.maxResponseBytes)
-                }
+                // A failed sponsor quote is the core's self-paid route, decided before review.
+                val sponsor = step.purpose == Strk20ProofPurpose.SPONSOR_QUOTE
+                post(step.id, step.url, step.body, step.deadlineMs, step.maxResponseBytes, sponsor)
             }
 
             is Strk20ProofStep.Rpc -> {
@@ -181,12 +185,12 @@ class Strk20ProofDriver(
                 wait(step.delayMs.toLong())
             }
 
-            is Strk20ProofStep.Review, is Strk20ProofStep.ShieldReview -> {
+            is Strk20ProofStep.Review, is Strk20ProofStep.ShieldReview, is Strk20ProofStep.SponsoredShieldReview -> {
                 null
             }
 
-            // Multisig and sponsored outcomes have no screen here: fail closed.
-            is Strk20ProofStep.Held, is Strk20ProofStep.CallSetProved, is Strk20ProofStep.SponsoredShieldReview -> {
+            // Multisig outcomes have no screen here: fail closed.
+            is Strk20ProofStep.Held, is Strk20ProofStep.CallSetProved -> {
                 throw Strk20ProofException.Refused()
             }
         }
@@ -242,16 +246,19 @@ class Strk20ProofDriver(
             endpoint.exchange(id, body, bindsChain = false, write = false)
         }
 
-    private suspend fun post(
+    /** One `Post` within the gateway (or, with [sponsor], on its host), zeroing [body] afterwards. */
+    internal suspend fun post(
         id: ULong,
         url: String,
         body: ByteArray,
         deadline: ULong,
         maxBytes: ULong,
+        sponsor: Boolean = false,
     ): PrivacyReply =
         try {
             val left = remaining(deadline)
-            if (left == 0uL || !strk20Allowed(url, gateway)) {
+            val allowed = if (sponsor) strk20SponsorAllowed(url, gateway) else strk20Allowed(url, gateway)
+            if (left == 0uL || !allowed) {
                 PrivacyReply.TransportFailure(id, clock())
             } else {
                 val timeout = left.coerceAtMost(Int.MAX_VALUE.toULong()).toInt()
@@ -268,7 +275,7 @@ class Strk20ProofDriver(
 
     // ponytail: an RPC read is not cut off at its deadline, only judged late; the core refuses
     // any answer after it. Race the transport if a hung node ever matters.
-    private suspend fun rpc(
+    internal suspend fun rpc(
         id: ULong,
         body: String,
         bindsChain: Boolean,

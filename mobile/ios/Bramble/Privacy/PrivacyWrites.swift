@@ -12,6 +12,12 @@ enum PrivacyWrites {
         capabilities(arguments: ProcessInfo.processInfo.arguments)
     }
 
+    /// Whether any write is on: only a write can leave a pending private transaction to unlock.
+    static var anyWrite: Bool {
+        let granted = capabilities
+        return granted.canRegister || granted.canShield || granted.canSendPrivately || granted.canUnshield
+    }
+
     static func capabilities(arguments: [String]) -> PrivacyCapabilities {
         var granted = privacyCapabilities()
         #if DEBUG

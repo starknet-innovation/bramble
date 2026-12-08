@@ -26,11 +26,14 @@ core until the journeys and a maintainer-authorized mainnet smoke pass.
 Cancelling the task, or any refusal, cancels the session, which releases its maturity claim.
 
 Since `v0.13.0` a self-shield asks the sponsor first (a `Post` with purpose `SponsorQuote`). The
-apps have no sponsored review yet, so the host never sends it: the body is wiped and the step is
-answered with a transport failure through `advance` (not `answer_sponsor_quote`), which the core
-reads as "no sponsor" and keeps the self-paid route. The terminal steps the apps have no screen
-for (`Held` and `CallSetProved`, multisig; `SponsoredShieldReview`) end the session as
-`Strk20ProofError.Refused`.
+host sends it, and the sponsored execute later, only under `/api/sponsored-shield/` on the
+gateway's host (`sponsorAllowed` / `strk20SponsorAllowed`: HTTPS, the discovery URL's host on
+its default port, no credentials, query, fragment or `..`);
+the sponsor route is a sibling of the gateway directory, and neither body carries the viewing key.
+The answer goes back through `answer_sponsor_quote` with the wall-clock Unix ms, the only wall
+time the flow reads. Any failure, refusal or late answer is the core's self-paid route, decided
+before review. The terminal steps the apps have no screen for (`Held` and `CallSetProved`,
+multisig) end the session as `Strk20ProofError.Refused`.
 
 **DEBUG capability switch.** `PrivacyWrites` reads `privacy_capabilities()`; a DEBUG build started
 with `-BrambleStrk20Writes` (iOS) or the boolean extra `BrambleStrk20Writes` (Android,
@@ -68,8 +71,8 @@ A refusal reads through `FriendlyError` with the extension's copy: the apps map 
 `Strk20ProofError` case, nested `Privacy`, `Maturity`, `Send` and `InvalidShieldAmount` included,
 to the text the extension's catalog keys on, else the core's `Display` (`Strk20ProofError` has no
 message on the Swift side). `Maturity.Stranded` (an earlier write no check can confirm) shows no
-Try again, since another attempt is refused the same way; the extension's recovery, "Unlock private
-transactions", is not built on mobile yet.
+Try again, since another attempt is refused the same way; the recovery is the extension's, in
+Settings (below).
 
 Tests: `Strk20ActivationTests` (iOS) and `Strk20ActivationTest` (Android, instrumented) run review,
 refused broadcast, accepted registration and (iOS) leaving mid-proof against the fixture;
@@ -97,9 +100,16 @@ private and public balances re-read); pending or a lost broadcast is Status unkn
 refused at Confirm (balances or pool fees changed) reads its refusal, not a lock. Refusals, the
 Stranded no-retry rule, leaving mid-proof and the double-tap guard are activation's. Shield plans
 are tracked on the store and closed on lock.
-Not built: a sponsored shield. `v0.13.0` asks the sponsor during a self-shield; the host never
-sends that quote (see the proof host above), so the core always offers the self-paid route and
-`SponsoredShieldReview` is never reached. Also not built: shielding to another account; and the extension's Send-screen shield mode
+Sponsored shield: when the sponsor says yes the session ends at `SponsoredShieldReview`, and the
+review is the extension's sponsored one (`sponsoredFeeHtml`): Fee "paid by {sponsor}", Pool fee
+and the sponsor's estimated network fee "{amount}, paid by {sponsor}", the activation sentence
+when it registers, the note and "Confirm and shield". There is no self-paid fallback after review.
+Confirm detaches the plan, then the driver (`sponsored`) relays its check reads on the same node
+and posts `Execute` once, and hands the reply back so the core records it. Leaving cannot abort a
+confirmed run (iOS: an unowned task; Android: `NonCancellable` from Confirm on), since a cancel
+after the core journals the write would orphan it. A hash is Send's pending receipt; a lost
+reply is Status unknown with no retry. The plan is not tracked for lock: the core refuses it after
+one, and a confirmed write must outlive a lock. Also not built: shielding to another account; and the extension's Send-screen shield mode
 (`transferModeFor`) — mobile has a dedicated shield screen, so there is no mode to derive.
 Tests: `Strk20ShieldTests` (iOS) and `Strk20ShieldTest` (Android, instrumented) prove a first
 shield to its review, refuse a broadcast the fixture rejects, refuse a pool key that is not this
@@ -108,7 +118,11 @@ the screen leaves;
 `PrivacyFlowTests.testAFirstShieldFromTokenDetailReachesItsReview` drives the iOS UI to the
 review. A registered account's shield is not covered offline: the fixture now answers the
 account's real pool key, but the scripted prover reply is not bound to the reviewed action, so the
-core refuses it.
+core refuses it. The sponsored route is covered by the driver alone (`Strk20ProofDriverTests` /
+`Strk20ProofDriverTest`, JVM): the quote and execute go only to the gateway host, the quote is
+answered with the wall clock, checks are relayed and the write is posted once. No offline fixture
+reaches `SponsoredShieldReview` (the fixture's sponsor answers 404, so shields stay self-paid
+there); the sponsored review screens and a live sponsor are unverified.
 
 **Private send and unshield** (`Strk20Spend.swift` / `.kt`, `Strk20SpendView.swift`,
 `Strk20SpendScreen.kt`). Token detail's Unshield (with `can_unshield` on) opens the spend on the
@@ -142,7 +156,8 @@ Public balance" for an unshield, the fee the relay takes ("Fee taken from your p
 converted when a price answered, else STRK), the route's visibility sentence (the extension's
 `routeDisclosureHtml`, generated into `PrivacyCopy`), the note, Confirm and Back. A relay hash is
 Send's pending receipt ("Submitted", View in Activity), never success: the core records a pending
-activity row ("Private send" / "Unshield"), and the receipt is not watched here (PR 5).
+activity row ("Private send" / "Unshield"); the settle poll (below) re-reads the private balance,
+and the receipt itself is not watched here.
 `OutcomeUnknown` is "Status unknown" with View activity and no retry. Once reviewed, the mode's
 words (title, Account/To, note, Confirm) follow the review's `kind` and recipient, not the form.
 The model keeps the review, so `fee_reveals_sent_asset` and `expires_at_ms` are at hand; neither
@@ -169,3 +184,29 @@ still settles (a stub session at the driver seam: the offline prover cannot reac
 `PrivacyFlowTests.testAnUnshieldFromTokenDetailReachesItsReview` and
 `testAPrivateSendReachesItsReview` drive the iOS UI to the review. The relay execute is covered only
 by wallet-core's `strk20_private_spend.rs`: the offline prover cannot reach it.
+
+**Settle poll** (`WalletStore.settlePrivacy`, `PrivacySettle.swift` / `PrivacySettle.kt`). The
+extension's `privacy-settle-poll.ts` schedule: after an accepted registration, shield or spend the
+private balances are re-read at 0.5 s and 1.5 s from the write, then 3 s after each read finishes,
+until two minutes from the write (`PrivacySettle.due`, `privacySettleDue`), while the account is
+unchanged. The re-read is quiet, as the extension's: no loading state, and a failed read leaves the
+last reading. An activation's poll stops once the reading says registered. The handle lives on
+`PrivacyModel`, so a lock, an account or network change, or a new write cancels it; an ordinary
+refresh does not. iOS skips a tick while the app is inactive; both apps lock on background, which
+ends it. Two differences from the extension, until receipts are watched: a relayed write starts the
+poll at submission, where the extension waits for its confirmation, so the window can close before
+a slow inclusion; and the core has no pending registration reading, so there is no open-ended
+`privacy-pending-poll.ts`.
+
+**Unlock private transactions** (`PrivacyUnlockView.swift`, `PrivacyUnlockScreen.kt`). The
+extension's `privacy-unlock.ts`: a Settings → This account row, shown when the build offers any
+write, opens the body, the "Unlocking does not cancel it" risk callout and the danger "Unlock
+anyway". It calls `unlock_strk20_pending_write`, which clears the account's maturity entry (the
+pause after an outcome no check can confirm, `Maturity.Stranded`) and reports whether there was
+one ("Unlocked. Check Activity before you send again." / "Nothing to unlock."). A live preparation
+or send refuses it, and a refusal is a toast through `FriendlyError` ("Private unlock failed" when
+the catalog has no line). All copy is the extension's (`settings.privacyUnlock.*`). The failure
+screen does not link here, as in the extension.
+
+Tests: `PrivacyUnlockTests` (iOS: the cadence, nothing to unlock on a fresh account, an unknown
+account refused) and `PrivacySettleTest` (JVM, the cadence).
