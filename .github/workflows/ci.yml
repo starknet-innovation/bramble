@@ -121,7 +121,8 @@ jobs:
       # The one blocking guard: a red `main` is fixed before anything else
       # merges (DEVELOPMENT.md, "Merging"). It reads the latest finished push
       # run of this workflow on `main` (the last finished attempt, while a run is
-      # being re-run). A cancelled or never-started run counts as red. The fix
+      # being re-run). A cancelled or never-started run counts as red, and so does
+      # having no finished run to judge. The fix
       # itself (a fix-forward or a revert) passes only with the `fix-main`
       # label, which needs triage access to add; a branch name is chosen by its
       # author, fork PRs included, so it never exempts. Labels are read live, so
@@ -158,21 +159,25 @@ jobs:
                 break;
               }
             }
-            if (!last || !RED.includes(last.conclusion)) {
-              core.info(`main is green (${last ? last.conclusion : "no runs"}).`);
+            // No outcome in the newest 10 push runs is unknown, not green: hold.
+            if (last && !RED.includes(last.conclusion)) {
+              core.info(`main is green (${last.conclusion}).`);
               return;
             }
+            const state = last
+              ? `main is red: ${last.html_url}`
+              : "main has no finished push run among the newest 10";
             const { data: pr } = await github.rest.pulls.get({
               ...context.repo,
               pull_number: context.payload.pull_request.number,
             });
             const isFix = pr.labels.some((l) => l.name === "fix-main");
             if (isFix) {
-              core.info(`main is red (${last.html_url}); this PR is marked as the fix.`);
+              core.info(`${state}; this PR is marked as the fix.`);
               return;
             }
             core.setFailed(
-              `main is red: ${last.html_url}. Merge the fix or revert first (label it \`fix-main\`), then re-run this job.`,
+              `${state}. Merge the fix or revert first (label it \`fix-main\`), then re-run this job.`,
             );
 
   # Fast, offline-capable gates. Runs on EVERY PR into main and on push to

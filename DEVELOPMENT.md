@@ -166,7 +166,8 @@ migrations, the background, content script and provider, value-moving features
   push to `main` catches two PRs that only break together.
 - **A red `main` is fixed before anything else merges.** When CI on `main`
   fails, the next merge is the fix-forward or the revert. `pr-guards` enforces
-  it: it fails while the latest push run on `main` is red, unless the PR has
+  it: it fails while the latest push run on `main` is red, or none of the newest ten
+  has finished, unless the PR has
   the `fix-main` label (add it to the fix or the revert, then re-run the job;
   a branch name never exempts, since its author chooses it). Once `main` is green, re-run `pr-guards` on any PR it
   blocked. A PR that went green before `main` broke is not re-checked, so
