@@ -206,12 +206,26 @@ const isSupported = async (kind) => {
   }
 };
 
+// How long a granted-device lookup may take. `getDevices()` normally answers in
+// milliseconds; a browser that never answers it left the side panel on "Finding
+// your Ledger" with nothing sent to the device (issue 1135). No answer reads as
+// no granted device, so the caller offers Connect and the grant tab's chooser.
+const listBudgetMs = 2_000;
+
+const withinListBudget = (listing) => {
+  let timer;
+  const budget = new Promise((resolve) => {
+    timer = setTimeout(() => resolve([]), listBudgetMs);
+  });
+  return Promise.race([listing, budget]).finally(() => clearTimeout(timer));
+};
+
 const listedDevices = async (kind) => {
   if (!(await isSupported(kind))) {
     return [];
   }
   try {
-    const listed = await transports[kind].list();
+    const listed = await withinListBudget(transports[kind].list());
     // Ledger's transport lists by vendor id alone, so one physical Ledger can
     // arrive as several collections. Preferring the APDU collection keeps a
     // single device from reading as two and from binding its FIDO collection.
@@ -226,10 +240,13 @@ const listedDevices = async (kind) => {
 const connectedDevices = async () => {
   let kind;
   let devices = [];
-  for (const candidate of ["usb", "hid"]) {
-    const listed = await listedDevices(candidate);
+  // Both families are asked at once, so an unanswered lookup costs one budget,
+  // not two; WebUSB still wins when both list the device.
+  const families = ["usb", "hid"];
+  const listings = await Promise.all(families.map(listedDevices));
+  for (const [index, listed] of listings.entries()) {
     if (listed.length > 0) {
-      kind = candidate;
+      kind = families[index];
       devices = listed;
       break;
     }
