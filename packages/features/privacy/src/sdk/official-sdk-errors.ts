@@ -191,14 +191,11 @@ const markerFor = <T>(text: string, markers: readonly (readonly [RegExp, T])[]):
  *
  * A `WalletError` is terminal: it is a reviewed result from an inner boundary,
  * and retrying it would re-enter a larger operation after that retry was spent.
- * `RpcRefusedError` is the exception. It is a `WalletError`, but it is the
- * transport's HTTP 429 (or a gateway refusal before any node accepted the
- * request), which is the throttling this retry exists for.
+ * `RpcRefusedError` is the exception: the transport's refusal before any node
+ * accepted the request (an HTTP 429 or -32005, or on a read a gateway error
+ * page), which is what this bounded retry exists for.
  */
 export const isRetryableStrk20ServiceError = (error: unknown): boolean => {
-  // The transport's typed refusal (a rate limit or gateway rejection before any
-  // node accepted the request) is a WalletError, but it is exactly the
-  // throttling this retry exists for; reads only, under the attempt budget.
   if (error instanceof RpcRefusedError) {
     return true;
   }

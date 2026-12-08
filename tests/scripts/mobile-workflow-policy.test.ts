@@ -76,6 +76,12 @@ describe("mobile workflow policy", () => {
       failure: `${PATH} must check out with persist-credentials: false in every job`,
     },
     {
+      name: "rejects cancelling a push run on main",
+      search: `  cancel-in-progress: ${GITHUB_EXPRESSION} github.event_name == 'pull_request' }}`,
+      replacement: "  cancel-in-progress: true",
+      failure: `${PATH} must not cancel a push run on main (cancel pull-request runs only)`,
+    },
+    {
       name: "rejects a tool resolved by name at run time",
       search: "      - run: bun run mobile:lint",
       replacement: "      - run: npx some-linter",

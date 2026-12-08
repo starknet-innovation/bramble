@@ -41,6 +41,13 @@ export const mobileWorkflowFailures = (source: string): string[] => {
     forbidText(failures, source, trigger, `${path} must not use the privileged ${trigger} trigger`);
   }
   forbidText(failures, source, ": write", `${path} must not request any write permission`);
+  // A push to main validates what landed; cancelling it when the next merge arrives skips that.
+  forbidText(
+    failures,
+    source,
+    "cancel-in-progress: true",
+    `${path} must not cancel a push run on main (cancel pull-request runs only)`,
+  );
   if (/\bsecrets\s*[.[]/.test(source)) {
     failures.push(`${path} must not read repository secrets`);
   }

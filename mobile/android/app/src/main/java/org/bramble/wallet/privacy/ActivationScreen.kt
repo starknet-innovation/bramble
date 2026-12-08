@@ -26,6 +26,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import org.bramble.core.Strk20Phase
 import org.bramble.core.Strk20Progress
+import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleControl
 import org.bramble.wallet.design.BrambleIconName
 import org.bramble.wallet.design.BrambleRadius
@@ -40,6 +41,7 @@ import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.TaskList
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.send.CopyableMessage
 import org.bramble.wallet.send.Outcome
 import org.bramble.wallet.ui.shortAddress
 
@@ -55,6 +57,7 @@ private const val TICK_MS = 1_000L
  */
 @Composable
 fun ActivationScreen(
+    store: WalletStore,
     model: Strk20Activation,
     leave: () -> Unit,
     viewActivity: () -> Unit,
@@ -101,7 +104,7 @@ fun ActivationScreen(
                 BrambleIconName.ALERT,
                 if (stage.unknown) skin.warning else skin.danger,
                 if (stage.unknown) PrivacyCopy.failureStatusUnknown else PrivacyCopy.failureNotCompleted,
-                message = stage.message,
+                detail = { CopyableMessage(store, stage.message, PrivacyCopy.failureCopyDetails) },
             ) {
                 if (stage.unknown) {
                     PillButton(PrivacyCopy.actionViewActivity, icon = BrambleIconName.ACTIVITY, onClick = viewActivity)

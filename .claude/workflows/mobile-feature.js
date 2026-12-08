@@ -13,18 +13,19 @@ export const meta = {
 }
 
 // args: { feature: 'vault-security', brief: '…', isolated?: true }
-// isolated: run in a dedicated worktree + branch (mobile/<feature>) cut from feature/mobile-wallet, with
-// its own simulator, so several runs can proceed in parallel and be merged back afterwards.
+// Every run commits on a short-lived feat/mobile-<feature> branch for a PR into main (trunk-based,
+// DEVELOPMENT.md). isolated: run in a dedicated worktree cut from main, with its own simulator, so
+// several runs can proceed in parallel.
 const FEATURE = args && args.feature
 const BRIEF = args && args.brief
 const ISOLATED = Boolean(args && args.isolated)
 // Branch an isolated run is cut from; a dependent feature can start from an unmerged sibling.
-const BASE_BRANCH = (args && args.base) || 'feature/mobile-wallet'
+const BASE_BRANCH = (args && args.base) || 'main'
 if (!FEATURE || !BRIEF) throw new Error('args.feature and args.brief are required')
 
 const BASE = '/Users/theodorepender/Coding/mc-wallet-mobile'
 const REPO = ISOLATED ? `/Users/theodorepender/Coding/mc-wallet-mobile-${FEATURE}` : BASE
-const BRANCH = ISOLATED ? `mobile/${FEATURE}` : 'feature/mobile-wallet'
+const BRANCH = `feat/mobile-${FEATURE}`
 const SIMULATOR = ISOLATED ? `Bramble ${FEATURE}` : 'Bramble Workflow'
 const DOC = `mobile/docs/${FEATURE}.md`
 

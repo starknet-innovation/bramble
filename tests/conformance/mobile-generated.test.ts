@@ -30,12 +30,14 @@ import {
   renderPrivacyCopy,
 } from "../../scripts/mobile-privacy-copy";
 import { computePrivacyFixture, PRIVACY_FIXTURE_PATHS } from "../../scripts/mobile-privacy-fixture";
-import { PRIVACY_SDK_BUNDLE } from "../../scripts/mobile-privacy-wire";
+import { computeRegistration } from "../../scripts/mobile-privacy-registration";
+import { computeViewingKeys, PRIVACY_SDK_BUNDLE } from "../../scripts/mobile-privacy-wire";
 import {
   renderSendCopy,
   SEND_COPY_KOTLIN_PATH,
   SEND_COPY_SWIFT_PATH,
 } from "../../scripts/mobile-send-copy";
+import { renderStrk20Activity, STRK20_ACTIVITY_PATH } from "../../scripts/mobile-strk20-activity";
 import { renderStrk20Invoke, STRK20_INVOKE_PATH } from "../../scripts/mobile-strk20-invoke";
 import { renderStrk20Jobs, STRK20_JOBS_PATH } from "../../scripts/mobile-strk20-jobs";
 import { renderStrk20Multisig, STRK20_MULTISIG_PATH } from "../../scripts/mobile-strk20-multisig";
@@ -218,6 +220,26 @@ describe("mobile privacy parity", () => {
     },
   );
 
+  // Unlike the capture above, the registration table reads the pool key through a stubbed `fetch`
+  // and needs no vendored SDK, so it runs in every gate.
+  test("the committed registration rows are what the extension's registration check does today", async () => {
+    const rules = JSON.parse(await readFile(PRIVACY_FIXTURE_PATHS.rules, "utf8")) as {
+      readonly registration: Record<string, unknown>;
+    };
+    const registration = await computeRegistration((await computeViewingKeys()).accounts);
+    const rows = (values: readonly unknown[]): string[] => values.map((v) => JSON.stringify(v));
+    expect(rules.registration).toEqual(
+      JSON.parse(
+        JSON.stringify({
+          address: registration.address,
+          blocks: rows(registration.blocks),
+          foreign: rows(registration.foreign),
+          texts: registration.texts,
+        }),
+      ),
+    );
+  });
+
   test.skipIf(!existsSync(PRIVACY_SDK_BUNDLE))(
     "the committed STRK20 primitives are what the pinned SDK computes",
     async () => {
@@ -250,6 +272,10 @@ describe("mobile privacy parity", () => {
 
   test("the committed STRK20 relay vectors are what the extension sends today", async () => {
     expect(await readFile(STRK20_RELAY_PATH, "utf8")).toBe(await renderStrk20Relay());
+  });
+
+  test("the committed STRK20 activity rows are what the extension's background records today", async () => {
+    expect(await readFile(STRK20_ACTIVITY_PATH, "utf8")).toBe(await renderStrk20Activity());
   });
 
   test("the committed STRK20 multisig relay rounds are what the extension's background does today", async () => {

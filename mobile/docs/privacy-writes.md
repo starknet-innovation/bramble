@@ -1,0 +1,185 @@
+# Mobile STRK20 privacy: writes
+
+Companion to [privacy.md](privacy.md), the read-only design: its STRK20 writes section (§11).
+
+## 11. STRK20 writes (wallet-core `v0.13.0`)
+
+The core exports registration and shield as a `Strk20ProofSession` (`prepare_strk20_registration`,
+`prepare_strk20_shield`) whose steps the apps relay, then a terminal review: a `TransferPlan` for a
+registration, a `Strk20ShieldPlan` for a shield. `privacy_capabilities()` stays all off in the
+core until the journeys and a maintainer-authorized mainnet smoke pass.
+
+**Proof host** (`Strk20ProofDriver.swift`, `Strk20ProofDriver.kt`). It relays `Post`, `Rpc` and
+`Wait` until the review, and adds three host guarantees over the core's own checks:
+
+1. A `Post` goes only inside the bundled privacy gateway, the directory of the network's
+   discovery URL in `generated/privacy.json` (`…/api/strk20/`): HTTPS, no credentials, query,
+   fragment or `..`. Anything else is a transport failure and nothing is sent. A DEBUG discovery
+   override (§1.1) moves the gateway with it, so proofs fail closed while one is set.
+2. The `Post` body is handled as the read's (§1.1, conditions 2–3): sent unread and unlogged, no
+   redirect, wiped once the exchange ends, and abandoned at the step's `deadline_ms` (the core's
+   monotonic clock, `HostClock`). An RPC read is judged late rather than cut off; the core refuses
+   an answer after its deadline either way.
+3. Every RPC step of the flow, the proof's and then the review's send plan, goes to one
+   `RpcEndpoint`: the first node that proved the chain (`SendDriver(plan:endpoint:)`).
+
+Cancelling the task, or any refusal, cancels the session, which releases its maturity claim.
+
+Since `v0.13.0` a self-shield asks the sponsor first (a `Post` with purpose `SponsorQuote`). The
+host sends it, and the sponsored execute later, only under `/api/sponsored-shield/` on the
+gateway's host (`sponsorAllowed` / `strk20SponsorAllowed`: HTTPS, the discovery URL's host and
+port, no credentials, query or `..`);
+the sponsor route is a sibling of the gateway directory, and neither body carries the viewing key.
+The answer goes back through `answer_sponsor_quote` with the wall-clock Unix ms, the only wall
+time the flow reads. Any failure, refusal or late answer is the core's self-paid route, decided
+before review. The terminal steps the apps have no screen for (`Held` and `CallSetProved`,
+multisig) end the session as `Strk20ProofError.Refused`.
+
+**DEBUG capability switch.** `PrivacyWrites` reads `privacy_capabilities()`; a DEBUG build started
+with `-BrambleStrk20Writes` (iOS) or the boolean extra `BrambleStrk20Writes` (Android,
+`adb shell am start … --ez BrambleStrk20Writes true`) turns every write on (`can_register`,
+`can_shield`, `can_send_privately`, `can_unshield`), so the journeys can be exercised before the
+core does. Release builds ignore it.
+
+**Offline fixture.** `FixturePrivacyTransport` (iOS, `-BramblePrivacyFixture unregistered|registered`)
+and `androidTest/Strk20Node.kt` answer a proof session up to its review: the proving-block and
+readiness reads, the pool's key, fee and nonce, outgoing discovery and a scripted prover reply the
+core accepts: a placeholder proof whose `proof_facts` bind the pool message at the request's block,
+as wallet-core's `strk20_support::scripted_facts` does since `v0.13.0`. Other reads go to the send
+fixture node, so the review quotes a fee; every write is refused. `Strk20ProofDriverTests` (iOS)
+and `Strk20ProofDriverTest` (Android, instrumented) prepare a real registration with the core
+through it; the JVM `Strk20ProofDriverTest` covers the gateway rules and the wipe.
+
+
+**Activation** (`Strk20Activation.swift` / `.kt`, `ActivationView.swift`, `ActivationScreen.kt`).
+The core's `privacy_entry` folds both "activate" and "open the shield send" into `Unsupported`
+(no distinct variants through `v0.13.0`; wallet-core #260), so the journey tells them apart by the settled reading: an
+unregistered account, with `can_register` on, starts activation. The stages are the extension's
+(`privacy-views.ts`): proving (task list, liveness line "{phase} · {elapsed}", Back), the activate
+review (outcome, the public-registration panel, Cost: maximum network fee from the send plan's
+quote and "Public account transaction"; Technical details: network, pool, the plan's summary),
+working, then Registered or a failure. Only an `ACCEPTED`/`PRECONFIRMED` chain answer is
+Registered, and it re-reads the private balances; a pending answer or a lost broadcast is "Status
+unknown" with View activity, never a retry.
+
+Leaving cancels the proof session: the proving run is a task the model owns (`begin()` on iOS, the
+screen's coroutine scope on Android), and closing the screen cancels it, which cancels the session
+and releases its maturity claim, or cancels the plan once one is open. The plan is tracked so a
+lock closes it too, and a second Try again tap while a run is in flight starts nothing.
+
+A refusal reads through `FriendlyError` with the extension's copy: the apps map each
+`Strk20ProofError` case, nested `Privacy`, `Maturity`, `Send` and `InvalidShieldAmount` included,
+to the text the extension's catalog keys on, else the core's `Display` (`Strk20ProofError` has no
+message on the Swift side). `Maturity.Stranded` (an earlier write no check can confirm) shows no
+Try again, since another attempt is refused the same way; the extension's recovery, "Unlock private
+transactions", is not built on mobile yet.
+
+Tests: `Strk20ActivationTests` (iOS) and `Strk20ActivationTest` (Android, instrumented) run review,
+refused broadcast, accepted registration and (iOS) leaving mid-proof against the fixture;
+`Strk20RefusalTest` (JVM) and `testRefusalsReadTheExtensionCopy` pin the refusal copy;
+`PrivacyFlowTests.testActivationReachesItsReview` drives the iOS UI to the review.
+
+Gaps the core owns: the registration `Review` does not carry the pool fee it approves. The core
+re-reads the fee before it approves, so the apps show no pool-fee row rather than the reading's
+earlier figure (the extension shows one, and the fee-dependent outcome sentence). There is no
+activation-specific activity row beyond the plan's summary ("Activated private balances").
+
+**Shield, self-paid** (`Strk20Shield.swift` / `.kt`, `Strk20ShieldView.swift`, `Strk20ShieldScreen.kt`).
+Token detail's Shield (with the capability on) hands its token to the journey (`shieldToken` on the
+store); the journey opens the shield when the core answers `Unsupported` and either a token was
+handed over or the reading is settled registered. A first shield of an unregistered account also
+registers: the core sets `activates`, and the review shows the public-registration panel. The
+amount is in token units (`prepareStrk20Shield`, recipient nil, so it credits this account). The
+proof host relays the session to `ShieldReview`; the model then relays the `Strk20ShieldPlan`'s
+`Send` steps on the proof's endpoint and its `Check` steps through `Strk20ProofDriver.check`
+(same node, judged at the step deadline). The review reads the core's `Strk20ShieldReview`:
+amount, maximum network fee, pool fee (base-10 FRI here, hex in the read), the extension's review
+note, the send review's affordability shortfall and risk flags (`TransferReview`), and "Confirm
+and shield". Outcomes follow activation's rules: only an accepted answer is "Shield complete" (then
+private and public balances re-read); pending or a lost broadcast is Status unknown. A check
+refused at Confirm (balances or pool fees changed) reads its refusal, not a lock. Refusals, the
+Stranded no-retry rule, leaving mid-proof and the double-tap guard are activation's. Shield plans
+are tracked on the store and closed on lock.
+Sponsored shield: when the sponsor says yes the session ends at `SponsoredShieldReview`, and the
+review is the extension's sponsored one (`sponsoredFeeHtml`): Fee "paid by {sponsor}", Pool fee
+and the sponsor's estimated network fee "{amount}, paid by {sponsor}", the activation sentence
+when it registers, the note and "Confirm and shield". There is no self-paid fallback after review.
+Confirm detaches the plan, then the driver (`sponsored`) relays its check reads on the same node
+and posts `Execute` once, and hands the reply back so the core records it. Leaving cannot abort a
+confirmed run (iOS: an unowned task; Android: `NonCancellable` from Confirm on), since a cancel
+after the core journals the write would orphan it. A hash is Send's pending receipt; a lost
+reply is Status unknown with no retry. The plan is not tracked for lock: the core refuses it after
+one, and a confirmed write must outlive a lock. Also not built: shielding to another account; and the extension's Send-screen shield mode
+(`transferModeFor`) — mobile has a dedicated shield screen, so there is no mode to derive.
+Tests: `Strk20ShieldTests` (iOS) and `Strk20ShieldTest` (Android, instrumented) prove a first
+shield to its review, refuse a broadcast the fixture rejects, refuse a pool key that is not this
+account's (`ForeignShieldRegistration`), refuse a malformed amount, and (iOS) abandon a proof when
+the screen leaves;
+`PrivacyFlowTests.testAFirstShieldFromTokenDetailReachesItsReview` drives the iOS UI to the
+review. A registered account's shield is not covered offline: the fixture now answers the
+account's real pool key, but the scripted prover reply is not bound to the reviewed action, so the
+core refuses it. The sponsored route is covered by the driver alone (`Strk20ProofDriverTests` /
+`Strk20ProofDriverTest`, JVM): the quote and execute go only to the gateway host, the quote is
+answered with the wall clock, checks are relayed and the write is posted once. No offline fixture
+reaches `SponsoredShieldReview` (the fixture's sponsor answers 404, so shields stay self-paid
+there); the sponsored review screens and a live sponsor are unverified.
+
+**Private send and unshield** (`Strk20Spend.swift` / `.kt`, `Strk20SpendView.swift`,
+`Strk20SpendScreen.kt`). Token detail's Unshield (with `can_unshield` on) opens the spend on the
+store (`spend` on Android, so it survives recreation; the journey model on iOS), and the journey
+shows it at once. The form is the extension's
+Send with a private source: "Send to" (this account's address to start), a destination switch
+("To private balance" needs `can_send_privately`, "To public balance" `can_unshield`), the amount,
+then Review. The mode is the extension's `transferModeFor`: only private → this account's own
+public balance is an unshield (`prepare_strk20_unshield`, Unshield's copy); a private recipient is
+a private send (`prepare_strk20_private_send`, Send's copy). Private → another account's public
+balance goes through the unshield entry with Send's copy, as the extension's mode "send" does.
+
+The proof host's `spend` relays the `Strk20SpendSession`: `Proof` steps as above, `BalanceRead`
+(the private notes, under the same gateway, wipe and deadline rules), `Price` (a bounded GET via
+`PortfolioTransport`; unanswered, the fee stays in STRK) and `RelayQuote`, to the frozen `Review`.
+Confirm (`confirm(unix_ms)`) proves the reviewed action and posts `RelayExecute` once: the paymaster
+endpoint is inside the gateway, so the same allow-list applies. From Confirm on, the run outlives
+the screen: it is the model's own task (iOS) or runs in the store's `appScope` (Android); the model
+detaches the session at Confirm and `close()` does nothing while Working, so leaving, a lock or a
+rotation never cancels the session or the post. The execute post itself cannot be cancelled (an
+unstructured task on iOS, `NonCancellable` on Android), so its reply always reaches the core, which
+records the hash and writes the activity row. If a failure ever makes `cancel()` report an
+abandoned write, the driver returns `OutcomeUnknown`. iOS also blocks the sheet's swipe-down
+while Working. The typed-data relay fails closed in the core;
+the apps do not work around it. Confirm is single-use: the stage leaves the review before the run
+starts, so a second tap does nothing.
+
+The review shows From (this account, the extension's `review.send.from`), the recipient (Account
+for an unshield), the amount, Movement "Private balance →
+Public balance" for an unshield, the fee the relay takes ("Fee taken from your private balance",
+converted when a price answered, else STRK), the route's visibility sentence (the extension's
+`routeDisclosureHtml`, generated into `PrivacyCopy`), the note, Confirm and Back. A relay hash is
+Send's pending receipt ("Submitted", View in Activity), never success: the core records a pending
+activity row ("Private send" / "Unshield"), and the receipt is not watched here (PR 5).
+`OutcomeUnknown` is "Status unknown" with View activity and no retry. Once reviewed, the mode's
+words (title, Account/To, note, Confirm) follow the review's `kind` and recipient, not the form.
+The model keeps the review, so `fee_reveals_sent_asset` and `expires_at_ms` are at hand; neither
+shows a line yet (copy pending), and the core refuses an expired review at Confirm
+(`ReviewChanged`). Refusals map through
+`FriendlyError` as activation's do, with Stranded's no-retry rule; Ledger and multisig accounts are
+refused by the core with the extension's copy.
+
+Gaps the core owns: the spend review carries no pool fee row, no `TransferReview` (so no
+shortfall or risk flags: the core refuses insufficient funds before the review instead), no
+progress phase, and `fee_reveals_sent_asset` has no extension sentence (the fee row naming its
+token is the only signal). Three refusals have no extension line, so the core's sentence shows:
+`InsufficientFunds`, `ReviewChanged`, `ProofExpired`.
+
+Tests: `Strk20SpendTests` (iOS) and `Strk20SpendTest` (Android, instrumented) reach the unshield
+and private-send reviews against the fixture (the owner's real pool key, a 20 STRK private note,
+the paymaster quote), refuse an unregistered sender, and check that Confirm is single-use and a
+refused proof never reads as sent; iOS also abandons a spend when the screen leaves before
+Confirm. `testLeavingDuringTheRelayWriteStillSettlesIt` / `leavingMidRelaySettles` hold the relay
+write open, close the model mid-flight, and check the session is never cancelled and the reply
+still settles (a stub session at the driver seam: the offline prover cannot reach a real
+`RelayExecute`).
+`Strk20RefusalTest` (JVM) and `testRefusalsReadTheExtensionsCopy` pin the copy;
+`PrivacyFlowTests.testAnUnshieldFromTokenDetailReachesItsReview` and
+`testAPrivateSendReachesItsReview` drive the iOS UI to the review. The relay execute is covered only
+by wallet-core's `strk20_private_spend.rs`: the offline prover cannot reach it.
