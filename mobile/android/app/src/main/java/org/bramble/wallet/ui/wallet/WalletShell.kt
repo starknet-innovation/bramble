@@ -56,6 +56,7 @@ import org.bramble.wallet.design.IconButton
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.StatusDot
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.privacy.PrivacyUnlockScreen
 import org.bramble.wallet.privacy.privacyStatusText
 import org.bramble.wallet.refreshBalances
 import org.bramble.wallet.send.LocalShowActivity
@@ -187,10 +188,6 @@ private fun FlowScreen(
             )
         }
 
-        Flow.MANAGE_ACCOUNTS, Flow.NETWORK, Flow.APPEARANCE, Flow.SECURITY, Flow.REVEAL, Flow.REMOVE -> {
-            SettingsFlowScreen(flow, store, pop)
-        }
-
         Flow.ADDRESS_BOOK -> {
             org.bramble.wallet.coordination
                 .AddressBookScreen(store, back = pop)
@@ -229,10 +226,15 @@ private fun FlowScreen(
         Flow.PRIVACY, Flow.DEPLOY, Flow.TOKEN_DETAIL, Flow.TOKENS, Flow.ADD_TOKEN, Flow.DISCOVER_TOKENS -> {
             PortfolioFlowScreen(flow, store, arguments, pop, push)
         }
+
+        // Settings flows (else keeps FlowScreen under detekt LongMethod; SettingsFlowScreen lists them).
+        else -> {
+            SettingsFlowScreen(flow, store, pop)
+        }
     }
 }
 
-/** The Settings hub's own screens: accounts, network, appearance, security, reveal, remove. */
+/** The Settings hub's own screens: accounts, network, appearance, security, reveal, remove, private unlock. */
 @Composable
 private fun SettingsFlowScreen(
     flow: Flow,
@@ -246,6 +248,7 @@ private fun SettingsFlowScreen(
         Flow.SECURITY -> SecurityScreen(store, back = pop)
         Flow.REVEAL -> RevealScreen(store, back = pop)
         Flow.REMOVE -> RemoveWalletScreen(store, back = pop)
+        Flow.PRIVACY_UNLOCK -> PrivacyUnlockScreen(store, back = pop)
         else -> Unit
     }
 }
