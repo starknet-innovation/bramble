@@ -44,6 +44,9 @@ enum class Flow {
     /** The standalone Deploy account flow, from Settings' "This account" row. */
     DEPLOY,
 
+    /** "Unlock private transactions", from Settings' "This account" (the extension's `privacy-unlock.ts`). */
+    PRIVACY_UNLOCK,
+
     /** A tracked token's detail: price, balance, private balance and contract. */
     TOKEN_DETAIL,
 

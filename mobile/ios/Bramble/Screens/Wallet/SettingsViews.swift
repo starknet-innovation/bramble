@@ -37,6 +37,10 @@ struct SettingsHubView: View {
             }
             SettingsSection(title: Self.deployRow.section) {
                 MenuRow(icon: .rocket, title: Self.deployRow.title) { open(Self.deployFlow) }
+                // Only a private write can leave a pause, so the row waits for the writes.
+                if PrivacyWrites.anyWrite {
+                    MenuRow(icon: .lock, title: PrivacyCopy.unlockTitle) { open(.privacyUnlock) }
+                }
             }
             SettingsSection(title: AllowanceCopy.settingsSection) {
                 MenuRow(icon: .coins, title: AllowanceCopy.settingsRow) { open(.allowances(nil)) }

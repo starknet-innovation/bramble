@@ -45,18 +45,7 @@ struct Strk20SpendView: View {
             }
 
         case let .submitted(hash):
-            // Send's pending receipt: the relay answered with a hash; Activity settles it.
-            SendOutcomeLayout(
-                icon: .refresh,
-                tint: skin.accent,
-                kicker: SendCopy.pendingKicker,
-                title: SendCopy.pendingTitle,
-                message: SendCopy.pendingBody,
-                hash: hash
-            ) {
-                PillButton(SendCopy.viewActivity, icon: .activity, action: viewActivity)
-                PillButton(PrivacyCopy.backToWallet, kind: .secondary, action: leave)
-            }
+            Strk20SubmittedView(hash: hash, viewActivity: viewActivity, leave: leave)
 
         case let .failure(message, unknown, retry):
             SendOutcomeLayout(
@@ -113,6 +102,29 @@ struct Strk20SpendView: View {
 
 /// The frozen review: the parties, the amount, the movement for an unshield, the fee the relay
 /// withdraws from the private balance, what the route makes public, the note, then Confirm.
+/// Send's pending receipt for a relayed private write (spend, or a sponsored shield): the relay
+/// answered with a hash and Activity settles it.
+struct Strk20SubmittedView: View {
+    @Environment(\.skin) private var skin
+    let hash: String
+    let viewActivity: () -> Void
+    let leave: () -> Void
+
+    var body: some View {
+        SendOutcomeLayout(
+            icon: .refresh,
+            tint: skin.accent,
+            kicker: SendCopy.pendingKicker,
+            title: SendCopy.pendingTitle,
+            message: SendCopy.pendingBody,
+            hash: hash
+        ) {
+            PillButton(SendCopy.viewActivity, icon: .activity, action: viewActivity)
+            PillButton(PrivacyCopy.backToWallet, kind: .secondary, action: leave)
+        }
+    }
+}
+
 private struct SpendReviewCard: View {
     @Environment(\.skin) private var skin
     let review: Strk20SpendReview

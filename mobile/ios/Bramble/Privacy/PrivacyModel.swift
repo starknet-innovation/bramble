@@ -17,6 +17,8 @@ final class PrivacyModel {
     private var task: Task<PrivacyStep?, Never>?
     private var generation = 0
     private var scope: (network: NetworkId, accountId: String)?
+    /// The running settle poll (`WalletStore.settlePrivacy`); `reset` cancels it.
+    var settle: Task<Void, Never>?
 
     /// Forgets the reading unless it belongs to this network and account, so nothing from the
     /// previous scope shows while the new one loads.
@@ -27,16 +29,26 @@ final class PrivacyModel {
         }
     }
 
-    /// Closes any read in flight and forgets the last reading.
+    /// Stops the settle poll, closes any read in flight and forgets the last reading.
     func reset() {
+        settle?.cancel()
+        settle = nil
+        clear()
+    }
+
+    private func clear() {
+        cancelRead()
+        reading = .idle
+        state = nil
+        scope = nil
+    }
+
+    private func cancelRead() {
         plan?.cancel()
         plan = nil
         task?.cancel()
         task = nil
         generation += 1
-        reading = .idle
-        state = nil
-        scope = nil
     }
 
     /// Reads registration, private totals and the pool fee for one account record. An unrouted network
@@ -46,9 +58,14 @@ final class PrivacyModel {
         network: NetworkInfo,
         accountId: String,
         rpc: RpcTransport,
-        transports: (privacy: PrivacyTransport, rpc: RpcTransport)? = nil
+        transports: (privacy: PrivacyTransport, rpc: RpcTransport)? = nil,
+        quiet: Bool = false
     ) async {
-        reset()
+        // A quiet re-read (the settle poll) keeps the reading on screen and applies only a success,
+        // as the extension's settle poll does. It skips while an ordinary read is loading, which
+        // it would otherwise discard and leave the reading at loading.
+        if quiet, reading == .loading { return }
+        if quiet { cancelRead() } else { clear() }
         let started = generation
         scope = (network.network, accountId)
         guard privacyConfigured(network: network.network) else {
@@ -56,11 +73,11 @@ final class PrivacyModel {
             return
         }
         guard let prepared = try? core.preparePrivacyRead(accountId: accountId) else {
-            reading = .failed
+            if !quiet { reading = .failed }
             return
         }
         plan = prepared
-        reading = .loading
+        if !quiet { reading = .loading }
         let chosen = transports ?? PrivacyTransports.launch(rpc: rpc)
         let driver = PrivacyDriver(plan: prepared, network: network, privacy: chosen.privacy, rpc: chosen.rpc)
         let work = Task { try? await driver.run() }
@@ -72,7 +89,7 @@ final class PrivacyModel {
         if case let .finished(state) = step {
             self.state = state
             reading = .settled(registration: state.registration)
-        } else {
+        } else if !quiet {
             reading = .failed
         }
     }
