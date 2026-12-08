@@ -33,6 +33,10 @@ import {
   renderActivityFeedParity,
 } from "./mobile-parity-activity-feed";
 import {
+  ACTIVITY_UPKEEP_PARITY_FIXTURE_PATH,
+  renderActivityUpkeepParity,
+} from "./mobile-parity-activity-upkeep";
+import {
   ADDRESS_IMPORT_PARITY_FIXTURE_PATH,
   renderAddressImportParity,
 } from "./mobile-parity-address-import";
@@ -48,6 +52,10 @@ import {
   MULTISIG_IMPORT_FIXTURE_PATH,
   renderMultisigImportParity,
 } from "./mobile-parity-multisig-import";
+import {
+  MULTISIG_REFRESH_FIXTURE_PATH,
+  renderMultisigRefreshParity,
+} from "./mobile-parity-multisig-refresh";
 import { NFTS_PARITY_FIXTURE_PATH, renderNftsParity } from "./mobile-parity-nfts";
 import {
   NODE_REJECTION_PARITY_FIXTURE_PATH,
@@ -75,6 +83,10 @@ import {
   computeVaultMigrationParity,
   VAULT_FULL_FIXTURE_PATHS,
 } from "./mobile-parity-vault-full";
+import {
+  renderStrk20RequestsParity,
+  STRK20_REQUESTS_PARITY_FIXTURE_PATH,
+} from "./mobile-strk20-requests";
 
 const envelopePassword = "parity-vector-password";
 const envelopeScope = "bramble.parity";
@@ -215,6 +227,9 @@ if (Bun.spawnSync(["bunx", "biome", "format", "--write", ...multisig.keys()]).ex
 // And its import and call-summary cases (G7g).
 await writeFile(MULTISIG_IMPORT_FIXTURE_PATH, await renderMultisigImportParity());
 console.log(`wrote ${MULTISIG_IMPORT_FIXTURE_PATH}`);
+// A refresh's stale-intent lookups and its SignerLinked read (audits A20, A8).
+await writeFile(MULTISIG_REFRESH_FIXTURE_PATH, await renderMultisigRefreshParity());
+console.log(`wrote ${MULTISIG_REFRESH_FIXTURE_PATH}`);
 
 console.log(`wrote ${await writeNostrMultisigParity()}`);
 for (const path of await writeNostrCoordinationParity()) console.log(`wrote ${path}`);
@@ -243,9 +258,17 @@ console.log(`wrote ${OWN_ACCOUNTS_PARITY_FIXTURE_PATH}`);
 await writeFile(ADDRESS_IMPORT_PARITY_FIXTURE_PATH, await renderAddressImportParity());
 console.log(`wrote ${ADDRESS_IMPORT_PARITY_FIXTURE_PATH}`);
 
+// What the activity log keeps, and a reverted chain leg (audit A13b, A13c).
+await writeFile(ACTIVITY_UPKEEP_PARITY_FIXTURE_PATH, await renderActivityUpkeepParity());
+console.log(`wrote ${ACTIVITY_UPKEEP_PARITY_FIXTURE_PATH}`);
+
 // The wallet gateway's coded refusal of a broadcast (audit A3).
 await writeFile(GATEWAY_REFUSAL_PARITY_FIXTURE_PATH, await renderGatewayRefusalParity());
 console.log(`wrote ${GATEWAY_REFUSAL_PARITY_FIXTURE_PATH}`);
+
+// How a site's STRK20 request is answered: params, registration, notices (audit A19).
+await writeFile(STRK20_REQUESTS_PARITY_FIXTURE_PATH, await renderStrk20RequestsParity());
+console.log(`wrote ${STRK20_REQUESTS_PARITY_FIXTURE_PATH}`);
 
 await writeFile(DAPP_PARITY_FIXTURE_PATH, await renderDappParity());
 console.log(`wrote ${DAPP_PARITY_FIXTURE_PATH}`);
