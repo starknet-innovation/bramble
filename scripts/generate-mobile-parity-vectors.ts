@@ -32,6 +32,10 @@ import {
   ACTIVITY_FEED_FIXTURE_PATH,
   renderActivityFeedParity,
 } from "./mobile-parity-activity-feed";
+import {
+  ACTIVITY_UPKEEP_PARITY_FIXTURE_PATH,
+  renderActivityUpkeepParity,
+} from "./mobile-parity-activity-upkeep";
 import { ALLOWANCES_PARITY_FIXTURE_PATH, renderAllowancesParity } from "./mobile-parity-allowances";
 import { CALLS_PARITY_FIXTURE_PATH, renderCallsParity } from "./mobile-parity-calls";
 import { DAPP_PARITY_FIXTURE_PATH, renderDappParity } from "./mobile-parity-dapp";
@@ -227,6 +231,10 @@ console.log(`wrote ${NODE_REJECTION_PARITY_FIXTURE_PATH}`);
 // The slow pass's receipt-fee backfill (audit A13).
 await writeFile(ACTIVITY_BACKFILL_PARITY_FIXTURE_PATH, await renderActivityBackfillParity());
 console.log(`wrote ${ACTIVITY_BACKFILL_PARITY_FIXTURE_PATH}`);
+
+// What the activity log keeps, and a reverted chain leg (audit A13b, A13c).
+await writeFile(ACTIVITY_UPKEEP_PARITY_FIXTURE_PATH, await renderActivityUpkeepParity());
+console.log(`wrote ${ACTIVITY_UPKEEP_PARITY_FIXTURE_PATH}`);
 
 // The wallet gateway's coded refusal of a broadcast (audit A3).
 await writeFile(GATEWAY_REFUSAL_PARITY_FIXTURE_PATH, await renderGatewayRefusalParity());
