@@ -13,9 +13,9 @@
  *
  * Rows cover each phrase the extension keeps, its case and whitespace rules, the text it drops
  * (`RPC:`, "with params", a URL, a reason only in `data`), the length bound in UTF-16 units, the
- * full stop it adds, a non-ASCII letter `/i`
- * does not fold, and a reason whose words `errorForMessage` reads as another error. `bun run mobile:parity` writes it;
- * `bun run check` fails on drift. Every error is made up.
+ * full stop it adds, a non-ASCII letter `/i` does not fold, and a reason whose words
+ * `errorForMessage` reads as another error. `bun run mobile:parity` writes it; `bun run check`
+ * fails on drift. Every error is made up.
  */
 
 import {
@@ -23,7 +23,11 @@ import {
   networkRejectionMessage,
   nodeRejectionReason,
 } from "@bramble/starknet/node-rejection";
-import { createRpcProvider, withRpcWrite } from "@bramble/starknet/provider";
+import {
+  createRpcProvider,
+  resetRpcEndpointCooldownsForTests,
+  withRpcWrite,
+} from "@bramble/starknet/provider";
 import { toProviderPayload } from "@bramble/wallet-protocol/results";
 import { logger, type RpcProvider } from "starknet";
 import { invokeFailureResponse } from "../apps/extension/src/background/provider/provider-invoke-failure";
@@ -64,9 +68,9 @@ const CASES: readonly Case[] = [
   ["a closing bracket", { code: 52, message: "Invalid transaction nonce (expected 0x5)" }],
   ["inner whitespace", { code: 53, message: "Fee  below\n\tminimum" }],
   ["outer whitespace", { code: 53, message: "  Fee below minimum \r\n" }],
-  ["a no-break space", { code: 53, message: "Fee below minimum" }],
-  ["a byte-order mark", { code: 53, message: "﻿Fee below minimum " }],
-  ["an ideographic space", { code: 53, message: "Fee　below minimum" }],
+  ["a no-break space", { code: 53, message: "Fee\u00a0below minimum" }],
+  ["a byte-order mark", { code: 53, message: "\ufeffFee below minimum\u2028" }],
+  ["an ideographic space", { code: 53, message: "Fee\u3000below minimum" }],
   ["a long s", { code: 54, message: "Inſufficient balance" }],
   ["an RPC dump", { code: 63, message: "RPC: starknet_estimateFee failed: insufficient balance" }],
   ["rpc in lower case", { code: 63, message: "rpc: insufficient balance" }],
@@ -118,12 +122,11 @@ const CASES: readonly Case[] = [
 
 // A real starknet.js provider whose node answers every request with the case's error, so the
 // thrown error is the one the wallet's write sees. It runs through `withRpcWrite`, as an invoke
-// does, so the broadcast guard decides what an answer without a numeric code becomes. Each case
-// gets its own URL: a transport failure cools its endpoint down.
+// does, so the broadcast guard decides what an answer without a numeric code becomes. Cooldowns
+// reset per case: a transport failure cools its endpoint down.
 const CHAIN_ID = "0x534e5f5345504f4c4941";
-let caseNumber = 0;
 const thrownBy = async (error: NodeError): Promise<unknown> => {
-  caseNumber += 1;
+  resetRpcEndpointCooldownsForTests();
   const makeProvider = (nodeUrl: string): RpcProvider =>
     createRpcProvider(nodeUrl, {
       baseFetch: async (_input, init) => {
@@ -136,15 +139,14 @@ const thrownBy = async (error: NodeError): Promise<unknown> => {
       },
     });
   const outcome = await withRpcWrite(
-    [`https://rpc.example.com/v0_10/case-${caseNumber}`],
+    ["https://rpc.example.com/v0_10"],
     CHAIN_ID,
-    async (provider) => {
-      const channel = Reflect.get(provider, "channel", provider) as object;
-      const fetchEndpoint = Reflect.get(channel, "fetchEndpoint", channel) as (
+    (provider) => {
+      const fetchEndpoint = Reflect.get(provider.channel, "fetchEndpoint") as (
         method: string,
         params: unknown,
       ) => Promise<unknown>;
-      return fetchEndpoint(METHOD, {});
+      return fetchEndpoint.call(provider.channel, METHOD, {});
     },
     makeProvider,
   ).then(
