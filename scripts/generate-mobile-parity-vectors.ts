@@ -59,6 +59,10 @@ import {
   computeVaultMigrationParity,
   VAULT_FULL_FIXTURE_PATHS,
 } from "./mobile-parity-vault-full";
+import {
+  renderStrk20RequestsParity,
+  STRK20_REQUESTS_PARITY_FIXTURE_PATH,
+} from "./mobile-strk20-requests";
 
 const envelopePassword = "parity-vector-password";
 const envelopeScope = "bramble.parity";
@@ -215,6 +219,10 @@ console.log(`wrote ${GASLESS_PARITY_FIXTURE_PATH}`);
 // The wallet gateway's coded refusal of a broadcast (audit A3).
 await writeFile(GATEWAY_REFUSAL_PARITY_FIXTURE_PATH, await renderGatewayRefusalParity());
 console.log(`wrote ${GATEWAY_REFUSAL_PARITY_FIXTURE_PATH}`);
+
+// How a site's STRK20 request is answered: params, registration, notices (audit A19).
+await writeFile(STRK20_REQUESTS_PARITY_FIXTURE_PATH, await renderStrk20RequestsParity());
+console.log(`wrote ${STRK20_REQUESTS_PARITY_FIXTURE_PATH}`);
 
 await writeFile(DAPP_PARITY_FIXTURE_PATH, await renderDappParity());
 console.log(`wrote ${DAPP_PARITY_FIXTURE_PATH}`);
