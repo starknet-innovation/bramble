@@ -14,14 +14,13 @@
  * limit, `TRANSACTION_STATUS_CONCURRENCY`. `bun run mobile:parity` writes it; `bun run check`
  * fails on drift. Every row is made up.
  */
-import type { WalletPreferences } from "@bramble/settings/preferences";
-import type { TransactionStatusInput } from "@bramble/starknet/rpc";
+import { TRANSACTION_STATUS_CONCURRENCY, type TransactionStatusInput } from "@bramble/starknet/rpc";
 import { type ActivityEntry, memoryActivityLog } from "@bramble/transactions/activity";
 import {
   type ReconcileDeps,
   reconcileScope,
 } from "../apps/extension/src/background/transactions/tx-reconcile";
-import { SCOPE, SUBMITTED_AT, stored } from "./mobile-parity-activity/shared";
+import { PREFERENCES, SCOPE, SUBMITTED_AT, stored } from "./mobile-parity-activity/shared";
 
 /** Repository-relative path of the committed fixture the Rust tests read. */
 export const ACTIVITY_BACKFILL_PARITY_FIXTURE_PATH =
@@ -30,6 +29,7 @@ export const ACTIVITY_BACKFILL_PARITY_FIXTURE_PATH =
 const DAY = 24 * 60 * 60 * 1_000;
 const WEEK = 7 * DAY;
 const FEE = { amount: "0x64", unit: "FRI" } as const;
+const LIMIT = TRANSACTION_STATUS_CONCURRENCY;
 
 const hash = (n: number): string => `0x${(0xb000 + n).toString(16)}`;
 
@@ -59,23 +59,16 @@ const CASES: readonly Case[] = [
   ["a send submitted in the future", [row(1, {}, -DAY)]],
   [
     "more candidates than the limit",
-    Array.from({ length: 11 }, (_, n) => row(n + 1, {}, DAY + n * 1_000)),
+    Array.from({ length: LIMIT + 3 }, (_, n) => row(n + 1, {}, DAY + n * 1_000)),
   ],
   [
     "due rows do not count toward the limit",
     [
       ...Array.from({ length: 3 }, (_, n) => row(n + 1, { status: "accepted" })),
-      ...Array.from({ length: 9 }, (_, n) => row(n + 4)),
+      ...Array.from({ length: LIMIT + 1 }, (_, n) => row(n + 4)),
     ],
   ],
 ];
-
-const preferences: WalletPreferences = {
-  activeNetworkId: "SN_MAIN",
-  addressBook: [],
-  schemaVersion: 1,
-  tokens: [],
-};
 
 const runCase = async (rows: readonly ActivityEntry[]) => {
   const activity = memoryActivityLog();
@@ -93,7 +86,7 @@ const runCase = async (rows: readonly ActivityEntry[]) => {
     },
   } as unknown as ReconcileDeps["runtimeRpc"];
   const after = await reconcileScope(
-    { activity, preferencesStore: { read: async () => preferences }, runtimeRpc },
+    { activity, preferencesStore: { read: async () => PREFERENCES }, runtimeRpc },
     SCOPE,
     NOW,
     true,
