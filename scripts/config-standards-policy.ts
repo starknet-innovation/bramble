@@ -111,6 +111,8 @@ export const EXPECTED_BIOME_INCLUDES = [
   "!apps/ui-lab",
   "!apps/website",
   "!bun.lock",
+  "!contracts/pq-account/.snfoundry_cache",
+  "!contracts/pq-account/target",
   "!dist",
   "!dist-firefox",
   "!mobile/.tools",

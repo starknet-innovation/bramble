@@ -1,0 +1,10 @@
+mod fixtures;
+mod test_authorization;
+mod test_create;
+mod test_deploy;
+mod test_gas;
+mod test_interfaces;
+mod test_signers;
+mod test_snip9;
+mod test_upgrade;
+mod utils;

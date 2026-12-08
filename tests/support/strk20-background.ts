@@ -26,6 +26,7 @@ import {
   extensionSender,
   testExtension,
   vaultPassphrase,
+  type WalletStubOptions,
 } from "./background-wallet-stub";
 import { flushHeld, latestApprovalId, reviewedApprovalFee, waitForPendingApprovals } from "./held";
 import { makeRuntimeRpc } from "./runtime-rpc-stub";
@@ -95,6 +96,8 @@ export type Strk20HarnessOptions = {
   /** A registry of the suite's own, e.g. one with a diagnostics recorder. */
   readonly strk20Jobs?: Strk20JobRegistry;
   readonly shadowAccountCalls?: { value: number };
+  /** The stub vault's shadow-account scopes, e.g. a full record table. */
+  readonly shadowAccountScopes?: WalletStubOptions["shadowAccountScopes"];
 };
 
 /**
@@ -246,6 +249,7 @@ export const buildStrk20Handler = (options: Strk20HarnessOptions = {}) => {
   const strk20: Strk20Service = options.strk20 ?? makeStrk20Service(options);
   const wallet = createWallet({
     ...(options.accounts ? { accounts: options.accounts } : {}),
+    ...(options.shadowAccountScopes ? { shadowAccountScopes: options.shadowAccountScopes } : {}),
     ...(options.ownViewingPublicKey === undefined
       ? {}
       : { viewingPublicKey: options.ownViewingPublicKey }),
