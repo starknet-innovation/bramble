@@ -161,7 +161,17 @@ migrations, the background, content script and provider, value-moving features
 ### Merging
 
 - Merge with **squash** once `pr-guards`, `fast-checks`, and
-  `release-validation` are green and the branch is up to date with `main`.
+  `release-validation` are green. The branch need not be up to date with
+  `main`: GitHub still refuses a PR that conflicts, and the CI run on every
+  push to `main` catches two PRs that only break together.
+- **A red `main` is fixed before anything else merges.** When CI on `main`
+  fails, the next merge is the fix-forward or the revert. `pr-guards` enforces
+  it: it fails while the latest push run on `main` is red, or none of the newest ten
+  has finished, unless the PR has
+  the `fix-main` label (add it to the fix or the revert, then re-run the job;
+  a branch name never exempts, since its author chooses it). Once `main` is green, re-run `pr-guards` on any PR it
+  blocked. A PR that went green before `main` broke is not re-checked, so
+  look at `main` before you merge.
 - The author may merge their own PR: a `wallet-merge-team` member once the
   checks are green, anyone else once it also has the approval above. Coding
   agents never merge (see `AGENTS.md`).
@@ -309,7 +319,11 @@ Releases are cut from `main`. `RELEASING.md` is the runbook; in short:
    `bun test tests/conformance/release-version-single-source.test.ts`.
 2. **Merge** it once its checks are green, and confirm nightly is green on `main`
    (no open `Nightly: main — failing checks` issue that blocks the release).
-3. **Tag.** A maintainer tags that merge commit and pushes the tag:
+   The branch need not be up to date, so the bump's PR checks may not have run
+   on the tree that lands.
+3. **Tag.** Wait for the push-to-`main` CI run on the bump's merge commit to
+   finish green; the release build does not run the full test suite. Then a
+   maintainer tags that merge commit and pushes the tag:
 
    ```sh
    git tag -s vX.Y.Z <sha>
@@ -366,7 +380,8 @@ ruleset would let the trusted team merge on red checks.
 **`main-development` — applies to everyone, no bypass actors.**
 
 - **Require status checks to pass:** `pr-guards`, `fast-checks`,
-  `release-validation`, and `mobile-checks`, and **require branches to be up to date**. A job
+  `release-validation`, and `mobile-checks`. **Branches need not be up to date**
+  with `main` (see "Merging"); `pr-guards` holds merges while `main` is red instead. A job
   skipped by a [job-level conditional reports success][skipped-job], so a fork
   PR or a documentation-only PR that skips `release-validation` stays mergeable.
 - **Block force-pushes and deletions** of `main`.
