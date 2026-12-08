@@ -277,6 +277,29 @@ const cases = [
     replacement: 'context.payload.pull_request.user.login === "nobody"',
     failure: "pr-checklist must pass Dependabot PRs, whose bodies have no Checks section",
   },
+  {
+    name: "rejects a pr-guards that lets a pull request merge over a red main",
+    workflow: "ci.yml",
+    search: "last && !RED.includes(last.conclusion)) {",
+    replacement: "true) {",
+    failure: "pr-guards must hold merges while the latest push run on main failed",
+  },
+  {
+    name: "rejects moving the red-main failure into the advisory step",
+    workflow: "ci.yml",
+    search: "      - name: Hold merges while main is red\n",
+    replacement: "",
+    failure: "pr-guards must stay advisory and never fail a pull request",
+  },
+  {
+    name: "rejects a pr-guards that exempts a red-main fix by branch name",
+    workflow: "ci.yml",
+    search: 'const isFix = pr.labels.some((l) => l.name === "fix-main");',
+    replacement:
+      'const isFix = pr.labels.some((l) => l.name === "fix-main") || pr.head.ref.startsWith("revert-");',
+    failure:
+      "pr-guards must exempt a red-main fix by its fix-main label only, never by branch name",
+  },
 ] as const;
 
 describe("trunk-based workflow policy", () => {
