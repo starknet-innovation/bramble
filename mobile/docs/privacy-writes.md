@@ -27,8 +27,8 @@ Cancelling the task, or any refusal, cancels the session, which releases its mat
 
 Since `v0.13.0` a self-shield asks the sponsor first (a `Post` with purpose `SponsorQuote`). The
 host sends it, and the sponsored execute later, only under `/api/sponsored-shield/` on the
-gateway's host (`sponsorAllowed` / `strk20SponsorAllowed`: HTTPS, the discovery URL's host and
-port, no credentials, query or `..`);
+gateway's host (`sponsorAllowed` / `strk20SponsorAllowed`: HTTPS, the discovery URL's host on
+its default port, no credentials, query, fragment or `..`);
 the sponsor route is a sibling of the gateway directory, and neither body carries the viewing key.
 The answer goes back through `answer_sponsor_quote` with the wall-clock Unix ms, the only wall
 time the flow reads. Any failure, refusal or late answer is the core's self-paid route, decided

@@ -283,7 +283,7 @@ actor Strk20ProofDriver {
     /// (credentials, a query, or a `..` segment).
     static func allowed(_ url: URL, gateway: String?) -> Bool {
         guard let gateway, url.scheme == "https", url.user == nil, url.password == nil, url.query == nil,
-              !url.pathComponents.contains("..") else { return false }
+              url.fragment == nil, !url.pathComponents.contains("..") else { return false }
         return url.absoluteString.hasPrefix(gateway)
     }
 
@@ -291,8 +291,7 @@ actor Strk20ProofDriver {
     /// route on the gateway's host (a sibling of the gateway directory; wallet-core `SPONSOR_URL`).
     /// Neither body carries the viewing key.
     static func sponsorAllowed(_ url: URL, gateway: String?) -> Bool {
-        guard let gateway, let home = URL(string: gateway), let host = url.host, host == home.host,
-              url.port == home.port else { return false }
+        guard let gateway, let host = URL(string: gateway)?.host else { return false }
         return allowed(url, gateway: "https://\(host)/api/sponsored-shield/")
     }
 }

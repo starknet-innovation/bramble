@@ -210,7 +210,6 @@ class Strk20Shield(
                     }
                 }
             } catch (refused: Strk20ProofException) {
-                close()
                 stage = refusal(refused)
             } catch (failed: InternalException) {
                 fail(failed.message)

@@ -206,7 +206,9 @@ class Strk20ProofDriverTest {
             reply: PrivacyReply,
             unixMs: ULong,
         ): Strk20ProofStep {
-            // One more Post (the prover) whose reply must come back through advance.
+            // One more Post (the prover) whose reply must come back through advance; a second call
+            // (a stuck quote flag) fails rather than loop forever.
+            check(quotes == 0) { "the sponsor quote was answered twice" }
             quotes += 1
             quotedAt = unixMs
             replies += reply

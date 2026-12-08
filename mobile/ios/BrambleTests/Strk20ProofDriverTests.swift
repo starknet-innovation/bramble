@@ -214,8 +214,9 @@ private final class ScriptedProofSession: Strk20ProofSessionProtocol, @unchecked
     }
 
     /// After a sponsor quote, one more `Post` (to the prover) whose reply must come back through
-    /// `advance`, so a stuck quote flag shows as a second `quotedAt` call.
-    func answerSponsorQuote(reply: PrivacyReply, unixMs: UInt64) -> Strk20ProofStep {
+    /// `advance`; a second call (a stuck quote flag) throws rather than loop forever.
+    func answerSponsorQuote(reply: PrivacyReply, unixMs: UInt64) throws -> Strk20ProofStep {
+        guard quotes == 0 else { throw Strk20ProofError.ServiceUnavailable }
         quotes += 1
         quotedAt = unixMs
         replies.append(reply)

@@ -54,18 +54,7 @@ struct Strk20ShieldView: View {
             }
 
         case let .submitted(hash):
-            // Send's pending receipt: the sponsor's relay answered with a hash; Activity settles it.
-            SendOutcomeLayout(
-                icon: .refresh,
-                tint: skin.accent,
-                kicker: SendCopy.pendingKicker,
-                title: SendCopy.pendingTitle,
-                message: SendCopy.pendingBody,
-                hash: hash
-            ) {
-                PillButton(SendCopy.viewActivity, icon: .activity, action: viewActivity)
-                PillButton(PrivacyCopy.backToWallet, kind: .secondary, action: leave)
-            }
+            Strk20SubmittedView(hash: hash, viewActivity: viewActivity, leave: leave)
 
         case let .success(receipt):
             SendOutcomeLayout(icon: .check, tint: skin.positive, title: PrivacyCopy.shieldSuccess, message: receipt) {
