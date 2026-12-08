@@ -9,6 +9,7 @@
 import { describe, expect, test } from "bun:test";
 import { WalletError } from "@bramble/core/errors";
 import { createPreferencesStore } from "@bramble/settings/preferences";
+import { argentSignerGuid } from "@bramble/starknet/account-contracts";
 import { IndeterminateRpcWriteError } from "@bramble/starknet/provider";
 import type { InvokeInput } from "@bramble/starknet/rpc-submit";
 import { createMemoryStore } from "@bramble/store/kv";
@@ -238,28 +239,59 @@ describe("a turn-on the chain never takes must not lock the account", () => {
 });
 
 describe("an account whose key co-signs a watched multisig", () => {
-  const withMultisig = async (signerPublicKeys: readonly string[]) => {
+  // The watched record's stored signer list is deliberately absent or wrong in
+  // these: membership is the live chain list, as multisig signing reads it.
+  const watched = { address: "0xaaa", id: "multisig-1", networkId: "SN_SEPOLIA" };
+  const withMultisig = async (
+    getConfig: () => Promise<{ readonly signerGuids: readonly string[] }>,
+    records: readonly unknown[] = [watched],
+  ) => {
     const s = await setup();
-    const store = {
-      listMultisigs: async () => [
-        { currentConfig: { signerPublicKeys, threshold: 1 }, networkId: "SN_SEPOLIA" },
-      ],
+    const multisigStore = { listMultisigs: async () => records };
+    const runtimeRpc = { ...s.deps.runtimeRpc, multisig: { getConfig } };
+    return {
+      ...s,
+      deps: { ...s.deps, multisigStore, runtimeRpc } as unknown as QuantumOpsDeps,
     };
-    return { ...s, deps: { ...s.deps, multisigStore: store } as unknown as QuantumOpsDeps };
   };
   const prepare = (deps: QuantumOpsDeps) =>
     handleQuantumOps(deps, "wallet.quantumPrepare", { scheme: 1, type: "wallet.quantumPrepare" });
+  const REFUSED = { error: "Quantum protection isn't available for this account" };
 
-  test("cannot turn protection on: the multisig verifies a bare Stark signature", async () => {
-    const s = await withMultisig([(await setup()).account.publicKeyX]);
-    expect(await prepare(s.deps)).toEqual({
-      error: "Quantum protection isn't available for this account",
-    });
+  test("cannot turn protection on, even with no stored signer list", async () => {
+    const own = (await setup()).account.publicKeyX;
+    const s = await withMultisig(async () => ({ signerGuids: [argentSignerGuid(own)] }));
+    expect(await prepare(s.deps)).toEqual(REFUSED);
+  });
+
+  test("cannot turn protection on after a signer was added on chain", async () => {
+    const own = (await setup()).account.publicKeyX;
+    const s = await withMultisig(
+      async () => ({ signerGuids: [argentSignerGuid("0x9999"), argentSignerGuid(own)] }),
+      [{ ...watched, currentConfig: { signerPublicKeys: ["0x9999"], threshold: 1 } }],
+    );
+    expect(await prepare(s.deps)).toEqual(REFUSED);
   });
 
   test("another key does not block it", async () => {
-    const s = await withMultisig(["0x9999"]);
+    const s = await withMultisig(async () => ({ signerGuids: [argentSignerGuid("0x9999")] }));
     expect(await prepare(s.deps)).toHaveProperty("quantumPreparation");
+  });
+
+  test("a multisig on another network does not block it", async () => {
+    const own = (await setup()).account.publicKeyX;
+    const s = await withMultisig(
+      async () => ({ signerGuids: [argentSignerGuid(own)] }),
+      [{ ...watched, networkId: "SN_MAIN" }],
+    );
+    expect(await prepare(s.deps)).toHaveProperty("quantumPreparation");
+  });
+
+  test("a multisig that cannot be read refuses (fail closed)", async () => {
+    const s = await withMultisig(async () => {
+      throw new Error("rpc down");
+    });
+    expect(await prepare(s.deps)).toEqual(REFUSED);
   });
 
   test("a multisig list that cannot be read refuses (fail closed)", async () => {
@@ -272,7 +304,16 @@ describe("an account whose key co-signs a watched multisig", () => {
         },
       },
     } as unknown as QuantumOpsDeps;
-    expect(await prepare(deps)).toHaveProperty("error");
+    expect(await prepare(deps)).toEqual(REFUSED);
+  });
+
+  test("a wallet that cannot read multisigs at all refuses (fail closed)", async () => {
+    const s = await setup();
+    const deps = {
+      ...s.deps,
+      multisigStore: { listMultisigs: async () => [watched] },
+    } as unknown as QuantumOpsDeps;
+    expect(await prepare(deps)).toEqual(REFUSED);
   });
 });
 

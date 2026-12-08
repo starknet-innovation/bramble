@@ -30,7 +30,7 @@ import {
   samePqPublicKey,
 } from "@bramble/wallet-model/post-quantum";
 import { submissionUnknownResponse } from "@bramble/wallet-protocol/submission-unknown";
-import { storedArgentPublicConfig } from "../multisig/multisig-config-reconcile";
+import { currentArgentSignerRecords } from "../multisig/multisig-membership";
 import { readTypeOnlyInput } from "../routing/message-inputs";
 import {
   activeAccountContext,
@@ -78,19 +78,17 @@ const isOwnAccount = (account: AccountRef): boolean =>
 
 // An account whose Stark key co-signs a watched Argent multisig cannot be
 // protected: the multisig verifies a member's bare `[r, s]`, which the vault
-// refuses for a protected account, and protection cannot be turned off. A
-// store that cannot be read refuses too (fail closed); no store means this
-// wallet watches no multisigs.
+// refuses for a protected account, and protection cannot be turned off.
+// Membership is each multisig's live signer list, the check multisig signing
+// itself makes; the stored list can be missing or stale. A multisig or store
+// that cannot be read refuses too (fail closed); no store means this wallet
+// watches no multisigs.
 const signsForMultisig = async (deps: QuantumOpsDeps, account: AccountRef): Promise<boolean> => {
   if (!deps.multisigStore) return false;
   try {
-    return (await deps.multisigStore.listMultisigs()).some(
-      (record) =>
-        record.networkId === account.networkId &&
-        (storedArgentPublicConfig(record)?.signerPublicKeys ?? []).some((key) =>
-          sameFelt(key, account.publicKeyX),
-        ),
-    );
+    if (!deps.runtimeRpc.multisig) return true;
+    const signed = await currentArgentSignerRecords(deps, account, account.networkId);
+    return signed.unreadable || signed.records.length > 0;
   } catch {
     return true;
   }
