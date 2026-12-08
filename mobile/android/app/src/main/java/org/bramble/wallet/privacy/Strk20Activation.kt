@@ -249,7 +249,7 @@ fun strk20Message(error: Strk20ProofException): String = friendlyError(rawStrk20
 
 /**
  * Whether trying again can succeed. Not after an earlier write no check can confirm: that needs
- * "Unlock private transactions" (not built on mobile yet, docs/privacy.md §11).
+ * "Unlock private transactions" in Settings (docs/privacy.md §11).
  */
 fun strk20Retries(error: Strk20ProofException): Boolean =
     !(error is Strk20ProofException.Maturity && error.error is Strk20MaturityException.Stranded)

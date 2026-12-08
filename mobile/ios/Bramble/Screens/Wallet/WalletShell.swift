@@ -14,6 +14,8 @@ struct WalletShell: View {
         case tokens, addToken, discoverTokens
         case token(String)
         case privacy
+        /// "Unlock private transactions", from Settings' "This account".
+        case privacyUnlock
         /// The allowance manager, or (with one) a listed allowance's revoke.
         case allowances(AllowanceView?)
         /// Staking (M21), offered only where the core's policy allows it.
@@ -162,6 +164,9 @@ struct WalletShell: View {
 
         case .privacy:
             PrivacyJourneyView { flows.append(.network) }
+
+        case .privacyUnlock:
+            PrivacyUnlockView()
 
         case .staking:
             StakingScreen()
