@@ -55,8 +55,23 @@ const closeQuietly = async (transport) => {
   }
 };
 
+// How long a granted-device lookup may take. `getDevices()` normally answers in
+// milliseconds; a browser that never answers it left the side panel on "Finding
+// your Ledger" with nothing sent to the device (issue 1135). No answer reads as
+// no granted device: discovery then offers Connect and the grant tab's chooser,
+// and a mid-sign reconnect tries again instead of waiting for good.
+const listBudgetMs = 2_000;
+
+const withinListBudget = (listing) => {
+  let timer;
+  const budget = new Promise((resolve) => {
+    timer = setTimeout(() => resolve([]), listBudgetMs);
+  });
+  return Promise.race([listing, budget]).finally(() => clearTimeout(timer));
+};
+
 const reopenExactDevice = async (state, generation) => {
-  const candidates = await state.binding.listDevices();
+  const candidates = await withinListBudget(state.binding.listDevices());
   const selected = exactLedgerDevice(state.binding.selectedDevice, candidates);
   if (!selected) {
     return null;
@@ -204,20 +219,6 @@ const isSupported = async (kind) => {
   } catch {
     return false;
   }
-};
-
-// How long a granted-device lookup may take. `getDevices()` normally answers in
-// milliseconds; a browser that never answers it left the side panel on "Finding
-// your Ledger" with nothing sent to the device (issue 1135). No answer reads as
-// no granted device, so the caller offers Connect and the grant tab's chooser.
-const listBudgetMs = 2_000;
-
-const withinListBudget = (listing) => {
-  let timer;
-  const budget = new Promise((resolve) => {
-    timer = setTimeout(() => resolve([]), listBudgetMs);
-  });
-  return Promise.race([listing, budget]).finally(() => clearTimeout(timer));
 };
 
 const listedDevices = async (kind) => {
