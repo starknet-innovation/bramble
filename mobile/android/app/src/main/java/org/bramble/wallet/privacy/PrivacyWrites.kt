@@ -22,6 +22,10 @@ object PrivacyWrites {
             field = value
         }
 
+    /** Whether any write is offered, so a paused one can exist and Settings offers its unlock. */
+    val anyWrite: Boolean
+        get() = capabilities.let { it.canRegister || it.canShield || it.canSendPrivately || it.canUnshield }
+
     /** The capabilities every privacy surface branches on. */
     val capabilities: PrivacyCapabilities
         get() = withOverride(privacyCapabilities(), BuildConfig.DEBUG && forced)
