@@ -64,6 +64,10 @@ import { renderStakingParity, STAKING_PARITY_FIXTURE_PATH } from "./mobile-parit
 import { renderStarkNameParity, STARK_NAME_PARITY_FIXTURE_PATH } from "./mobile-parity-stark-name";
 import { renderSwapParity, SWAP_PARITY_FIXTURE_PATH } from "./mobile-parity-swap";
 import {
+  renderTokensUpkeepParity,
+  TOKENS_UPKEEP_PARITY_FIXTURE_PATH,
+} from "./mobile-parity-tokens-upkeep";
+import {
   computeImportedVaultParity,
   computeVaultParity,
   VAULT_IMPORTED_FIXTURE_PATH,
@@ -234,6 +238,10 @@ console.log(`wrote ${SWAP_PARITY_FIXTURE_PATH}`);
 
 await writeFile(GASLESS_PARITY_FIXTURE_PATH, await renderGaslessParity());
 console.log(`wrote ${GASLESS_PARITY_FIXTURE_PATH}`);
+
+// Token removal and the curated held-token scan (audit A11).
+await writeFile(TOKENS_UPKEEP_PARITY_FIXTURE_PATH, await renderTokensUpkeepParity());
+console.log(`wrote ${TOKENS_UPKEEP_PARITY_FIXTURE_PATH}`);
 
 // The node's own reason for refusing a transaction (audit A12).
 await writeFile(NODE_REJECTION_PARITY_FIXTURE_PATH, await renderNodeRejectionParity());
