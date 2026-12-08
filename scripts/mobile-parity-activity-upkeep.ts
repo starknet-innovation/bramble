@@ -15,7 +15,6 @@
  * The byte budget (`withinByteBudget`) is not here: mobile bounds its own file, in its own bytes.
  * `bun run mobile:parity` writes it; `bun run check` fails on drift. Every row is made up.
  */
-import type { WalletPreferences } from "@bramble/settings/preferences";
 import { type ActivityEntry, memoryActivityLog } from "@bramble/transactions/activity";
 import {
   mergeReconciledHistory,
@@ -26,7 +25,7 @@ import {
   MAX_ACTIVITY_SCOPES,
   MAX_ENTRIES_PER_SCOPE,
 } from "../packages/features/transactions/src/activity/activity-retention";
-import { SCOPE, SUBMITTED_AT, stored } from "./mobile-parity-activity/shared";
+import { PREFERENCES, SCOPE, SUBMITTED_AT, stored } from "./mobile-parity-activity/shared";
 
 /** Repository-relative path of the committed fixture the Rust tests read. */
 export const ACTIVITY_UPKEEP_PARITY_FIXTURE_PATH =
@@ -181,13 +180,6 @@ const MERGE_CASES: readonly MergeCase[] = [
   },
 ];
 
-const preferences: WalletPreferences = {
-  activeNetworkId: "SN_MAIN",
-  addressBook: [],
-  schemaVersion: 1,
-  tokens: [],
-};
-
 const runMerge = async (c: MergeCase) => {
   const activity = memoryActivityLog();
   for (const rows of c.scopes) {
@@ -211,7 +203,7 @@ const runMerge = async (c: MergeCase) => {
     },
   } as unknown as ReconcileDeps["runtimeRpc"];
   const merged = await mergeReconciledHistory(
-    { activity, preferencesStore: { read: async () => preferences }, runtimeRpc },
+    { activity, preferencesStore: { read: async () => PREFERENCES }, runtimeRpc },
     SCOPE,
     c.onChain,
   );
