@@ -51,6 +51,7 @@ const signingDeps = (
     readonly chainProtected?: boolean;
     readonly signed?: string[];
     readonly recorded?: Record<string, typeof SIGNER>;
+    readonly duringSign?: () => void;
   } = {},
 ): PqSigningDeps => {
   const recorded: Record<string, typeof SIGNER> = options.recorded ?? { [protectedId]: SIGNER };
@@ -78,6 +79,7 @@ const signingDeps = (
       },
       signAccountHash: async ({ messageHash }: { messageHash: string }) => {
         options.signed?.push(messageHash);
+        options.duringSign?.();
         return ["1", "1", "0xr", "0xs"];
       },
     },
@@ -284,6 +286,34 @@ describe("protectedAccountSigner (SNIP-12 and SNIP-9)", () => {
       PASS,
     );
     expect(await signer?.("0x5")).toEqual(["1", "1", "0xr", "0xs"]);
+  });
+
+  test("bound to the caller's unlock session: a lock mid-approval returns no signature", async () => {
+    let current = true;
+    const signer = await protectedAccountSigner(
+      signingDeps(),
+      accountFor(protectedId) as never,
+      PASS,
+      () => current,
+    );
+    expect(await signer?.("0x5")).toEqual(["1", "1", "0xr", "0xs"]);
+    current = false;
+    await expect(signer?.("0x5")).rejects.toThrow("wallet locked");
+  });
+
+  test("a session that ends while the vault signs discards the signature", async () => {
+    let current = true;
+    const signer = await protectedAccountSigner(
+      signingDeps({
+        duringSign: () => {
+          current = false;
+        },
+      }),
+      accountFor(protectedId) as never,
+      PASS,
+      () => current,
+    );
+    await expect(signer?.("0x5")).rejects.toThrow("wallet locked");
   });
 
   test("any other account keeps its Stark signer", async () => {

@@ -43,7 +43,18 @@ const kms: KmsPort = {
   }),
 };
 
-type Outcome = "accepted" | "crash-after-sign" | "crash-before-sign" | "indeterminate" | "refused";
+type Outcome =
+  | "accepted"
+  | "crash-after-sign"
+  | "crash-before-sign"
+  | "indeterminate"
+  | "node-nonce"
+  | "node-refused"
+  | "refused";
+
+// What starknet.js throws for a JSON-RPC error answer: the node did reply.
+const nodeAnswer = (code: number) =>
+  Object.assign(new Error("raw node text 0xdead"), { baseError: { code, data: "x" } });
 
 const setup = async (outcome: Outcome = "accepted") => {
   const service = createWalletVaultService({
@@ -75,6 +86,8 @@ const setup = async (outcome: Outcome = "accepted") => {
       sent.push(TX);
       if (outcome === "indeterminate") throw new IndeterminateRpcWriteError("no reply");
       if (outcome === "refused") throw new WalletError("nonce too old");
+      if (outcome === "node-refused") throw nodeAnswer(54);
+      if (outcome === "node-nonce") throw nodeAnswer(52);
       return { deploymentTransactionHash: null, transactionHash: TX };
     },
   };
@@ -205,6 +218,61 @@ describe("wallet.quantumStatus (review finding 4)", () => {
     s.world.txStatus = "reverted";
     expect(await status(s.deps)).toEqual({ ok: true, quantum: { kind: "off", scheme: 1 } });
     expect((await s.service.readPqPending(PASS))[s.account.id]).toBeUndefined();
+  });
+});
+
+describe("a turn-on the chain never takes must not lock the account", () => {
+  test("a node answer that refused it outright leaves nothing pending, with no raw text", async () => {
+    const s = await setup("node-refused");
+    const response = await s.turnOn();
+    expect(response).toEqual({ error: "Couldn't turn on quantum protection. Nothing was sent." });
+    expect((await s.service.readPqPending(PASS))[s.account.id]).toBeUndefined();
+    expect((await signingPolicy(s.guard, s.account, PASS)).kind).toBe("stark");
+  });
+
+  test("a nonce answer may mean an earlier attempt landed, so it stays pending", async () => {
+    const s = await setup("node-nonce");
+    expect(await s.turnOn()).toMatchObject({ transactionHash: TX });
+    expect((await s.service.readPqPending(PASS))[s.account.id]).toBeDefined();
+  });
+});
+
+describe("an account whose key co-signs a watched multisig", () => {
+  const withMultisig = async (signerPublicKeys: readonly string[]) => {
+    const s = await setup();
+    const store = {
+      listMultisigs: async () => [
+        { currentConfig: { signerPublicKeys, threshold: 1 }, networkId: "SN_SEPOLIA" },
+      ],
+    };
+    return { ...s, deps: { ...s.deps, multisigStore: store } as unknown as QuantumOpsDeps };
+  };
+  const prepare = (deps: QuantumOpsDeps) =>
+    handleQuantumOps(deps, "wallet.quantumPrepare", { scheme: 1, type: "wallet.quantumPrepare" });
+
+  test("cannot turn protection on: the multisig verifies a bare Stark signature", async () => {
+    const s = await withMultisig([(await setup()).account.publicKeyX]);
+    expect(await prepare(s.deps)).toEqual({
+      error: "Quantum protection isn't available for this account",
+    });
+  });
+
+  test("another key does not block it", async () => {
+    const s = await withMultisig(["0x9999"]);
+    expect(await prepare(s.deps)).toHaveProperty("quantumPreparation");
+  });
+
+  test("a multisig list that cannot be read refuses (fail closed)", async () => {
+    const s = await setup();
+    const deps = {
+      ...s.deps,
+      multisigStore: {
+        listMultisigs: async () => {
+          throw new Error("storage");
+        },
+      },
+    } as unknown as QuantumOpsDeps;
+    expect(await prepare(deps)).toHaveProperty("error");
   });
 });
 

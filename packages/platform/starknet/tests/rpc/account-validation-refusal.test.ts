@@ -39,6 +39,18 @@ describe("isAccountValidationRefusal", () => {
     expect(isAccountValidationRefusal(nodeError(54, "Account balance is smaller"))).toBe(false);
   });
 
+  test("a hex address, class hash or selector never reads as the node's own answer", () => {
+    // "fee", "bad" and "dec" are hex words; only the prose says what failed.
+    const data = {
+      execution_error:
+        "Account: invalid signature, address 0x0fee1bad, class hash 0xfeedface, selector 0x162da33a",
+    };
+    expect(isAccountValidationRefusal(nodeError(55, data))).toBe(true);
+    expect(isAccountValidationRefusal(nodeError(55, "Fee below minimum, address 0xabc"))).toBe(
+      false,
+    );
+  });
+
   test("indeterminate writes, transport failures and plain errors are not refusals", () => {
     expect(isAccountValidationRefusal(new IndeterminateRpcWriteError("unknown"))).toBe(false);
     expect(isAccountValidationRefusal(new RpcTransportError("timeout"))).toBe(false);

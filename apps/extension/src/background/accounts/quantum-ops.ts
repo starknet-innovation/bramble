@@ -30,6 +30,7 @@ import {
   samePqPublicKey,
 } from "@bramble/wallet-model/post-quantum";
 import { submissionUnknownResponse } from "@bramble/wallet-protocol/submission-unknown";
+import { storedArgentPublicConfig } from "../multisig/multisig-config-reconcile";
 import { readTypeOnlyInput } from "../routing/message-inputs";
 import {
   activeAccountContext,
@@ -74,6 +75,26 @@ const isOwnAccount = (account: AccountRef): boolean =>
   account.accountContractType === "openzeppelin" &&
   account.derivation.kind === "starknet-bip44" &&
   account.derivation.addressIndex === 0;
+
+// An account whose Stark key co-signs a watched Argent multisig cannot be
+// protected: the multisig verifies a member's bare `[r, s]`, which the vault
+// refuses for a protected account, and protection cannot be turned off. A
+// store that cannot be read refuses too (fail closed); no store means this
+// wallet watches no multisigs.
+const signsForMultisig = async (deps: QuantumOpsDeps, account: AccountRef): Promise<boolean> => {
+  if (!deps.multisigStore) return false;
+  try {
+    return (await deps.multisigStore.listMultisigs()).some(
+      (record) =>
+        record.networkId === account.networkId &&
+        (storedArgentPublicConfig(record)?.signerPublicKeys ?? []).some((key) =>
+          sameFelt(key, account.publicKeyX),
+        ),
+    );
+  } catch {
+    return true;
+  }
+};
 
 const rpcUrlsFor = async (deps: QuantumOpsDeps, networkId: AccountRef["networkId"]) =>
   networkRpcUrls(STARKNET_NETWORKS[networkId], await deps.preferencesStore.read());
@@ -188,6 +209,7 @@ const prepareResponse = async (
   if (pqClass === null || !isOwnAccount(account) || !deps.wallet.preparePqSigner) {
     return { error: UNAVAILABLE };
   }
+  if (await signsForMultisig(deps, account)) return { error: UNAVAILABLE };
   const prepared = await deps.wallet.preparePqSigner({
     accountId: account.id,
     chainId: STARKNET_NETWORKS[networkId].chainId,
@@ -232,6 +254,7 @@ const executeResponse = async (deps: QuantumOpsDeps, id: string): Promise<Runtim
   if (account.id !== preparation.accountId || networkId !== preparation.networkId) {
     return REVIEW_AGAIN;
   }
+  if (await signsForMultisig(deps, account)) return { error: UNAVAILABLE };
   return submitTurnOn(deps, context, preparation, authorized.isCurrent);
 };
 
@@ -295,11 +318,25 @@ const submitTurnOn = async (
   }
 };
 
+// JSON-RPC answers by which the node refused to take the transaction at all:
+// resources, balance, validation, compilation, size, non-account and version
+// errors. Not nonce (52) or duplicate (59): those can mean an earlier
+// attempt of this very transaction landed or is pending.
+const NODE_REFUSAL_CODES: ReadonlySet<number> = new Set([53, 54, 55, 56, 57, 58, 61, 62]);
+
+const isNodeRefusal = (error: unknown): boolean => {
+  const base = (error as { readonly baseError?: unknown } | null)?.baseError;
+  return isRecord(base) && typeof base["code"] === "number" && NODE_REFUSAL_CODES.has(base["code"]);
+};
+
 // How a failed turn-on answers (review finding 7): never a raw message. A
-// curated WalletError is a certain refusal, so nothing is pending and its
-// diagnostic stays visible. Anything else after signing may have been sent:
-// it keeps the indeterminate state, the transaction hash and the pending
-// turn-on. Before signing, nothing was sent.
+// curated WalletError, or a node answer that refused the transaction
+// outright, is a certain refusal, so nothing is pending and the pending
+// record is dropped (a refused turn-on must not lock the account). Anything
+// else after signing may have been sent: it keeps the indeterminate state,
+// the transaction hash and the pending turn-on, which the signing policy
+// drops once the chain shows it never landed. Before signing, nothing was
+// sent.
 const turnOnFailure = async (
   deps: QuantumOpsDeps,
   context: { readonly account: AccountRef; readonly vaultPassphrase: string },
@@ -309,7 +346,7 @@ const turnOnFailure = async (
 ): Promise<RuntimeResponse> => {
   const indeterminate =
     error instanceof IndeterminateRpcWriteError ||
-    (!(error instanceof WalletError) && signedHash !== undefined);
+    (!(error instanceof WalletError) && !isNodeRefusal(error) && signedHash !== undefined);
   if (indeterminate) {
     if (signedHash !== undefined) await afterBroadcast(() => record(signedHash));
     return submissionUnknownResponse(walletErrorMessage(error, TURN_ON_UNKNOWN), signedHash);

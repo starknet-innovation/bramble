@@ -11,7 +11,10 @@
  * - A turn-on pending, or starting: nothing signs until it is settled. It
  *   settles only on what the chain shows: protected with the pending key
  *   (the signer is recorded), or the turn-on reverted or rejected (dropped).
- *   Age never settles it; an old one asks the reader to try again later.
+ *   Age alone never settles it, but an old one the node positively does not
+ *   know (and the account is unprotected) is dropped, since it can never
+ *   land; a late landing is recorded by the reconcile and a Stark signature
+ *   it voids is refused on chain. Other old ones ask to try again later.
  *
  * The vault backs this: it refuses a bare `[r, s]` for any account with a
  * signer or a pending turn-on, whatever path asks. Settlement writes are
@@ -162,8 +165,14 @@ const settle = async (
   const statuses = await deps.runtimeRpc
     ?.getTransactionStatuses({ hashes: [pending.transactionHash], rpcUrls })
     .catch(() => null);
-  const status = statuses?.[pending.transactionHash]?.status;
-  if (status === "rejected" || status === "reverted") {
+  const report = statuses?.[pending.transactionHash];
+  const status = report?.status;
+  const old = (deps.now ?? systemClock)() - pending.since > PQ_PENDING_TTL_MS;
+  // A turn-on the chain never took (a broadcast lost before the node got it,
+  // or dropped after) must not lock the account for good: unprotected, and
+  // the hash positively not found by the node long after it was signed.
+  const vanished = old && report?.found === false;
+  if (status === "rejected" || status === "reverted" || vanished) {
     await deps.wallet.clearPqPending?.({
       accountId: account.id,
       transactionHash: pending.transactionHash,
@@ -171,7 +180,6 @@ const settle = async (
     });
     return "retry";
   }
-  const old = (deps.now ?? systemClock)() - pending.since > PQ_PENDING_TTL_MS;
   return { kind: "blocked", reason: old ? PQ_NOT_CONFIRMED_YET : PQ_TURNING_ON };
 };
 

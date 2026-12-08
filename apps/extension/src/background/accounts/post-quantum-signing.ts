@@ -207,18 +207,34 @@ export const withPostQuantumSigning = (
  * that signs Stark. Off-chain signatures a dapp or relayer checks against the
  * account (SNIP-12 typed data, SNIP-9 outside execution) use it in place of
  * the bare `[r, s]`. Throws the policy's refusal while a turn-on is pending.
+ * With `isAuthorized` (the unlock session the caller captured), the signer
+ * throws "wallet locked" before and after the vault signs once that session
+ * is gone, so a lock mid-approval never hands a signature back.
  */
 export const protectedAccountSigner = async (
   deps: PqSigningDeps,
   account: GuardedAccount & Pick<AccountRef, "id">,
   vaultPassphrase: string,
+  isAuthorized: () => boolean = () => true,
 ): Promise<((messageHash: string) => Promise<readonly string[]>) | null> => {
   const policy = requireSignable(await signingPolicy(deps, account, vaultPassphrase));
   if (policy.kind !== "pq") return null;
   const signAccountHash = deps.wallet.signAccountHash;
   if (!signAccountHash)
     throw new WalletError("Quantum protection isn't available for this account");
-  return (messageHash) => signAccountHash({ accountId: account.id, messageHash, vaultPassphrase });
+  const requireCurrent = (): void => {
+    if (!isAuthorized()) throw new WalletError("wallet locked");
+  };
+  return async (messageHash) => {
+    requireCurrent();
+    const signature = await signAccountHash({
+      accountId: account.id,
+      messageHash,
+      vaultPassphrase,
+    });
+    requireCurrent();
+    return signature;
+  };
 };
 
 /**

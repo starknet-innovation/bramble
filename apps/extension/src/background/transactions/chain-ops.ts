@@ -181,7 +181,12 @@ export const executeSignApproval = async (
       );
     }
     // A protected account signs with its full post-quantum signer (issue 1140).
-    const protectedSigner = await protectedAccountSigner(deps, account, passphrase);
+    const protectedSigner = await protectedAccountSigner(
+      deps,
+      account,
+      passphrase,
+      authorized.isCurrent,
+    );
     const signature = protectedSigner
       ? await protectedSigner(messageHash)
       : await accountHashSigner(deps, account, passphrase)(messageHash);

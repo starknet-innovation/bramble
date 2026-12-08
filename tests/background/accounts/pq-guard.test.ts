@@ -40,6 +40,7 @@ const world = (
     readonly pending?: boolean;
     readonly recorded?: PqSignerRef;
     readonly status?: string;
+    readonly found?: boolean;
     readonly now?: number;
   } = {},
 ) => {
@@ -76,7 +77,12 @@ const world = (
     runtimeRpc: {
       getTransactionStatuses: async () => {
         log.push("status");
-        return { [TX]: { status: options.status ?? "pending" } };
+        return {
+          [TX]: {
+            ...(options.found === undefined ? {} : { found: options.found }),
+            status: options.status ?? "pending",
+          },
+        };
       },
     } as never,
     wallet: {
@@ -170,6 +176,43 @@ describe("settling a pending turn-on", () => {
       reason: PQ_NOT_CONFIRMED_YET,
     });
     expect(w.pending[account.id]).toBeDefined();
+  });
+
+  test("an old turn-on the node positively does not know is dropped: it can never land", async () => {
+    const w = world("unprotected", {
+      found: false,
+      now: 1_000 + PQ_PENDING_TTL_MS + 1,
+      pending: true,
+    });
+    expect((await signingPolicy(w.deps, account, PASS)).kind).toBe("stark");
+    expect(w.log).toContain(`clear:${TX}`);
+    expect(w.pending).toEqual({});
+  });
+
+  test("a not-found hash is kept while young, or when the node does know it", async () => {
+    const young = world("unprotected", { found: false, pending: true });
+    expect((await signingPolicy(young.deps, account, PASS)).kind).toBe("blocked");
+    expect(young.pending[account.id]).toBeDefined();
+    const known = world("unprotected", {
+      found: true,
+      now: 1_000 + PQ_PENDING_TTL_MS + 1,
+      pending: true,
+    });
+    expect(await signingPolicy(known.deps, account, PASS)).toEqual({
+      kind: "blocked",
+      reason: PQ_NOT_CONFIRMED_YET,
+    });
+    expect(known.pending[account.id]).toBeDefined();
+  });
+
+  test("an old not-found hash on a chain that shows protection is recorded, not dropped", async () => {
+    const w = world("protected", {
+      found: false,
+      now: 1_000 + PQ_PENDING_TTL_MS + 1,
+      pending: true,
+    });
+    expect((await signingPolicy(w.deps, account, PASS)).kind).toBe("pq");
+    expect(w.log).not.toContain(`clear:${TX}`);
   });
 
   for (const status of ["reverted", "rejected"]) {

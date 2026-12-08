@@ -28,6 +28,9 @@ const VALIDATE_SELECTOR = "0x162da33a4585851fe8d3af3c2a9c60b557814e221e0d4f30ff0
 // The node-side answers that also arrive as code 55 but are not the account's
 // own check: they must keep their own error.
 const NODE_SIDE = /resource bounds|insufficient|balance|nonce|fee|gas price/i;
+// Addresses, class hashes and selectors in the node's text are hex, and hex
+// digits spell words like "fee"; only the prose is tested.
+const HEX_TOKEN = /0x[0-9a-f]+/gi;
 
 const text = (value: unknown): string => {
   if (typeof value === "string") return value;
@@ -49,7 +52,7 @@ export const isAccountValidationRefusal = (error: unknown): boolean => {
   const base = (error as { readonly baseError?: unknown }).baseError;
   if (!isRecord(base) || typeof base["code"] !== "number") return false;
   const data = text(base["data"]);
-  if (base["code"] === VALIDATION_FAILURE) return !NODE_SIDE.test(data);
+  if (base["code"] === VALIDATION_FAILURE) return !NODE_SIDE.test(data.replace(HEX_TOKEN, " "));
   if (!EXECUTION_ERRORS.has(base["code"])) return false;
   const lower = data.toLowerCase();
   return lower.includes("__validate__") || lower.includes(VALIDATE_SELECTOR);
