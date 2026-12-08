@@ -1,21 +1,29 @@
 import BrambleCore
 import Foundation
 
+/// Milliseconds in a second, for the wall clock the sponsor quote is answered with.
+private let millisecondsPerSecond: Double = 1_000
+
 /// Relays one `Strk20ProofSession` (registration or shield) until it hands back its review, or a
-/// `Strk20SpendSession` (private send, unshield) through its review and relay (`spend`). The
+/// `Strk20SpendSession` (private send, unshield) through its review and relay (`spend`), or a
+/// confirmed `Strk20SponsoredShieldPlan` through its relay (`sponsored`). The
 /// core decides every step, URL and body; this host only moves bytes, as `PrivacyDriver` does for
 /// the read, under the same viewing-key terms (docs/privacy.md §1.1): a `Post` body is sent
 /// unread and unlogged, never redirected, and wiped as soon as the exchange ends.
 ///
 /// Added host guarantees: a `Post` goes only to the bundled privacy gateway (the directory of the
-/// network's discovery URL, `generated/privacy.json`), anything else is a transport failure and
-/// nothing is sent; a request is abandoned at its step's `deadlineMs` (absolute on the core's
-/// monotonic clock); and every RPC step of the flow uses `endpoint`, the one node that proved the
-/// chain, which the review's send plan then reuses.
+/// network's discovery URL, `generated/privacy.json`), or, for the sponsor's quote and execute,
+/// to the sponsor route on the gateway's host; anything else is a transport failure and nothing is sent; a request
+/// is abandoned at its step's `deadlineMs` (absolute on the core's monotonic clock); and every RPC
+/// step of the flow uses `endpoint`, the one node that proved the chain, which the review's send
+/// plan then reuses.
 actor Strk20ProofDriver {
     let endpoint: RpcEndpoint
     private let privacy: PrivacyTransport
     private let clock: HostClock
+    /// Wall-clock Unix ms, only for the sponsor quote's validity window (the core judges the rest
+    /// on `clock`).
+    private let unixMs: @Sendable () -> UInt64
     private let gateway: String?
     private let http: PortfolioTransport
 
@@ -24,16 +32,18 @@ actor Strk20ProofDriver {
         network: NetworkId,
         privacy: PrivacyTransport,
         http: PortfolioTransport = BoundedHttp.shared,
-        clock: HostClock = DeviceClock()
+        clock: HostClock = DeviceClock(),
+        unixMs: @escaping @Sendable () -> UInt64 = { UInt64(Date().timeIntervalSince1970 * millisecondsPerSecond) }
     ) {
         self.endpoint = endpoint
         self.privacy = privacy
         self.http = http
         self.clock = clock
+        self.unixMs = unixMs
         gateway = privacyDiscoveryUrl(network: network).flatMap(Self.gateway)
     }
 
-    /// Runs `session` to `review` or `shieldReview`. Throws the core's refusal; cancelling the
+    /// Runs `session` to `review`, `shieldReview` or `sponsoredShieldReview`. Throws the core's refusal; cancelling the
     /// task cancels the session, which releases its claim. `onProgress` sees each new phase.
     func prepare(
         _ session: Strk20ProofSessionProtocol,
@@ -41,16 +51,19 @@ actor Strk20ProofDriver {
     ) async throws -> Strk20ProofStep {
         var reply = PrivacyReply.start(nowMs: clock.monotonicMs())
         var shown: Strk20Progress?
+        var quoted = false
         do {
             while true {
                 try Task.checkCancellation()
-                let step = try session.advance(reply: reply)
+                let step = try quoted ? session.answerSponsorQuote(reply: reply, unixMs: unixMs())
+                    : session.advance(reply: reply)
                 if let progress = session.progress(), progress != shown {
                     shown = progress
                     await onProgress(progress)
                 }
                 guard let next = try await answer(step) else { return step }
                 reply = next
+                if case .post(_, _, _, .sponsorQuote, _, _) = step { quoted = true } else { quoted = false }
             }
         } catch {
             session.cancel()
@@ -107,14 +120,71 @@ actor Strk20ProofDriver {
         }
     }
 
+    /// Relays a confirmed sponsored shield from `first` (`plan.advance(.confirm)`) until it ends
+    /// (`submitted`, `outcomeUnknown`). Checks run on `endpoint`; `execute` is posted once to the
+    /// sponsor and never retried, in its own task so cancellation cannot abort it, and its reply
+    /// always goes back to the core. A throw cancels the plan; the core keeps a handed-off write
+    /// in its maturity journal. A throw after `execute` was posted may already be on chain, so it
+    /// ends as `outcomeUnknown`, never a refusal.
+    func sponsored(
+        _ plan: Strk20SponsoredShieldPlanProtocol,
+        from first: Strk20SponsoredShieldStep
+    ) async throws -> Strk20SponsoredShieldStep {
+        var step = first
+        var posted = false
+        do {
+            while true {
+                let reply: Strk20SponsoredShieldReply
+                switch step {
+                case .submitted, .outcomeUnknown:
+                    return step
+
+                case let .check(.rpc(id, body, _, deadlineMs, _)):
+                    let answer = await rpc(id: id, body: body, bindsChain: false, deadline: deadlineMs)
+                    if case let .rpc(id, text, _) = answer {
+                        reply = .rpc(id: id, body: text)
+                    } else {
+                        reply = .transportFailure(id: id)
+                    }
+
+                case .check:
+                    throw Strk20ProofError.Refused
+
+                case let .execute(id, url, body, deadlineMs, maxResponseBytes):
+                    posted = true
+                    let answer = await Task {
+                        await self.post(
+                            id: id,
+                            url: url,
+                            body: body,
+                            deadline: deadlineMs,
+                            maxBytes: maxResponseBytes,
+                            sponsor: true
+                        )
+                    }.value
+                    if case let .http(id, status, body, _) = answer {
+                        reply = .http(id: id, status: status, body: body)
+                    } else {
+                        reply = .transportFailure(id: id)
+                    }
+                }
+                step = try plan.advance(reply: reply)
+            }
+        } catch {
+            plan.cancel()
+            if posted { return .outcomeUnknown }
+            throw error
+        }
+    }
+
     /// The reply to one proof step; nil for a review, which is the caller's.
     private func answer(_ step: Strk20ProofStep) async throws -> PrivacyReply? {
         switch step {
-        case let .post(id, _, body, .sponsorQuote, _, _):
-            // Sponsored shield has no review yet: never ask the sponsor. A transport failure
-            // keeps the core on the self-paid route.
-            PrivacyDriver.wipe(body)
-            return .transportFailure(id: id, nowMs: clock.monotonicMs())
+        case let .post(id, url, body, .sponsorQuote, deadlineMs, maxResponseBytes):
+            // Any failure here is the core's self-paid route, decided before review.
+            return await post(
+                id: id, url: url, body: body, deadline: deadlineMs, maxBytes: maxResponseBytes, sponsor: true
+            )
 
         case let .post(id, url, body, _, deadlineMs, maxResponseBytes):
             return await post(id: id, url: url, body: body, deadline: deadlineMs, maxBytes: maxResponseBytes)
@@ -125,11 +195,11 @@ actor Strk20ProofDriver {
         case let .wait(delayMs):
             return try await wait(delayMs)
 
-        case .review, .shieldReview:
+        case .review, .shieldReview, .sponsoredShieldReview:
             return nil
 
-        case .held, .callSetProved, .sponsoredShieldReview:
-            // Multisig and sponsored outcomes have no screen here: fail closed.
+        case .held, .callSetProved:
+            // Multisig outcomes have no screen here: fail closed.
             throw Strk20ProofError.Refused
         }
     }
@@ -176,10 +246,13 @@ actor Strk20ProofDriver {
         return await endpoint.exchange(id: id, body: body, bindsChain: false, write: false)
     }
 
-    private func post(id: UInt64, url: String, body: Data, deadline: UInt64, maxBytes: UInt64) async -> PrivacyReply {
+    private func post(
+        id: UInt64, url: String, body: Data, deadline: UInt64, maxBytes: UInt64, sponsor: Bool = false
+    ) async -> PrivacyReply {
         defer { PrivacyDriver.wipe(body) }
         let left = remaining(deadline)
-        guard left > 0, let target = URL(string: url), Self.allowed(target, gateway: gateway),
+        guard left > 0, let target = URL(string: url),
+              sponsor ? Self.sponsorAllowed(target, gateway: gateway) : Self.allowed(target, gateway: gateway),
               let (status, data) = try? await privacy.post(body, to: target, deadlineMs: left, maxBytes: maxBytes)
         else { return .transportFailure(id: id, nowMs: clock.monotonicMs()) }
         return .http(id: id, status: UInt16(clamping: status), body: data, nowMs: clock.monotonicMs())
@@ -214,7 +287,15 @@ actor Strk20ProofDriver {
     /// (credentials, a query, or a `..` segment).
     static func allowed(_ url: URL, gateway: String?) -> Bool {
         guard let gateway, url.scheme == "https", url.user == nil, url.password == nil, url.query == nil,
-              !url.pathComponents.contains("..") else { return false }
+              url.fragment == nil, !url.pathComponents.contains("..") else { return false }
         return url.absoluteString.hasPrefix(gateway)
+    }
+
+    /// Whether the sponsor's quote or execute may post to `url`: the same rules, under the sponsor
+    /// route on the gateway's host (a sibling of the gateway directory; wallet-core `SPONSOR_URL`).
+    /// Neither body carries the viewing key.
+    static func sponsorAllowed(_ url: URL, gateway: String?) -> Bool {
+        guard let gateway, let host = URL(string: gateway)?.host else { return false }
+        return allowed(url, gateway: "https://\(host)/api/sponsored-shield/")
     }
 }

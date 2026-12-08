@@ -86,6 +86,64 @@ final class PrivacyModelTests: XCTestCase {
         XCTAssertTrue(service.bodies.contains { String(bytes: $0.1, encoding: .utf8)?.contains(account0) == true })
     }
 
+    func testAQuietReReadKeepsTheReadingAndThePoll() async throws {
+        let core = try unlockedCore()
+        let accountId = try mainnetAccountId(core)
+        let good = ScriptedPrivacyService(script: try script("one-token"))
+        let failing = ScriptedPrivacyService(script: try script("server-500"))
+        let model = PrivacyModel()
+        func read(_ service: ScriptedPrivacyService, quiet: Bool) async throws {
+            try await model.refresh(
+                core: core,
+                network: mainnet(),
+                accountId: accountId,
+                rpc: service,
+                transports: (service, service),
+                quiet: quiet
+            )
+        }
+        try await read(good, quiet: false)
+        let settled = model.reading
+        guard case .settled = settled else {
+            XCTFail("expected a settled reading, got \(settled)")
+            return
+        }
+        let poll = Task<Void, Never> { try? await Task.sleep(for: .seconds(60)) }
+        model.settle = poll
+        try await read(failing, quiet: true)
+        XCTAssertEqual(model.reading, settled, "a failed quiet read keeps the last reading")
+        try await read(failing, quiet: false)
+        XCTAssertEqual(model.reading, .failed)
+        XCTAssertFalse(poll.isCancelled, "a refresh never stops the settle poll")
+        model.reset()
+        XCTAssertTrue(poll.isCancelled, "a reset does")
+    }
+
+    func testAQuietReReadNeverStrandsARefreshAtLoading() async throws {
+        let core = try unlockedCore()
+        let accountId = try mainnetAccountId(core)
+        let service = ScriptedPrivacyService(script: try script("one-token"))
+        let model = PrivacyModel()
+        func read(quiet: Bool) async throws {
+            try await model.refresh(
+                core: core,
+                network: mainnet(),
+                accountId: accountId,
+                rpc: service,
+                transports: (service, service),
+                quiet: quiet
+            )
+        }
+        let refresh = Task { try await read(quiet: false) }
+        while model.reading != .loading { await Task.yield() }
+        try await read(quiet: true)
+        try await refresh.value
+        guard case .settled = model.reading else {
+            XCTFail("a quiet re-read discarded the refresh: \(model.reading)")
+            return
+        }
+    }
+
     func testTheDriverWipesTheStorageABodySharesWithItsStep() {
         let original = Data(repeating: 0x37, count: 96)
         let handedOver = original
