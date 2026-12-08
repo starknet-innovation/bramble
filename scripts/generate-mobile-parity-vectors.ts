@@ -64,6 +64,10 @@ import {
 } from "./mobile-parity-relay-signatures";
 import { ACCOUNTS_SCAN_FIXTURE_PATHS, computeScanParity } from "./mobile-parity-scan";
 import { renderSettingsParity, SETTINGS_PARITY_FIXTURE_PATH } from "./mobile-parity-settings";
+import {
+  renderSponsoredDeployParity,
+  SPONSORED_DEPLOY_PARITY_FIXTURE_PATH,
+} from "./mobile-parity-sponsored-deploy";
 import { renderStakingParity, STAKING_PARITY_FIXTURE_PATH } from "./mobile-parity-staking";
 import { renderStarkNameParity, STARK_NAME_PARITY_FIXTURE_PATH } from "./mobile-parity-stark-name";
 import { renderSwapParity, SWAP_PARITY_FIXTURE_PATH } from "./mobile-parity-swap";
@@ -238,6 +242,8 @@ console.log(`wrote ${SWAP_PARITY_FIXTURE_PATH}`);
 
 await writeFile(GASLESS_PARITY_FIXTURE_PATH, await renderGaslessParity());
 console.log(`wrote ${GASLESS_PARITY_FIXTURE_PATH}`);
+await writeFile(SPONSORED_DEPLOY_PARITY_FIXTURE_PATH, await renderSponsoredDeployParity());
+console.log(`wrote ${SPONSORED_DEPLOY_PARITY_FIXTURE_PATH}`);
 
 // The node's own reason for refusing a transaction (audit A12).
 await writeFile(NODE_REJECTION_PARITY_FIXTURE_PATH, await renderNodeRejectionParity());
