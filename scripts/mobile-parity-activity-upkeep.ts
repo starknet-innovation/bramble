@@ -153,7 +153,7 @@ const MERGE_CASES: readonly MergeCase[] = [
   {
     name: "a stored hash spelled padded is not read",
     onChain: [discovered(1, 5, "out")],
-    scopes: [[pending(1, 5, { hash: `0x${(0xc001).toString(16).padStart(64, "0")}` })]],
+    scopes: [[pending(1, 5, { hash: `0x${hash(1).slice(2).padStart(64, "0")}` })]],
     statuses: { [hash(1)]: "reverted" },
   },
   {
