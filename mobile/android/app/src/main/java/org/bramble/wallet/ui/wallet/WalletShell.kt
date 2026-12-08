@@ -227,10 +227,9 @@ private fun FlowScreen(
             PortfolioFlowScreen(flow, store, arguments, pop, push)
         }
 
-        // MANAGE_ACCOUNTS, NETWORK, APPEARANCE, SECURITY, REVEAL, REMOVE, PRIVACY_UNLOCK.
-        else -> {
-            SettingsFlowScreen(flow, store, pop)
-        }
+        Flow.MANAGE_ACCOUNTS, Flow.NETWORK, Flow.APPEARANCE, Flow.SECURITY, Flow.REVEAL, Flow.REMOVE,
+        Flow.PRIVACY_UNLOCK,
+        -> SettingsFlowScreen(flow, store, pop)
     }
 }
 

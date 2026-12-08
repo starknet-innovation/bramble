@@ -119,6 +119,31 @@ final class PrivacyModelTests: XCTestCase {
         XCTAssertTrue(poll.isCancelled, "a reset does")
     }
 
+    func testAQuietReReadNeverStrandsARefreshAtLoading() async throws {
+        let core = try unlockedCore()
+        let accountId = try mainnetAccountId(core)
+        let service = ScriptedPrivacyService(script: try script("one-token"))
+        let model = PrivacyModel()
+        func read(quiet: Bool) async throws {
+            try await model.refresh(
+                core: core,
+                network: mainnet(),
+                accountId: accountId,
+                rpc: service,
+                transports: (service, service),
+                quiet: quiet
+            )
+        }
+        let refresh = Task { try await read(quiet: false) }
+        while model.reading != .loading { await Task.yield() }
+        try await read(quiet: true)
+        try await refresh.value
+        guard case .settled = model.reading else {
+            XCTFail("a quiet re-read discarded the refresh: \(model.reading)")
+            return
+        }
+    }
+
     func testTheDriverWipesTheStorageABodySharesWithItsStep() {
         let original = Data(repeating: 0x37, count: 96)
         let handedOver = original
