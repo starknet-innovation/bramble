@@ -1,0 +1,264 @@
+{
+  "observation": {
+    "cases": [
+      ["pending", null, null, 0, true, false, false],
+      ["pending", null, null, 3599999, true, false, false],
+      ["pending", null, null, 3600000, false, false, true],
+      ["pending", null, null, 604799999, false, false, true],
+      ["pending", null, null, 604800000, false, false, true],
+      ["pending", null, "pending", 0, true, false, false],
+      ["pending", null, "pending", 3599999, true, false, false],
+      ["pending", null, "pending", 3600000, false, false, false],
+      ["pending", null, "pending", 604799999, false, false, false],
+      ["pending", null, "pending", 604800000, false, false, false],
+      ["pending", false, null, 0, true, false, false],
+      ["pending", false, null, 3599999, true, false, false],
+      ["pending", false, null, 3600000, false, false, true],
+      ["pending", false, null, 604799999, false, false, true],
+      ["pending", false, null, 604800000, false, false, true],
+      ["pending", false, "pending", 0, true, false, false],
+      ["pending", false, "pending", 3599999, true, false, false],
+      ["pending", false, "pending", 3600000, false, false, false],
+      ["pending", false, "pending", 604799999, false, false, false],
+      ["pending", false, "pending", 604800000, false, false, false],
+      ["pending", true, null, 0, true, false, false],
+      ["pending", true, null, 3599999, true, false, false],
+      ["pending", true, null, 3600000, false, false, true],
+      ["pending", true, null, 604799999, false, false, true],
+      ["pending", true, null, 604800000, false, false, true],
+      ["pending", true, "pending", 0, true, false, false],
+      ["pending", true, "pending", 3599999, true, false, false],
+      ["pending", true, "pending", 3600000, false, false, false],
+      ["pending", true, "pending", 604799999, false, false, false],
+      ["pending", true, "pending", 604800000, false, false, false],
+      ["preconfirmed", null, null, 0, true, false, false],
+      ["preconfirmed", null, null, 3599999, true, false, false],
+      ["preconfirmed", null, null, 3600000, false, false, true],
+      ["preconfirmed", null, null, 604799999, false, false, true],
+      ["preconfirmed", null, null, 604800000, false, false, true],
+      ["preconfirmed", null, "pending", 0, true, false, false],
+      ["preconfirmed", null, "pending", 3599999, true, false, false],
+      ["preconfirmed", null, "pending", 3600000, false, false, false],
+      ["preconfirmed", null, "pending", 604799999, false, false, false],
+      ["preconfirmed", null, "pending", 604800000, false, false, false],
+      ["preconfirmed", false, null, 0, true, false, false],
+      ["preconfirmed", false, null, 3599999, true, false, false],
+      ["preconfirmed", false, null, 3600000, false, false, true],
+      ["preconfirmed", false, null, 604799999, false, false, true],
+      ["preconfirmed", false, null, 604800000, false, false, true],
+      ["preconfirmed", false, "pending", 0, true, false, false],
+      ["preconfirmed", false, "pending", 3599999, true, false, false],
+      ["preconfirmed", false, "pending", 3600000, false, false, false],
+      ["preconfirmed", false, "pending", 604799999, false, false, false],
+      ["preconfirmed", false, "pending", 604800000, false, false, false],
+      ["preconfirmed", true, null, 0, true, false, false],
+      ["preconfirmed", true, null, 3599999, true, false, false],
+      ["preconfirmed", true, null, 3600000, false, false, true],
+      ["preconfirmed", true, null, 604799999, false, false, true],
+      ["preconfirmed", true, null, 604800000, false, false, true],
+      ["preconfirmed", true, "pending", 0, true, false, false],
+      ["preconfirmed", true, "pending", 3599999, true, false, false],
+      ["preconfirmed", true, "pending", 3600000, false, false, false],
+      ["preconfirmed", true, "pending", 604799999, false, false, false],
+      ["preconfirmed", true, "pending", 604800000, false, false, false],
+      ["accepted", null, null, 0, false, true, false],
+      ["accepted", null, null, 3599999, false, true, false],
+      ["accepted", null, null, 3600000, false, true, false],
+      ["accepted", null, null, 604799999, false, true, false],
+      ["accepted", null, null, 604800000, false, false, false],
+      ["accepted", null, "pending", 0, false, true, false],
+      ["accepted", null, "pending", 3599999, false, true, false],
+      ["accepted", null, "pending", 3600000, false, true, false],
+      ["accepted", null, "pending", 604799999, false, true, false],
+      ["accepted", null, "pending", 604800000, false, false, false],
+      ["accepted", false, null, 0, false, true, false],
+      ["accepted", false, null, 3599999, false, true, false],
+      ["accepted", false, null, 3600000, false, true, false],
+      ["accepted", false, null, 604799999, false, true, false],
+      ["accepted", false, null, 604800000, false, false, false],
+      ["accepted", false, "pending", 0, false, true, false],
+      ["accepted", false, "pending", 3599999, false, true, false],
+      ["accepted", false, "pending", 3600000, false, true, false],
+      ["accepted", false, "pending", 604799999, false, true, false],
+      ["accepted", false, "pending", 604800000, false, false, false],
+      ["accepted", true, null, 0, false, false, false],
+      ["accepted", true, null, 3599999, false, false, false],
+      ["accepted", true, null, 3600000, false, false, false],
+      ["accepted", true, null, 604799999, false, false, false],
+      ["accepted", true, null, 604800000, false, false, false],
+      ["accepted", true, "pending", 0, false, false, false],
+      ["accepted", true, "pending", 3599999, false, false, false],
+      ["accepted", true, "pending", 3600000, false, false, false],
+      ["accepted", true, "pending", 604799999, false, false, false],
+      ["accepted", true, "pending", 604800000, false, false, false],
+      ["rejected", null, null, 0, false, false, false],
+      ["rejected", null, null, 3599999, false, false, false],
+      ["rejected", null, null, 3600000, false, false, false],
+      ["rejected", null, null, 604799999, false, false, false],
+      ["rejected", null, null, 604800000, false, false, false],
+      ["rejected", null, "pending", 0, false, false, false],
+      ["rejected", null, "pending", 3599999, false, false, false],
+      ["rejected", null, "pending", 3600000, false, false, false],
+      ["rejected", null, "pending", 604799999, false, false, false],
+      ["rejected", null, "pending", 604800000, false, false, false],
+      ["rejected", false, null, 0, false, false, false],
+      ["rejected", false, null, 3599999, false, false, false],
+      ["rejected", false, null, 3600000, false, false, false],
+      ["rejected", false, null, 604799999, false, false, false],
+      ["rejected", false, null, 604800000, false, false, false],
+      ["rejected", false, "pending", 0, false, false, false],
+      ["rejected", false, "pending", 3599999, false, false, false],
+      ["rejected", false, "pending", 3600000, false, false, false],
+      ["rejected", false, "pending", 604799999, false, false, false],
+      ["rejected", false, "pending", 604800000, false, false, false],
+      ["rejected", true, null, 0, false, false, false],
+      ["rejected", true, null, 3599999, false, false, false],
+      ["rejected", true, null, 3600000, false, false, false],
+      ["rejected", true, null, 604799999, false, false, false],
+      ["rejected", true, null, 604800000, false, false, false],
+      ["rejected", true, "pending", 0, false, false, false],
+      ["rejected", true, "pending", 3599999, false, false, false],
+      ["rejected", true, "pending", 3600000, false, false, false],
+      ["rejected", true, "pending", 604799999, false, false, false],
+      ["rejected", true, "pending", 604800000, false, false, false],
+      ["reverted", null, null, 0, false, false, false],
+      ["reverted", null, null, 3599999, false, false, false],
+      ["reverted", null, null, 3600000, false, false, false],
+      ["reverted", null, null, 604799999, false, false, false],
+      ["reverted", null, null, 604800000, false, false, false],
+      ["reverted", null, "pending", 0, false, false, false],
+      ["reverted", null, "pending", 3599999, false, false, false],
+      ["reverted", null, "pending", 3600000, false, false, false],
+      ["reverted", null, "pending", 604799999, false, false, false],
+      ["reverted", null, "pending", 604800000, false, false, false],
+      ["reverted", false, null, 0, false, false, false],
+      ["reverted", false, null, 3599999, false, false, false],
+      ["reverted", false, null, 3600000, false, false, false],
+      ["reverted", false, null, 604799999, false, false, false],
+      ["reverted", false, null, 604800000, false, false, false],
+      ["reverted", false, "pending", 0, false, false, false],
+      ["reverted", false, "pending", 3599999, false, false, false],
+      ["reverted", false, "pending", 3600000, false, false, false],
+      ["reverted", false, "pending", 604799999, false, false, false],
+      ["reverted", false, "pending", 604800000, false, false, false],
+      ["reverted", true, null, 0, false, false, false],
+      ["reverted", true, null, 3599999, false, false, false],
+      ["reverted", true, null, 3600000, false, false, false],
+      ["reverted", true, null, 604799999, false, false, false],
+      ["reverted", true, null, 604800000, false, false, false],
+      ["reverted", true, "pending", 0, false, false, false],
+      ["reverted", true, "pending", 3599999, false, false, false],
+      ["reverted", true, "pending", 3600000, false, false, false],
+      ["reverted", true, "pending", 604799999, false, false, false],
+      ["reverted", true, "pending", 604800000, false, false, false]
+    ],
+    "columns": ["status", "finalizedOnL1", "failureNotice", "ageMs", "fast", "slow", "expired"],
+    "retired": [
+      {
+        "failureNotice": "pending",
+        "status": "pending"
+      },
+      {
+        "failureNotice": "pending",
+        "status": "preconfirmed"
+      },
+      {
+        "failureNotice": "pending",
+        "status": "accepted"
+      },
+      {
+        "failureNotice": "pending",
+        "status": "rejected"
+      },
+      {
+        "failureNotice": "pending",
+        "status": "reverted"
+      }
+    ],
+    "notFound": {
+      "cases": [
+        {
+          "name": "seen, then three misses",
+          "steps": [
+            ["pending", null, null, true, true, "pending", "pending", 0, true, null],
+            ["pending", true, 0, false, false, "pending", "pending", 1, null, null],
+            ["pending", true, 1, false, false, "pending", "pending", 2, null, null],
+            ["pending", true, 2, false, false, "pending", "rejected", 3, null, null]
+          ]
+        },
+        {
+          "name": "never seen",
+          "steps": [
+            ["pending", null, null, false, false, "pending", "pending", 1, null, null],
+            ["pending", null, 1, false, false, "pending", "pending", 2, null, null],
+            ["pending", null, 2, false, false, "pending", "pending", 3, null, null],
+            ["pending", null, 3, false, false, "pending", "pending", 4, null, null]
+          ]
+        },
+        {
+          "name": "found but not seen",
+          "steps": [
+            ["pending", null, null, true, false, "pending", "pending", 0, null, null],
+            ["pending", null, 0, false, false, "pending", "pending", 1, null, null],
+            ["pending", null, 1, false, false, "pending", "pending", 2, null, null],
+            ["pending", null, 2, false, false, "pending", "pending", 3, null, null]
+          ]
+        },
+        {
+          "name": "preconfirmed with no flag",
+          "steps": [
+            ["preconfirmed", null, null, false, false, "pending", "preconfirmed", 1, null, null],
+            ["preconfirmed", null, 1, false, false, "pending", "preconfirmed", 2, null, null],
+            ["preconfirmed", null, 2, false, false, "pending", "rejected", 3, null, "pending"]
+          ]
+        },
+        {
+          "name": "seen pending flag",
+          "steps": [
+            ["pending", true, null, false, false, "pending", "pending", 1, null, null],
+            ["pending", true, 1, false, false, "pending", "pending", 2, null, null],
+            ["pending", true, 2, false, false, "pending", "rejected", 3, null, null]
+          ]
+        },
+        {
+          "name": "accepted with misses",
+          "steps": [
+            ["accepted", true, null, false, false, "pending", "accepted", 1, null, null],
+            ["accepted", true, 1, false, false, "pending", "accepted", 2, null, null],
+            ["accepted", true, 2, false, false, "pending", "accepted", 3, null, null],
+            ["accepted", true, 3, false, false, "pending", "accepted", 4, null, null]
+          ]
+        },
+        {
+          "name": "accepted with no flag",
+          "steps": [
+            ["accepted", null, null, false, false, "pending", "accepted", 1, null, null],
+            ["accepted", null, 1, false, false, "pending", "accepted", 2, null, null],
+            ["accepted", null, 2, false, false, "pending", "accepted", 3, null, null]
+          ]
+        },
+        {
+          "name": "a seen report sets the flag",
+          "steps": [
+            ["pending", null, 2, true, true, "preconfirmed", "preconfirmed", 0, true, null],
+            ["preconfirmed", true, 0, false, false, "pending", "preconfirmed", 1, null, null],
+            ["preconfirmed", true, 1, false, false, "pending", "preconfirmed", 2, null, null],
+            ["preconfirmed", true, 2, false, false, "pending", "rejected", 3, null, "pending"]
+          ]
+        }
+      ],
+      "columns": [
+        "status",
+        "seenOnChain",
+        "notFoundCount",
+        "found",
+        "seen",
+        "reportStatus",
+        "outcomeStatus",
+        "outcomeNotFoundCount",
+        "outcomeSeenOnChain",
+        "outcomeFailureNotice"
+      ]
+    }
+  }
+}

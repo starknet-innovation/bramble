@@ -63,6 +63,9 @@ export type { ArgentMultisigStaleOutcome, ArgentMultisigStaleReason } from "./st
  */
 export const MULTISIG_STORE_KEY = "bramble:argent-multisigs:v2";
 
+/** Shared accounts the registry holds; mirrored by the mobile core. */
+export { MAX_MULTISIGS } from "./repository-mutations";
+
 /**
  * Trusted-recipient projection of one watched shared account.
  */

@@ -17,7 +17,8 @@ import {
   isArgentMultisigSigningIntent,
 } from "./repository-schema";
 
-const MAX_MULTISIGS = 20;
+/** Shared accounts the registry holds; mirrored by the mobile core. */
+export const MAX_MULTISIGS = 20;
 const MAX_OPERATIONS = 100;
 
 /**

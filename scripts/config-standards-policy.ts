@@ -113,6 +113,13 @@ export const EXPECTED_BIOME_INCLUDES = [
   "!bun.lock",
   "!dist",
   "!dist-firefox",
+  "!mobile/.tools",
+  "!mobile/android/app/build",
+  "!mobile/core/target",
+  "!mobile/ios/Bramble.xcodeproj",
+  "!mobile/ios/Generated",
+  "!mobile/ios/build",
+  "!mobile/web/*.generated.js",
   "!node_modules",
   "!output",
   "!playwright-report",
@@ -197,12 +204,20 @@ export const EXPECTED_PACKAGE_SCRIPTS: Readonly<Record<string, string>> = {
   // that need the vendored artifacts. Pull-request CI runs this instead of
   // `check`; tests/scripts/check-vendored-scope.test.ts keeps the list complete.
   "check:vendored":
-    "bun run check:krusty && bun run check:argent && bun run check:privacy && bun run check:ledger-app && bun test tests/background/privacy/strk20-shadow-account-lifecycle.test.ts tests/conformance/pool-client-actions-abi.test.ts tests/conformance/pool-server-actions-abi.test.ts tests/scripts/vendor-execution-policy.test.ts",
+    "bun run check:krusty && bun run check:argent && bun run check:privacy && bun run check:ledger-app && bun test tests/background/privacy/strk20-shadow-account-lifecycle.test.ts tests/conformance/mobile-generated.test.ts tests/conformance/pool-client-actions-abi.test.ts tests/conformance/pool-server-actions-abi.test.ts tests/scripts/vendor-execution-policy.test.ts",
   "check:workspaces":
     "bun run --filter './packages/**' --filter @bramble/extension check:types && bun run --filter @bramble/terminal check && bun run --filter @bramble/ui-lab check:static && bun run --filter @bramble/website check",
   changelog: "bun run scripts/generate-changelog.ts",
   "dev:session": "bun run tests/e2e/dev-session.ts",
   format: "biome check --write .",
+  // Regenerate the mobile wallet's single-sourced tokens/networks and its extension-parity vectors.
+  "mobile:assets": "bun run scripts/generate-mobile-assets.ts",
+  // Manual: needs Docker and the vendored Nano S+ app; never a gate.
+  "mobile:ledger": "bun run scripts/mobile-ledger-speculos.ts",
+  "mobile:parity": "bun run scripts/generate-mobile-parity-vectors.ts",
+  // Pinned strict SwiftLint/ktlint/detekt (mobile/scripts/lint-tools.sh). Kept out of `check`:
+  // it needs macOS and a JDK, and `check` must pass on Linux CI and machines without them.
+  "mobile:lint": "bash mobile/scripts/lint.sh all",
   "package:extension": "bun run scripts/package-extension.ts",
   "package:extension:firefox": "bun run scripts/package-extension.ts --target=firefox",
   "release:publish": "bun run scripts/publish-chrome-web-store.ts",

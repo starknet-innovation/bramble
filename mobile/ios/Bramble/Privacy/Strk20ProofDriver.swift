@@ -1,0 +1,220 @@
+import BrambleCore
+import Foundation
+
+/// Relays one `Strk20ProofSession` (registration or shield) until it hands back its review, or a
+/// `Strk20SpendSession` (private send, unshield) through its review and relay (`spend`). The
+/// core decides every step, URL and body; this host only moves bytes, as `PrivacyDriver` does for
+/// the read, under the same viewing-key terms (docs/privacy.md §1.1): a `Post` body is sent
+/// unread and unlogged, never redirected, and wiped as soon as the exchange ends.
+///
+/// Added host guarantees: a `Post` goes only to the bundled privacy gateway (the directory of the
+/// network's discovery URL, `generated/privacy.json`), anything else is a transport failure and
+/// nothing is sent; a request is abandoned at its step's `deadlineMs` (absolute on the core's
+/// monotonic clock); and every RPC step of the flow uses `endpoint`, the one node that proved the
+/// chain, which the review's send plan then reuses.
+actor Strk20ProofDriver {
+    let endpoint: RpcEndpoint
+    private let privacy: PrivacyTransport
+    private let clock: HostClock
+    private let gateway: String?
+    private let http: PortfolioTransport
+
+    init(
+        endpoint: RpcEndpoint,
+        network: NetworkId,
+        privacy: PrivacyTransport,
+        http: PortfolioTransport = BoundedHttp.shared,
+        clock: HostClock = DeviceClock()
+    ) {
+        self.endpoint = endpoint
+        self.privacy = privacy
+        self.http = http
+        self.clock = clock
+        gateway = privacyDiscoveryUrl(network: network).flatMap(Self.gateway)
+    }
+
+    /// Runs `session` to `review` or `shieldReview`. Throws the core's refusal; cancelling the
+    /// task cancels the session, which releases its claim. `onProgress` sees each new phase.
+    func prepare(
+        _ session: Strk20ProofSessionProtocol,
+        onProgress: @Sendable (Strk20Progress) async -> Void = { _ in /* No progress shown. */ }
+    ) async throws -> Strk20ProofStep {
+        var reply = PrivacyReply.start(nowMs: clock.monotonicMs())
+        var shown: Strk20Progress?
+        do {
+            while true {
+                try Task.checkCancellation()
+                let step = try session.advance(reply: reply)
+                if let progress = session.progress(), progress != shown {
+                    shown = progress
+                    await onProgress(progress)
+                }
+                guard let next = try await answer(step) else { return step }
+                reply = next
+            }
+        } catch {
+            session.cancel()
+            throw error
+        }
+    }
+
+    /// Relays a private send or unshield (`Strk20SpendSession`) from `first` until it needs the
+    /// person (`review`) or ends (`submitted`, `outcomeUnknown`). Relay bodies go only inside the
+    /// gateway, like a proof body, and are wiped; `relayExecute` is posted once and never retried,
+    /// and any failure of it is the core's unknown outcome. Cancellation stops the loop only before
+    /// that write: the execute post runs in its own task and its reply always goes back to the core.
+    /// A throw cancels the session; if that abandons a dispatched write, the result is
+    /// `outcomeUnknown`, never a refusal.
+    func spend(_ session: Strk20SpendSessionProtocol, from first: Strk20SpendStep) async throws -> Strk20SpendStep {
+        var step = first
+        do {
+            while true {
+                let reply: PrivacyReply
+                switch step {
+                case .review, .submitted, .outcomeUnknown:
+                    return step
+
+                case let .proof(proof):
+                    try Task.checkCancellation()
+                    guard let next = try await answer(proof) else { throw Strk20ProofError.Refused }
+                    reply = next
+
+                case let .balanceRead(read, deadlineMs):
+                    try Task.checkCancellation()
+                    reply = try await answer(read, deadline: deadlineMs)
+
+                case let .price(id, url, deadlineMs, maxResponseBytes):
+                    try Task.checkCancellation()
+                    reply = await get(id: id, url: url, deadline: deadlineMs, maxBytes: maxResponseBytes)
+
+                case let .relayQuote(id, url, body, deadlineMs, maxResponseBytes):
+                    try Task.checkCancellation()
+                    reply = await post(id: id, url: url, body: body, deadline: deadlineMs, maxBytes: maxResponseBytes)
+
+                case let .relayExecute(id, url, body, deadlineMs, maxResponseBytes):
+                    // Handed off: an unstructured task does not inherit cancellation, so the write
+                    // is never aborted and its reply always reaches the core, which settles it.
+                    reply = await Task {
+                        await self.post(id: id, url: url, body: body, deadline: deadlineMs, maxBytes: maxResponseBytes)
+                    }.value
+                }
+                step = try session.advance(reply: reply)
+            }
+        } catch {
+            // A cancel that abandons a dispatched relay write is an unknown outcome, never a refusal.
+            if session.cancel() { return .outcomeUnknown }
+            throw error
+        }
+    }
+
+    /// The reply to one proof step; nil for a review, which is the caller's.
+    private func answer(_ step: Strk20ProofStep) async throws -> PrivacyReply? {
+        switch step {
+        case let .post(id, _, body, .sponsorQuote, _, _):
+            // Sponsored shield has no review yet: never ask the sponsor. A transport failure
+            // keeps the core on the self-paid route.
+            PrivacyDriver.wipe(body)
+            return .transportFailure(id: id, nowMs: clock.monotonicMs())
+
+        case let .post(id, url, body, _, deadlineMs, maxResponseBytes):
+            return await post(id: id, url: url, body: body, deadline: deadlineMs, maxBytes: maxResponseBytes)
+
+        case let .rpc(id, body, purpose, deadlineMs, _):
+            return await rpc(id: id, body: body, bindsChain: purpose == .chainId, deadline: deadlineMs)
+
+        case let .wait(delayMs):
+            return try await wait(delayMs)
+
+        case .review, .shieldReview:
+            return nil
+
+        case .held, .callSetProved, .sponsoredShieldReview:
+            // Multisig and sponsored outcomes have no screen here: fail closed.
+            throw Strk20ProofError.Refused
+        }
+    }
+
+    /// The reply to one step of the spend's private-balance read, under the read's deadline.
+    private func answer(_ step: PrivacyStep, deadline: UInt64) async throws -> PrivacyReply {
+        switch step {
+        case let .post(id, url, body, _):
+            await post(id: id, url: url, body: body, deadline: deadline, maxBytes: maxPrivacyResponseBytes())
+
+        case let .rpc(id, body, purpose):
+            await rpc(id: id, body: body, bindsChain: purpose == .chainId, deadline: deadline)
+
+        case let .wait(delayMs):
+            try await wait(UInt64(delayMs))
+
+        case .finished, .failed:
+            // The session never hands a finished read to the host.
+            throw Strk20ProofError.Refused
+        }
+    }
+
+    private func wait(_ delayMs: UInt64) async throws -> PrivacyReply {
+        try await Task.sleep(for: .milliseconds(Int(clamping: delayMs)))
+        return .waitElapsed(nowMs: clock.monotonicMs())
+    }
+
+    /// The independent price GET the core asked for (no secret in it), bounded like a portfolio read.
+    private func get(id: UInt64, url: String, deadline: UInt64, maxBytes: UInt64) async -> PrivacyReply {
+        let left = remaining(deadline)
+        guard left > 0 else { return .transportFailure(id: id, nowMs: clock.monotonicMs()) }
+        let outcome = await http.perform(HttpRequest(
+            method: .get, url: url, headers: [], body: nil, maxBodyBytes: maxBytes, deadlineMs: left
+        ))
+        guard outcome.status != 0, let body = outcome.body else {
+            return .transportFailure(id: id, nowMs: clock.monotonicMs())
+        }
+        return .http(id: id, status: outcome.status, body: body, nowMs: clock.monotonicMs())
+    }
+
+    /// One shield-plan check read, on the flow's endpoint.
+    func check(id: UInt64, body: String, deadline: UInt64) async -> StepReply {
+        guard remaining(deadline) > 0 else { return .transportFailure(id: id, nowMs: clock.monotonicMs()) }
+        return await endpoint.exchange(id: id, body: body, bindsChain: false, write: false)
+    }
+
+    private func post(id: UInt64, url: String, body: Data, deadline: UInt64, maxBytes: UInt64) async -> PrivacyReply {
+        defer { PrivacyDriver.wipe(body) }
+        let left = remaining(deadline)
+        guard left > 0, let target = URL(string: url), Self.allowed(target, gateway: gateway),
+              let (status, data) = try? await privacy.post(body, to: target, deadlineMs: left, maxBytes: maxBytes)
+        else { return .transportFailure(id: id, nowMs: clock.monotonicMs()) }
+        return .http(id: id, status: UInt16(clamping: status), body: data, nowMs: clock.monotonicMs())
+    }
+
+    // ponytail: an RPC read is not cut off at its deadline, only judged late; the core refuses
+    // any answer after it. Race the transport if a hung node ever matters.
+    private func rpc(id: UInt64, body: String, bindsChain: Bool, deadline: UInt64) async -> PrivacyReply {
+        guard remaining(deadline) > 0 else { return .transportFailure(id: id, nowMs: clock.monotonicMs()) }
+        switch await endpoint.exchange(id: id, body: body, bindsChain: bindsChain, write: false) {
+        case let .rpc(_, text, _):
+            return .rpc(id: id, body: text, nowMs: clock.monotonicMs())
+
+        default:
+            return .transportFailure(id: id, nowMs: clock.monotonicMs())
+        }
+    }
+
+    private func remaining(_ deadline: UInt64) -> UInt64 {
+        let now = clock.monotonicMs()
+        return deadline > now ? deadline - now : 0
+    }
+
+    /// The gateway a discovery URL lives in: everything up to and including its last `/`.
+    static func gateway(_ discovery: String) -> String? {
+        guard let url = URL(string: discovery), url.scheme == "https", url.host != nil,
+              let slash = discovery.lastIndex(of: "/") else { return nil }
+        return String(discovery[...slash])
+    }
+
+    /// Whether a proof step may post to `url`: HTTPS, inside the bundled gateway, no tricks
+    /// (credentials, a query, or a `..` segment).
+    static func allowed(_ url: URL, gateway: String?) -> Bool {
+        guard let gateway, url.scheme == "https", url.user == nil, url.password == nil, url.query == nil,
+              !url.pathComponents.contains("..") else { return false }
+        return url.absoluteString.hasPrefix(gateway)
+    }
+}
