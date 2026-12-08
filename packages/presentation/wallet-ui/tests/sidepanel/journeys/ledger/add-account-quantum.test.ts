@@ -112,7 +112,7 @@ describe("add account quantum switch", () => {
     );
     expect(h.mount.querySelectorAll("[data-add-kind]").length).toBe(0);
     expect(h.mount.querySelectorAll("[data-quantum-scheme]").length).toBe(2);
-    expect(h.mount.textContent).toContain("About 0.9 STRK per transaction");
+    expect(h.mount.textContent).toContain("Leave at least 2 STRK for the network fee");
 
     click(h.mount, "[data-quantum-switch]");
     expect(h.mount.querySelectorAll("[data-add-kind]").length).toBe(4);
@@ -124,7 +124,7 @@ describe("add account quantum switch", () => {
     h.repaint();
     click(h.mount, "[data-quantum-switch]");
     click(h.mount, '[data-quantum-scheme="2"]');
-    expect(h.mount.textContent).toContain("About 1.5 STRK per transaction");
+    expect(h.mount.textContent).toContain("Leave at least 3 STRK for the network fee");
     click(h.mount, "[data-quantum-create]");
     await tick();
     expect(h.calls.created).toEqual([["SN_SEPOLIA", 2]]);

@@ -35,14 +35,15 @@ const checkpoints: readonly ScenarioCheckpoint[] = [
     content: screen({ kind: "off", scheme: 1 }),
     id: "quantum-off",
     label: "Turn on (hash-based)",
-    narrative: "A Bramble account offers protection with the hash-based scheme chosen and its fee.",
+    narrative:
+      "A Bramble account offers protection with the hash-based scheme chosen and the STRK to keep for fees.",
     state: { scheme: "SLH-DSA" },
   },
   {
     content: screen({ kind: "off", scheme: 2 }),
     id: "quantum-off-falcon",
     label: "Turn on (lattice-based)",
-    narrative: "Choosing Falcon-512 shows its higher per-transaction fee.",
+    narrative: "Choosing Falcon-512 asks for more STRK to keep for fees.",
     state: { scheme: "Falcon-512" },
   },
   {

@@ -4,7 +4,7 @@
  * It appears only while the `pq.accounts` flag is on; the flag gates this UI
  * and nothing else. Off, the sheet is today's chooser. On, only a new account
  * can be protected, so the other routes step aside and the sheet shows the
- * protection type with its fee and one control. That control creates the
+ * protection type with the STRK to keep for fees and one control. That control creates the
  * account through `wallet.quantumCreate` (which refuses networks without the
  * post-quantum class, mainnet included) and then opens Deploy, as Settings
  * does. The chooser opens at once; the switch appears when the flag read
@@ -59,7 +59,7 @@ const defaultTimeout = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
 /**
- * The switch and, while it is on, the protection type, its fee and the create
+ * The switch and, while it is on, the protection type, its fee hint and the create
  * control. Pure markup from the switch's state, so UI Lab can show each state.
  */
 export const addAccountQuantumMarkup = (state: {
