@@ -80,11 +80,6 @@ fun strk20SponsorAllowed(
     url: String,
     gateway: String?,
 ): Boolean {
-    val home = gateway?.let { runCatching { URI(it) }.getOrNull() }
-    val uri = runCatching { URI(url) }.getOrNull()
-    return home != null &&
-        uri?.host != null &&
-        uri.host == home.host &&
-        uri.port == home.port &&
-        strk20Allowed(url, "https://${uri.host}$SPONSOR_ROUTE")
+    val host = gateway?.let { runCatching { URI(it).host }.getOrNull() } ?: return false
+    return strk20Allowed(url, "https://$host$SPONSOR_ROUTE")
 }

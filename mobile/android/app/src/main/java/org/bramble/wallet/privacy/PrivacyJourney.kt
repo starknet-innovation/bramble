@@ -283,9 +283,9 @@ fun PrivacyJourneyScreen(
         val running = activation
         val shielding = shield
         if (shielding != null) {
-            Strk20ShieldScreen(shielding, leave = back, viewActivity = viewActivity)
+            Strk20ShieldScreen(store, shielding, leave = back, viewActivity = viewActivity)
         } else if (running != null) {
-            ActivationScreen(running, leave = back, viewActivity = viewActivity)
+            ActivationScreen(store, running, leave = back, viewActivity = viewActivity)
         } else if (current == null) {
             Preparing(back)
         } else {

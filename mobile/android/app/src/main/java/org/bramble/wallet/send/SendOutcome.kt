@@ -45,6 +45,29 @@ import org.bramble.wallet.ui.shortAddress
 // receipt card, and one identifier row, so every outcome reads as the same screen.
 
 /**
+ * A failure [message] with a copy control named [label] beside it, so the exact error can be
+ * pasted into a report. iOS draws the same through `SendOutcomeLayout`'s `copyMessageLabel`.
+ */
+@Composable
+internal fun CopyableMessage(
+    store: WalletStore,
+    message: String,
+    label: String,
+) {
+    val skin = LocalSkin.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            message,
+            color = skin.muted,
+            textAlign = TextAlign.Center,
+            style = textStyle(BrambleTypeScale.body),
+            modifier = Modifier.weight(1f, fill = false),
+        )
+        CopyButton(store, message, label)
+    }
+}
+
+/**
  * `.send-outcome`: a centred mark, the [title] with an optional muted [kicker] above it (the
  * pending outcome's "Submitted to Starknet"; the receipts have none) and [message] under it, then
  * [detail] (a receipt card or an identifier row, the screen's own), then the stage's [actions].
@@ -266,16 +289,7 @@ private fun UnknownOutcome(
         skin.warning,
         SendCopy.statusUnknownTitle,
         detail = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    message,
-                    color = skin.muted,
-                    textAlign = TextAlign.Center,
-                    style = textStyle(BrambleTypeScale.body),
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                CopyButton(store, message, SendCopy.copyError)
-            }
+            CopyableMessage(store, message, SendCopy.copyError)
         },
     ) {
         PillButton(SendCopy.viewActivity, icon = BrambleIconName.ACTIVITY, onClick = viewActivity)
@@ -299,16 +313,7 @@ private fun FailedOutcome(
         skin.danger,
         SendCopy.failureTitle,
         detail = {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(
-                    message,
-                    color = skin.muted,
-                    textAlign = TextAlign.Center,
-                    style = textStyle(BrambleTypeScale.body),
-                    modifier = Modifier.weight(1f, fill = false),
-                )
-                CopyButton(store, message, SendCopy.copyError)
-            }
+            CopyableMessage(store, message, SendCopy.copyError)
             model.hash?.let { TransactionHash(store, it) }
         },
     ) {

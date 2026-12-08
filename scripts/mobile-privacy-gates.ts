@@ -6,7 +6,10 @@
  */
 import { defaultWalletPreferences, type TokenConfig } from "@bramble/settings/preferences";
 import { account } from "@bramble/testkit/sidepanel";
-import { PrivacyBlockerError } from "@bramble/wallet-protocol/privacy-blocker";
+import {
+  PRIVACY_OTHER_WALLET_ACTION,
+  PrivacyBlockerError,
+} from "@bramble/wallet-protocol/privacy-blocker";
 import type {
   TokenBalance,
   WalletStatus,
@@ -65,6 +68,7 @@ export const READINGS = [
   "unconfigured",
   "unregistered",
   "registered",
+  "other-wallet",
 ] as const;
 type Reading = (typeof READINGS)[number];
 
@@ -103,6 +107,14 @@ export const disclosureFor = (reading: Reading): PrivacyDisclosureState => {
       return {
         blockerKind: "network",
         error: "Private balances are not configured for this network",
+        loading: false,
+        value: null,
+      };
+    // The background's `strk20RegistrationBlock` answer for another wallet's pool key.
+    case "other-wallet":
+      return {
+        blockerKind: "other-wallet",
+        error: PRIVACY_OTHER_WALLET_ACTION,
         loading: false,
         value: null,
       };
@@ -243,7 +255,17 @@ const computeStaticGates = () => {
           retryRow: home.includes("data-privacy-retry"),
           status: privacyDataIssue("home", account, status, privacy, false),
           strk,
-          tile: tileOf(shieldTile(STRK.id, reading === "registered", known, funded)),
+          // As `homeScreen` passes it: not read-only, and whether another wallet registered.
+          tile: tileOf(
+            shieldTile(
+              STRK.id,
+              reading === "registered",
+              known,
+              funded,
+              false,
+              privacy.blockerKind === "other-wallet",
+            ),
+          ),
         });
       }
     }
@@ -256,7 +278,7 @@ const tick = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0
 type JourneyInput = {
   readonly deployment: Deployment;
   readonly deploymentRead: Deployment | "throws";
-  readonly load: "failed" | "registered" | "unregistered";
+  readonly load: "failed" | "other-wallet" | "registered" | "unregistered";
   readonly reading: Reading;
 };
 
@@ -294,6 +316,8 @@ const runJourney = async (input: JourneyInput) => {
       },
       loadPrivacyState: async () => {
         if (input.load === "failed") throw new Error("Private balances unavailable");
+        if (input.load === "other-wallet")
+          throw new PrivacyBlockerError("other-wallet", PRIVACY_OTHER_WALLET_ACTION);
         return value(input.load);
       },
       preparePrivacyRegistration: async () => {
@@ -327,7 +351,7 @@ const computeJourneys = async () => {
       const reads: (Deployment | "throws")[] =
         deployment === "unknown" ? ["deployed", "undeployed", "throws"] : [deployment];
       for (const deploymentRead of reads) {
-        for (const load of ["registered", "unregistered", "failed"] as const) {
+        for (const load of ["registered", "unregistered", "failed", "other-wallet"] as const) {
           rows.push(await runJourney({ deployment, deploymentRead, load, reading }));
         }
       }

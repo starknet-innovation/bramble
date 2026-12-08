@@ -34,6 +34,7 @@ import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.refreshBalances
+import org.bramble.wallet.send.CopyableMessage
 import org.bramble.wallet.send.Outcome
 import org.bramble.wallet.send.RpcEndpoint
 import org.bramble.wallet.send.SendCopy
@@ -46,6 +47,7 @@ import org.bramble.wallet.send.SendCopy
  */
 @Composable
 fun Strk20SpendScreen(
+    store: WalletStore,
     model: Strk20Spend,
     leave: () -> Unit,
     viewActivity: () -> Unit,
@@ -76,7 +78,7 @@ fun Strk20SpendScreen(
         }
 
         is SpendStage.Failure -> {
-            SpendFailure(stage, unshields, retry = model::edit, leave = leave, viewActivity = viewActivity)
+            SpendFailure(store, stage, model, leave = leave, viewActivity = viewActivity)
         }
     }
 }
@@ -104,24 +106,24 @@ internal fun SpendSubmitted(
 /** Not sent (Try again unless refused the same way again), or Status unknown with View activity. */
 @Composable
 private fun SpendFailure(
+    store: WalletStore,
     stage: SpendStage.Failure,
-    unshields: Boolean,
-    retry: () -> Unit,
+    model: Strk20Spend,
     leave: () -> Unit,
     viewActivity: () -> Unit,
 ) {
     val skin = LocalSkin.current
-    val failed = if (unshields) PrivacyCopy.unshieldFailed else PrivacyCopy.sendFailed
+    val failed = if (model.unshields) PrivacyCopy.unshieldFailed else PrivacyCopy.sendFailed
     Outcome(
         BrambleIconName.ALERT,
         if (stage.unknown) skin.warning else skin.danger,
         if (stage.unknown) PrivacyCopy.failureStatusUnknown else failed,
-        message = stage.message,
+        detail = { CopyableMessage(store, stage.message, PrivacyCopy.failureCopyDetails) },
     ) {
         if (stage.unknown) {
             PillButton(PrivacyCopy.actionViewActivity, icon = BrambleIconName.ACTIVITY, onClick = viewActivity)
         } else if (stage.retry) {
-            PillButton(PrivacyCopy.retry, onClick = retry)
+            PillButton(PrivacyCopy.retry, onClick = model::edit)
         }
         PillButton(PrivacyCopy.backToWallet, kind = PillKind.SECONDARY, onClick = leave)
     }
@@ -290,7 +292,7 @@ fun SpendJourney(
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
         FlowHeader(PrivacyCopy.headerJourney, subtitle = spend.token.symbol, network = store.networkLabel, back = back)
-        Strk20SpendScreen(spend, leave = back, viewActivity = viewActivity)
+        Strk20SpendScreen(store, spend, leave = back, viewActivity = viewActivity)
     }
 }
 

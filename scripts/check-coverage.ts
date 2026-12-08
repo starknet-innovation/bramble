@@ -28,7 +28,9 @@ const [stdout, stderr, exitCode] = await Promise.all([
   child.exited,
 ]);
 const output = `${stdout}${stderr}`;
-process.stdout.write(output);
+// Wait for the write: on a pipe (CI) it is asynchronous, and the process.exit calls below would
+// otherwise cut the report at 128 KiB, hiding the failing tests the gate exists to show.
+await new Promise<void>((resolve) => process.stdout.write(output, () => resolve()));
 
 if (exitCode !== 0) {
   console.error(`Test run failed with exit code ${exitCode}; coverage floor not evaluated.`);
