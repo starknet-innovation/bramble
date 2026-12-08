@@ -43,6 +43,7 @@ import {
 import { ALLOWANCES_PARITY_FIXTURE_PATH, renderAllowancesParity } from "./mobile-parity-allowances";
 import { CALLS_PARITY_FIXTURE_PATH, renderCallsParity } from "./mobile-parity-calls";
 import { DAPP_PARITY_FIXTURE_PATH, renderDappParity } from "./mobile-parity-dapp";
+import { FLAGS_PARITY_FIXTURE_PATH, renderFlagsParity } from "./mobile-parity-flags/index";
 import { GASLESS_PARITY_FIXTURE_PATH, renderGaslessParity } from "./mobile-parity-gasless";
 import {
   GATEWAY_REFUSAL_PARITY_FIXTURE_PATH,
@@ -275,6 +276,10 @@ console.log(`wrote ${ACTIVITY_UPKEEP_PARITY_FIXTURE_PATH}`);
 // The wallet gateway's coded refusal of a broadcast (audit A3).
 await writeFile(GATEWAY_REFUSAL_PARITY_FIXTURE_PATH, await renderGatewayRefusalParity());
 console.log(`wrote ${GATEWAY_REFUSAL_PARITY_FIXTURE_PATH}`);
+
+// Remote feature flags (audit A16).
+await writeFile(FLAGS_PARITY_FIXTURE_PATH, await renderFlagsParity());
+console.log(`wrote ${FLAGS_PARITY_FIXTURE_PATH}`);
 
 // Messages signed for relay: their terms, log and status reads (audit A18).
 await writeFile(RELAY_SIGNATURES_PARITY_FIXTURE_PATH, await renderRelaySignaturesParity());
