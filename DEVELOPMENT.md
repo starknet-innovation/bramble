@@ -161,7 +161,12 @@ migrations, the background, content script and provider, value-moving features
 ### Merging
 
 - Merge with **squash** once `pr-guards`, `fast-checks`, and
-  `release-validation` are green and the branch is up to date with `main`.
+  `release-validation` are green. The branch need not be up to date with
+  `main`: GitHub still refuses a PR that conflicts, and the CI run on every
+  push to `main` catches two PRs that only break together.
+- **A red `main` is fixed before anything else merges.** When CI on `main`
+  fails, the next merge is the fix-forward or the revert; hold every other
+  merge until `main` is green again.
 - The author may merge their own PR: a `wallet-merge-team` member once the
   checks are green, anyone else once it also has the approval above. Coding
   agents never merge (see `AGENTS.md`).
@@ -366,7 +371,8 @@ ruleset would let the trusted team merge on red checks.
 **`main-development` — applies to everyone, no bypass actors.**
 
 - **Require status checks to pass:** `pr-guards`, `fast-checks`,
-  `release-validation`, and `mobile-checks`, and **require branches to be up to date**. A job
+  `release-validation`, and `mobile-checks`. **Branches need not be up to date**
+  with `main` (see "Merging"); a red `main` is held by that rule instead. A job
   skipped by a [job-level conditional reports success][skipped-job], so a fork
   PR or a documentation-only PR that skips `release-validation` stays mergeable.
 - **Block force-pushes and deletions** of `main`.
