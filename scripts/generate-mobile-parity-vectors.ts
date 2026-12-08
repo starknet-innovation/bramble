@@ -32,6 +32,10 @@ import {
   ACTIVITY_FEED_FIXTURE_PATH,
   renderActivityFeedParity,
 } from "./mobile-parity-activity-feed";
+import {
+  ADDRESS_IMPORT_PARITY_FIXTURE_PATH,
+  renderAddressImportParity,
+} from "./mobile-parity-address-import";
 import { ALLOWANCES_PARITY_FIXTURE_PATH, renderAllowancesParity } from "./mobile-parity-allowances";
 import { CALLS_PARITY_FIXTURE_PATH, renderCallsParity } from "./mobile-parity-calls";
 import { DAPP_PARITY_FIXTURE_PATH, renderDappParity } from "./mobile-parity-dapp";
@@ -235,6 +239,9 @@ console.log(`wrote ${ACTIVITY_BACKFILL_PARITY_FIXTURE_PATH}`);
 // Adding the wallet's own accounts after onboarding (audit A15).
 await writeFile(OWN_ACCOUNTS_PARITY_FIXTURE_PATH, await renderOwnAccountsParity());
 console.log(`wrote ${OWN_ACCOUNTS_PARITY_FIXTURE_PATH}`);
+// And by pasted address, with the two-source owner proof (audit A15b, A15c).
+await writeFile(ADDRESS_IMPORT_PARITY_FIXTURE_PATH, await renderAddressImportParity());
+console.log(`wrote ${ADDRESS_IMPORT_PARITY_FIXTURE_PATH}`);
 
 // The wallet gateway's coded refusal of a broadcast (audit A3).
 await writeFile(GATEWAY_REFUSAL_PARITY_FIXTURE_PATH, await renderGatewayRefusalParity());
