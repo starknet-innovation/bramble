@@ -150,6 +150,34 @@ class Strk20ProofDriverTest {
         assertEquals(Strk20SponsoredShieldReply.TransportFailure(8uL), plan.replies.last())
     }
 
+    @Test
+    fun sponsoredThrowAfterTheWriteIsAnUnknownOutcome() {
+        val plan = ScriptedSponsoredPlan(SPONSOR, failAfterExecute = true)
+        var posts = 0
+        val end =
+            runBlocking {
+                sponsorDriver { posts += 1 }.sponsored(plan, plan.advance(Strk20SponsoredShieldReply.Confirm))
+            }
+        assertEquals(Strk20SponsoredShieldStep.OutcomeUnknown, end)
+        assertEquals(1, posts)
+        assertTrue(plan.cancelled)
+    }
+
+    @Test
+    fun sponsoredThrowBeforeTheWriteStaysARefusal() {
+        val plan = ScriptedSponsoredPlan(SPONSOR, failAtCheck = true)
+        var posts = 0
+        val refused =
+            runCatching {
+                runBlocking {
+                    sponsorDriver { posts += 1 }.sponsored(plan, plan.advance(Strk20SponsoredShieldReply.Confirm))
+                }
+            }.exceptionOrNull()
+        assertTrue(refused is Strk20ProofException)
+        assertEquals(0, posts)
+        assertTrue(plan.cancelled)
+    }
+
     private fun sponsorDriver(posted: () -> Unit) =
         Strk20ProofDriver(
             RpcEndpoint(NETWORK) { _, _, _ -> error("no RPC") },
@@ -162,12 +190,16 @@ class Strk20ProofDriverTest {
     /** A confirmed sponsored plan: one check read, one execute, then the hash or an unknown outcome. */
     private class ScriptedSponsoredPlan(
         private val url: String,
+        private val failAfterExecute: Boolean = false,
+        private val failAtCheck: Boolean = false,
     ) : Strk20SponsoredShieldPlanInterface {
         val replies = mutableListOf<Strk20SponsoredShieldReply>()
         var cancelled = false
 
         override fun advance(reply: Strk20SponsoredShieldReply): Strk20SponsoredShieldStep {
             replies += reply
+            if (failAtCheck && replies.size == 2) throw Strk20ProofException.Refused()
+            if (failAfterExecute && replies.size == 3) throw Strk20ProofException.Refused()
             val check = Strk20ProofStep.Rpc(7uL, "{}", Strk20ProofPurpose.POOL_FEE, ULong.MAX_VALUE, 1uL)
             return when {
                 replies.size == 1 -> Strk20SponsoredShieldStep.Check(check)

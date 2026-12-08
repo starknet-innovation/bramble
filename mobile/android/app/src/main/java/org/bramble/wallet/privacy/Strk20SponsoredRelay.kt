@@ -3,6 +3,7 @@ package org.bramble.wallet.privacy
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
+import org.bramble.core.InternalException
 import org.bramble.core.PrivacyReply
 import org.bramble.core.Strk20ProofException
 import org.bramble.core.Strk20ProofStep
@@ -20,7 +21,8 @@ private const val SPONSOR_ROUTE = "/api/sponsored-shield/"
  * driver's endpoint; `Execute` is posted once to the sponsor under `NonCancellable`, never retried,
  * and its reply always goes back to the core. Callers run it `NonCancellable` from Confirm on
  * ([Strk20Shield]), since a cancel after the core journals the write would orphan it. A throw
- * cancels the plan; the core keeps a handed-off write in its maturity journal.
+ * cancels the plan; the core keeps a handed-off write in its maturity journal. A throw after
+ * `Execute` was posted may already be on chain, so it ends as `OutcomeUnknown`, never a refusal.
  */
 suspend fun Strk20ProofDriver.sponsored(
     plan: Strk20SponsoredShieldPlanInterface,
@@ -28,13 +30,21 @@ suspend fun Strk20ProofDriver.sponsored(
 ): Strk20SponsoredShieldStep {
     var step = first
     var ended = false
+    var posted = false
     try {
         while (step !is Strk20SponsoredShieldStep.Submitted && step != Strk20SponsoredShieldStep.OutcomeUnknown) {
+            if (step is Strk20SponsoredShieldStep.Execute) posted = true
             val reply = sponsoredReply(step)
             step = withContext(Dispatchers.Default + NonCancellable) { plan.advance(reply) }
         }
         ended = true
         return step
+    } catch (refused: Strk20ProofException) {
+        if (!posted) throw refused
+        return Strk20SponsoredShieldStep.OutcomeUnknown
+    } catch (failed: InternalException) {
+        if (!posted) throw failed
+        return Strk20SponsoredShieldStep.OutcomeUnknown
     } finally {
         if (!ended) plan.cancel()
     }

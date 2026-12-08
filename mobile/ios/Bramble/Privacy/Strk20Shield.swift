@@ -156,8 +156,12 @@ final class Strk20Shield {
         }
         sponsored = nil
         stage = .working
+        // Until the driver owns the offer, a refusal here must cancel it to release its claim.
+        var driven = false
         do {
-            switch try await prover.sponsored(offer, from: offer.advance(reply: .confirm)) {
+            let first = try offer.advance(reply: .confirm)
+            driven = true
+            switch try await prover.sponsored(offer, from: first) {
             case let .submitted(hash):
                 stage = .submitted(hash)
                 await shielded()
@@ -170,8 +174,10 @@ final class Strk20Shield {
                 fail(nil)
             }
         } catch let error as Strk20ProofError {
+            if !driven { offer.cancel() }
             fail(error)
         } catch {
+            if !driven { offer.cancel() }
             fail(nil)
         }
     }

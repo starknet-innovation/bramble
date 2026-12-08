@@ -146,6 +146,36 @@ final class Strk20ProofDriverTests: XCTestCase {
         XCTAssertEqual(plan.replies.last, .transportFailure(id: ScriptedSponsoredPlan.executeId))
     }
 
+    func testAThrowAfterTheSponsoredWriteIsAnUnknownOutcome() async throws {
+        let plan = ScriptedSponsoredPlan(execute: sponsor, failing: 3)
+        let recorder = RecordingPrivacyTransport()
+        let driver = try Strk20ProofDriver(
+            endpoint: RpcEndpoint(network: mainnet(), transport: recorder), network: .mainnet, privacy: recorder
+        )
+        let end = try await driver.sponsored(plan, from: plan.advance(reply: .confirm))
+        guard case .outcomeUnknown = end else {
+            XCTFail("expected an unknown outcome, got \(end)")
+            return
+        }
+        XCTAssertEqual(recorder.posts, 1)
+        XCTAssertTrue(plan.cancelled)
+    }
+
+    func testAThrowBeforeTheSponsoredWriteStaysARefusal() async throws {
+        let plan = ScriptedSponsoredPlan(execute: sponsor, failing: 2)
+        let recorder = RecordingPrivacyTransport()
+        let driver = try Strk20ProofDriver(
+            endpoint: RpcEndpoint(network: mainnet(), transport: recorder), network: .mainnet, privacy: recorder
+        )
+        do {
+            _ = try await driver.sponsored(plan, from: plan.advance(reply: .confirm))
+            XCTFail("expected the core's refusal")
+        } catch {
+            XCTAssertEqual(recorder.posts, 0)
+            XCTAssertTrue(plan.cancelled)
+        }
+    }
+
     func testARegistrationIsPreparedOfflineAndQuotedOnTheSameNode() async throws {
         let core = try unlockedCore()
         let account = try mainnetAccountId(core)
@@ -239,10 +269,15 @@ private final class ScriptedProofSession: Strk20ProofSessionProtocol, @unchecked
 /// execute was never answered, an unknown outcome).
 private final class ScriptedSponsoredPlan: Strk20SponsoredShieldPlanProtocol, @unchecked Sendable {
     private let url: String
+    /// The reply count at which the core refuses instead of answering (nil: never).
+    private let failing: Int?
     private(set) var replies: [Strk20SponsoredShieldReply] = []
     private(set) var cancelled = false
 
-    init(execute url: String) { self.url = url }
+    init(execute url: String, failing: Int? = nil) {
+        self.url = url
+        self.failing = failing
+    }
 
     static let checkId: UInt64 = 7
     static let executeId: UInt64 = 8
@@ -250,8 +285,9 @@ private final class ScriptedSponsoredPlan: Strk20SponsoredShieldPlanProtocol, @u
     private static let executeAt = 2
     private static let maxBytes: UInt64 = 1_024
 
-    func advance(reply: Strk20SponsoredShieldReply) -> Strk20SponsoredShieldStep {
+    func advance(reply: Strk20SponsoredShieldReply) throws -> Strk20SponsoredShieldStep {
         replies.append(reply)
+        if replies.count == failing { throw Strk20ProofError.Refused }
         switch replies.count {
         case 1:
             return .check(step: .rpc(
