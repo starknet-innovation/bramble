@@ -151,7 +151,7 @@ class Strk20ProofDriverTest {
     }
 
     @Test
-    fun sponsoredThrowAfterTheWriteIsAnUnknownOutcome() {
+    fun lateSponsoredThrowIsUnknown() {
         val plan = ScriptedSponsoredPlan(SPONSOR, failAfterExecute = true)
         var posts = 0
         val end =
@@ -164,7 +164,7 @@ class Strk20ProofDriverTest {
     }
 
     @Test
-    fun sponsoredThrowBeforeTheWriteStaysARefusal() {
+    fun earlySponsoredThrowRefuses() {
         val plan = ScriptedSponsoredPlan(SPONSOR, failAtCheck = true)
         var posts = 0
         val refused =

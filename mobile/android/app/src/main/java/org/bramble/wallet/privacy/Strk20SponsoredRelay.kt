@@ -38,16 +38,16 @@ suspend fun Strk20ProofDriver.sponsored(
             step = withContext(Dispatchers.Default + NonCancellable) { plan.advance(reply) }
         }
         ended = true
-        return step
     } catch (refused: Strk20ProofException) {
         if (!posted) throw refused
-        return Strk20SponsoredShieldStep.OutcomeUnknown
+        step = Strk20SponsoredShieldStep.OutcomeUnknown
     } catch (failed: InternalException) {
         if (!posted) throw failed
-        return Strk20SponsoredShieldStep.OutcomeUnknown
+        step = Strk20SponsoredShieldStep.OutcomeUnknown
     } finally {
         if (!ended) plan.cancel()
     }
+    return step
 }
 
 /** The reply to one sponsored step: a check read on the endpoint, or the one execute post. */
