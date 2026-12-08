@@ -1,4 +1,5 @@
 /** Values every block of the activity fixture shares (see `./index.ts`). All made up. */
+import type { WalletPreferences } from "@bramble/settings/preferences";
 import type { ActivityEntry } from "@bramble/transactions/activity";
 
 const ACCOUNT = "SN_MAIN:0x3fa78c2861131190760b151f3ee110f473940eca3fec8cc423ecc307b5241a3";
@@ -11,6 +12,14 @@ export const ONE_HUNDREDTH = "0x2386f26fc10000";
 // The field prime P is 2^251 + 17 * 2^192 + 1: the largest felt is P - 1.
 export const LARGEST_FELT = `0x800000000000011${"0".repeat(48)}`;
 export const FIELD_PRIME = `0x800000000000011${"0".repeat(47)}1`;
+
+/** Mainnet preferences with no tokens or contacts, for a reconcile pass's `preferencesStore`. */
+export const PREFERENCES: WalletPreferences = {
+  activeNetworkId: "SN_MAIN",
+  addressBook: [],
+  schemaVersion: 1,
+  tokens: [],
+};
 
 /** Fields to replace; an `undefined` one is dropped, as a stored row would lack it. */
 export type Overrides<T> = { readonly [K in keyof T]?: T[K] | undefined };
