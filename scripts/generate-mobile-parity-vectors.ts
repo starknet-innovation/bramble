@@ -25,6 +25,10 @@ import {
 import { ACCOUNTS_PARITY_FIXTURE_PATHS, computeAccountParity } from "./mobile-parity-accounts";
 import { ACTIVITY_PARITY_FIXTURE_PATH, renderActivityParity } from "./mobile-parity-activity";
 import {
+  ACTIVITY_BACKFILL_PARITY_FIXTURE_PATH,
+  renderActivityBackfillParity,
+} from "./mobile-parity-activity-backfill";
+import {
   ACTIVITY_FEED_FIXTURE_PATH,
   renderActivityFeedParity,
 } from "./mobile-parity-activity-feed";
@@ -223,6 +227,10 @@ console.log(`wrote ${GASLESS_PARITY_FIXTURE_PATH}`);
 // The node's own reason for refusing a transaction (audit A12).
 await writeFile(NODE_REJECTION_PARITY_FIXTURE_PATH, await renderNodeRejectionParity());
 console.log(`wrote ${NODE_REJECTION_PARITY_FIXTURE_PATH}`);
+
+// The slow pass's receipt-fee backfill (audit A13).
+await writeFile(ACTIVITY_BACKFILL_PARITY_FIXTURE_PATH, await renderActivityBackfillParity());
+console.log(`wrote ${ACTIVITY_BACKFILL_PARITY_FIXTURE_PATH}`);
 
 // What the activity log keeps, and a reverted chain leg (audit A13b, A13c).
 await writeFile(ACTIVITY_UPKEEP_PARITY_FIXTURE_PATH, await renderActivityUpkeepParity());
