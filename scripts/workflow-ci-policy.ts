@@ -3,7 +3,8 @@
  * workflow policy, which was at its size limit.
  *
  * CI runs on pull requests into `main` and on pushes to `main` only, never
- * re-runs on a title or body edit, and keeps `pr-guards` advisory. The heavy
+ * re-runs on a title or body edit, and keeps `pr-guards` advisory apart from
+ * one step that holds merges while `main` is red. The heavy
  * `release-validation` pipeline runs on same-repository PRs and pushes to
  * `main`, never on a fork PR's code on the self-hosted runner. A PR skips it
  * only when `changes` positively reports that no changed path can affect the
@@ -15,6 +16,7 @@
 import { forbidText, jobBody, requireText } from "./workflow-policy-text";
 
 const GITHUB_EXPRESSION = "$" + "{{";
+const RED_MAIN_STEP = "      - name: Hold merges while main is red\n";
 // The whole aggregator job, pinned: it runs even when a gate fails, and fails
 // unless every gate succeeded.
 const FAST_CHECKS_JOB = `  fast-checks:
@@ -59,11 +61,19 @@ export const ciFailures = (source: string): string[] => {
   ) {
     failures.push("fast-checks is a required gate and must never report a skip");
   }
+  // The advisory step never fails; only the red-main step after it may.
+  const [advisory = "", redMain = ""] = guards.split(RED_MAIN_STEP);
   forbidText(
     failures,
-    guards,
+    advisory,
     "setFailed",
     "pr-guards must stay advisory and never fail a pull request",
+  );
+  requireText(
+    failures,
+    redMain,
+    "conclusion)) {\n              core.info(`main is green",
+    "pr-guards must hold merges while the latest push run on main failed",
   );
   requireText(
     failures,

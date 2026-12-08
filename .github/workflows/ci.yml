@@ -6,9 +6,9 @@ name: CI
 #
 # Triggers on every PR into `main` and on push to `main`. Four jobs:
 #
-#   - pr-guards          ADVISORY branch-name and linked-issue checks. It never
-#                        fails on naming; it exists so the required check
-#                        reports. Fast, hosted runner.
+#   - pr-guards          ADVISORY branch-name and linked-issue checks, which
+#                        never fail; plus one blocking guard that holds merges
+#                        while `main` is red. Fast, hosted runner.
 #   - fast-checks        the FAST, offline-capable gates: biome lint,
 #                        typecheck, file/config + manifest standards,
 #                        import-layer/cycle checks, unit + conformance tests, and
@@ -62,12 +62,13 @@ permissions:
 jobs:
   # Advisory naming and linked-issue checks (DEVELOPMENT.md). Annotations and a
   # job summary only: this job never fails a PR over its branch name or a
-  # missing issue reference. It is still a required status check, so keep the
+  # missing issue reference. Its second step blocks while `main` is red. It is still a required status check, so keep the
   # job name. Hosted runner; never touches the toolchain.
   pr-guards:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     steps:
@@ -115,6 +116,43 @@ jobs:
               s.addRaw("No advisories.", true);
             }
             await s.write();
+
+      # The one blocking guard: a red `main` is fixed before anything else
+      # merges (DEVELOPMENT.md, "Merging"). It reads the latest finished push
+      # run of this workflow on `main`. The fix itself passes with the
+      # `fix-main` label or as a GitHub revert branch; labels are read live, so
+      # add the label and re-run this job. When `main` is green again, re-run
+      # this job on any PR it blocked.
+      - name: Hold merges while main is red
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { data: runs } = await github.rest.actions.listWorkflowRuns({
+              ...context.repo,
+              workflow_id: "ci.yml",
+              branch: "main",
+              event: "push",
+              status: "completed",
+              per_page: 1,
+            });
+            const last = runs.workflow_runs[0];
+            if (!last || !["failure", "timed_out"].includes(last.conclusion)) {
+              core.info(`main is green (${last ? last.conclusion : "no runs"}).`);
+              return;
+            }
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: context.payload.pull_request.number,
+            });
+            const isFix =
+              pr.labels.some((l) => l.name === "fix-main") || pr.head.ref.startsWith("revert-");
+            if (isFix) {
+              core.info(`main is red (${last.html_url}); this PR is marked as the fix.`);
+              return;
+            }
+            core.setFailed(
+              `main is red: ${last.html_url}. Merge the fix or revert first (label it \`fix-main\`), then re-run this job.`,
+            );
 
   # Fast, offline-capable gates. Runs on EVERY PR into main and on push to
   # main. No crypto/contract toolchain, no build, no E2E — so PR

@@ -225,6 +225,20 @@ const cases = [
     replacement: "if (false) {",
     failure: "pr-guards must warn when a pull request does not report a local E2E run",
   },
+  {
+    name: "rejects a pr-guards that lets a pull request merge over a red main",
+    workflow: "ci.yml",
+    search: '!["failure", "timed_out"].includes(last.conclusion)) {',
+    replacement: "true) {",
+    failure: "pr-guards must hold merges while the latest push run on main failed",
+  },
+  {
+    name: "rejects moving the red-main failure into the advisory step",
+    workflow: "ci.yml",
+    search: "      - name: Hold merges while main is red\n",
+    replacement: "",
+    failure: "pr-guards must stay advisory and never fail a pull request",
+  },
 ] as const;
 
 describe("trunk-based workflow policy", () => {
