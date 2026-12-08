@@ -191,8 +191,11 @@ class Strk20Shield(
         sponsored = null
         stage = ShieldStage.Working
         withContext(NonCancellable) {
+            // Until the driver owns the offer, a refusal here must cancel it to release its claim.
+            var driven = false
             try {
                 val first = withContext(Dispatchers.Default) { offer.advance(Strk20SponsoredShieldReply.Confirm) }
+                driven = true
                 when (val end = driver.sponsored(offer, first)) {
                     is Strk20SponsoredShieldStep.Submitted -> {
                         stage = ShieldStage.Submitted(end.transactionHash)
@@ -210,8 +213,10 @@ class Strk20Shield(
                     }
                 }
             } catch (refused: Strk20ProofException) {
+                if (!driven) offer.cancel()
                 stage = refusal(refused)
             } catch (failed: InternalException) {
+                if (!driven) offer.cancel()
                 fail(failed.message)
             }
         }

@@ -124,12 +124,14 @@ actor Strk20ProofDriver {
     /// (`submitted`, `outcomeUnknown`). Checks run on `endpoint`; `execute` is posted once to the
     /// sponsor and never retried, in its own task so cancellation cannot abort it, and its reply
     /// always goes back to the core. A throw cancels the plan; the core keeps a handed-off write
-    /// in its maturity journal.
+    /// in its maturity journal. A throw after `execute` was posted may already be on chain, so it
+    /// ends as `outcomeUnknown`, never a refusal.
     func sponsored(
         _ plan: Strk20SponsoredShieldPlanProtocol,
         from first: Strk20SponsoredShieldStep
     ) async throws -> Strk20SponsoredShieldStep {
         var step = first
+        var posted = false
         do {
             while true {
                 let reply: Strk20SponsoredShieldReply
@@ -149,6 +151,7 @@ actor Strk20ProofDriver {
                     throw Strk20ProofError.Refused
 
                 case let .execute(id, url, body, deadlineMs, maxResponseBytes):
+                    posted = true
                     let answer = await Task {
                         await self.post(
                             id: id,
@@ -169,6 +172,7 @@ actor Strk20ProofDriver {
             }
         } catch {
             plan.cancel()
+            if posted { return .outcomeUnknown }
             throw error
         }
     }
