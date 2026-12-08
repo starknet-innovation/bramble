@@ -130,13 +130,13 @@ private fun journeyHint(blocker: PrivacyBlocker): String? =
  * Re-reads the active account's private balances and feeds them to the portfolio's Home rows and
  * hero (`unifiedHomeBalances`); a reading for another scope is dropped by [PrivacyModel].
  */
-suspend fun WalletStore.refreshPrivacy() {
+suspend fun WalletStore.refreshPrivacy(quiet: Boolean = false) {
     val account = activeRecord
     if (account == null) {
         privacy.reset()
     } else {
         privacy.retain(network, account.id)
-        privacy.refresh(walletCore, networkInfo, account.id)
+        privacy.refresh(walletCore, networkInfo, account.id, quiet)
     }
     portfolio.setPrivacy(privacy.reading, privacy.state)
 }
@@ -168,7 +168,11 @@ fun WalletStore.makeActivation(): Strk20Activation? {
         },
         reading = privacy.state,
         track = { plans += it },
-        registered = { refreshPrivacy() },
+        registered = {
+            // Start the poll first: a screen that leaves cancels this callback at its next suspension.
+            settlePrivacy { privacyRegistered }
+            refreshPrivacy()
+        },
     )
 }
 
@@ -205,6 +209,8 @@ fun WalletStore.makeShield(tokenAddress: String?): Strk20Shield? {
         },
         track = { shieldPlans += it },
         shielded = {
+            // Start the poll first: a screen that leaves cancels this callback at its next suspension.
+            settlePrivacy()
             refreshPrivacy()
             refreshBalances()
         },
