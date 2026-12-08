@@ -58,6 +58,10 @@ import {
   renderNodeRejectionParity,
 } from "./mobile-parity-node-rejection";
 import { PORTFOLIO_PARITY_FIXTURE_PATH, renderPortfolioParity } from "./mobile-parity-portfolio";
+import {
+  RELAY_SIGNATURES_PARITY_FIXTURE_PATH,
+  renderRelaySignaturesParity,
+} from "./mobile-parity-relay-signatures";
 import { ACCOUNTS_SCAN_FIXTURE_PATHS, computeScanParity } from "./mobile-parity-scan";
 import { renderSettingsParity, SETTINGS_PARITY_FIXTURE_PATH } from "./mobile-parity-settings";
 import { renderStakingParity, STAKING_PARITY_FIXTURE_PATH } from "./mobile-parity-staking";
@@ -250,6 +254,10 @@ console.log(`wrote ${ACTIVITY_UPKEEP_PARITY_FIXTURE_PATH}`);
 // The wallet gateway's coded refusal of a broadcast (audit A3).
 await writeFile(GATEWAY_REFUSAL_PARITY_FIXTURE_PATH, await renderGatewayRefusalParity());
 console.log(`wrote ${GATEWAY_REFUSAL_PARITY_FIXTURE_PATH}`);
+
+// Messages signed for relay: their terms, log and status reads (audit A18).
+await writeFile(RELAY_SIGNATURES_PARITY_FIXTURE_PATH, await renderRelaySignaturesParity());
+console.log(`wrote ${RELAY_SIGNATURES_PARITY_FIXTURE_PATH}`);
 
 // How a site's STRK20 request is answered: params, registration, notices (audit A19).
 await writeFile(STRK20_REQUESTS_PARITY_FIXTURE_PATH, await renderStrk20RequestsParity());
