@@ -256,6 +256,13 @@ const cases = [
     failure: "pr-checklist must run on a hosted runner",
   },
   {
+    name: "rejects a self-hosted sibling job in the PR checklist workflow",
+    workflow: "pr-checklist.yml",
+    search: "jobs:\n",
+    replacement: "jobs:\n  other:\n    runs-on: self-hosted\n    steps: []\n",
+    failure: "pr-checklist.yml must run every job on a hosted runner",
+  },
+  {
     name: "rejects a PR checklist on a privileged trigger",
     workflow: "pr-checklist.yml",
     search: "on:\n  pull_request:\n",

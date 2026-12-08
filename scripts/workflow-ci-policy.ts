@@ -224,6 +224,11 @@ export const prChecklistFailures = (source: string): string[] => {
     "\n    runs-on: ubuntu-latest\n",
     "pr-checklist must run on a hosted runner",
   );
+  // A sibling job added to this fork-reachable file must not escape to a self-hosted runner.
+  const runners = source.split("\n").filter((line) => /^\s*runs-on:/.test(line));
+  if (!runners.every((line) => line.trim() === "runs-on: ubuntu-latest")) {
+    failures.push("pr-checklist.yml must run every job on a hosted runner");
+  }
   for (const trigger of ["pull_request_target:", "workflow_run:"]) {
     forbidText(
       failures,
