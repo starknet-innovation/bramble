@@ -84,8 +84,9 @@ extension WalletStore {
             reading: privacy.state,
             track: { [weak self] plan in self?.plans.append(plan) },
             registered: { [weak self] in
-                await self?.refreshPrivacy()
+                // Start the poll first: a screen that leaves cancels this callback at its next await.
                 self?.settlePrivacy { $0.privacyRegistered }
+                await self?.refreshPrivacy()
             }
         )
     }
@@ -107,9 +108,10 @@ extension WalletStore {
             transports: PrivacyTransports.launch(rpc: rpc.transport),
             track: { [weak self] plan in self?.shieldPlans.append(plan) },
             shielded: { [weak self] in
+                // Start the poll first: a screen that leaves cancels this callback at its next await.
+                self?.settlePrivacy()
                 await self?.refreshPrivacy()
                 await self?.refreshBalances()
-                self?.settlePrivacy()
             }
         )
     }
@@ -139,9 +141,10 @@ extension WalletStore {
                     )
             },
             spent: { [weak self] in
+                // Start the poll first: a screen that leaves cancels this callback at its next await.
+                self?.settlePrivacy()
                 await self?.refreshPrivacy()
                 await self?.refreshBalances()
-                self?.settlePrivacy()
             }
         )
     }

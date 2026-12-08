@@ -169,8 +169,9 @@ fun WalletStore.makeActivation(): Strk20Activation? {
         reading = privacy.state,
         track = { plans += it },
         registered = {
-            refreshPrivacy()
+            // Start the poll first: a screen that leaves cancels this callback at its next suspension.
             settlePrivacy { privacyRegistered }
+            refreshPrivacy()
         },
     )
 }
@@ -208,9 +209,10 @@ fun WalletStore.makeShield(tokenAddress: String?): Strk20Shield? {
         },
         track = { shieldPlans += it },
         shielded = {
+            // Start the poll first: a screen that leaves cancels this callback at its next suspension.
+            settlePrivacy()
             refreshPrivacy()
             refreshBalances()
-            settlePrivacy()
         },
     )
 }

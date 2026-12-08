@@ -326,9 +326,10 @@ fun WalletStore.makeSpend(tokenAddress: String): Strk20Spend? {
             )
         },
         spent = {
+            // Start the poll first: a screen that leaves cancels this callback at its next suspension.
+            settlePrivacy()
             refreshPrivacy()
             refreshBalances()
-            settlePrivacy()
         },
     )
 }
