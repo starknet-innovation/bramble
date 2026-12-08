@@ -61,6 +61,10 @@ import {
   NODE_REJECTION_PARITY_FIXTURE_PATH,
   renderNodeRejectionParity,
 } from "./mobile-parity-node-rejection";
+import {
+  OWN_ACCOUNTS_PARITY_FIXTURE_PATH,
+  renderOwnAccountsParity,
+} from "./mobile-parity-own-accounts";
 import { PORTFOLIO_PARITY_FIXTURE_PATH, renderPortfolioParity } from "./mobile-parity-portfolio";
 import {
   RELAY_SIGNATURES_PARITY_FIXTURE_PATH,
@@ -259,6 +263,10 @@ console.log(`wrote ${NODE_REJECTION_PARITY_FIXTURE_PATH}`);
 // The slow pass's receipt-fee backfill (audit A13).
 await writeFile(ACTIVITY_BACKFILL_PARITY_FIXTURE_PATH, await renderActivityBackfillParity());
 console.log(`wrote ${ACTIVITY_BACKFILL_PARITY_FIXTURE_PATH}`);
+
+// Adding the wallet's own accounts after onboarding (audit A15).
+await writeFile(OWN_ACCOUNTS_PARITY_FIXTURE_PATH, await renderOwnAccountsParity());
+console.log(`wrote ${OWN_ACCOUNTS_PARITY_FIXTURE_PATH}`);
 
 // What the activity log keeps, and a reverted chain leg (audit A13b, A13c).
 await writeFile(ACTIVITY_UPKEEP_PARITY_FIXTURE_PATH, await renderActivityUpkeepParity());
