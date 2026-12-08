@@ -16,6 +16,7 @@
     "./fee-funds": "./src/routing/fee-funds.ts",
     "./gasless-account": "./src/gasless/gasless-account.ts",
     "./gasless-ceiling": "./src/gasless/gasless-ceiling.ts",
+    "./gasless-charged-fee": "./src/gasless/gasless-charged-fee.ts",
     "./gasless-config": "./src/gasless/gasless-config.ts",
     "./gasless-errors": "./src/gasless/gasless-errors.ts",
     "./gasless-pq-cap": "./src/gasless/gasless-pq-cap.ts",

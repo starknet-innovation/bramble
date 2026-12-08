@@ -32,6 +32,7 @@ import {
 } from "@bramble/wallet-model/networks";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
 import { networkRpcUrls } from "../runtime/runtime-state";
+import { chargedGaslessFees, wantsChargedFee } from "./gasless-charged-activity";
 import {
   expiredObservations,
   isObserved,
@@ -160,7 +161,8 @@ const receiptFees = async (
 };
 
 // Reads one network's transactions: the status of every due entry, then the
-// fee of each wallet row that now has a receipt and of each backfill row. A
+// fee of each wallet row that now has a receipt and of each backfill row, and
+// the charged fee of each gasless row first seen accepted. A
 // failed status query contributes nothing, so those transactions simply stay
 // under observation rather than being misread as gone; a backfill row
 // contributes only when its fee is found.
@@ -188,9 +190,19 @@ const networkOutcomes = async (
       .map(([entry]) => entry),
     ...backfill,
   ]);
+  const charged = await chargedGaslessFees(
+    deps.runtimeRpc.getTransactionEvents,
+    rpcUrls,
+    outcomes.filter(([entry, outcome]) => wantsChargedFee(entry, outcome.status)).map(([e]) => e),
+  );
   const withFee = (entry: ActivityEntry, outcome: ActivityOutcome): ActivityOutcome => {
     const feePaid = fees[entry.hash];
-    return feePaid === undefined ? outcome : { ...outcome, feePaid };
+    const chargedFee = charged[entry.hash];
+    return {
+      ...outcome,
+      ...(feePaid === undefined ? {} : { feePaid }),
+      ...(chargedFee === undefined ? {} : { chargedFee }),
+    };
   };
   return [
     ...outcomes.map(([entry, outcome]) => [entry.hash, withFee(entry, outcome)] as const),

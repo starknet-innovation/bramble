@@ -78,23 +78,29 @@ const isSafeBlockNumber = (value: unknown): value is number =>
 const uint256From = (low: string | undefined, high: string | undefined): string | null =>
   uint256Felts(low, high)?.toString() ?? null;
 
-// The (from, to, amount) triple of a Transfer event, canonicalized to 0x-hex
-// felts. Present only when all three parse to in-field-range values.
-type TransferParties = {
+/**
+ * The (from, to, amount) triple of a Transfer event, canonicalized to 0x-hex
+ * felts; `amountRaw` is the uint256 amount as decimal digits. Present only
+ * when all three parse to in-field-range values.
+ */
+export type TransferParties = {
   readonly amountRaw: string;
   readonly from: string;
   readonly to: string;
 };
 
-// Reads the parties for whichever Transfer layout the event uses: the Cairo 1
-// layout indexes `from`/`to` as keys[1]/keys[2] with the uint256 amount in
-// data[0..1]; the legacy layout carries all fields in `data`. Returns null
-// unless every field parses to an in-field-range element — validated
-// symmetrically with the hash (which isActivityEntry re-checks at the boundary)
-// so a hostile event cannot seat an out-of-range counterparty into a stored or
-// exported entry. A zero address (mint/burn) is a valid field element, so
-// received-by-mint activity is still kept.
-const readTransferParties = (event: HistoryEvent): TransferParties | null => {
+/**
+ * Reads the parties for whichever Transfer layout the event uses: the Cairo 1
+ * layout indexes `from`/`to` as keys[1]/keys[2] with the uint256 amount in
+ * data[0..1]; the legacy layout carries all fields in `data`. Returns null
+ * unless every field parses to an in-field-range element — validated
+ * symmetrically with the hash (which isActivityEntry re-checks at the boundary)
+ * so a hostile event cannot seat an out-of-range counterparty into a stored or
+ * exported entry. A zero address (mint/burn) is a valid field element, so
+ * received-by-mint activity is still kept. It does not check the event's
+ * selector or emitting contract; callers do.
+ */
+export const readTransferParties = (event: HistoryEvent): TransferParties | null => {
   const indexed = event.keys.length >= 3;
   const rawFrom = indexed ? event.keys[1] : event.data[0];
   const rawTo = indexed ? event.keys[2] : event.data[1];

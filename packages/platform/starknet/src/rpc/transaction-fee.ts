@@ -5,7 +5,7 @@
  * an outcome that has a receipt; a missing or malformed fee stays missing.
  */
 import { hasOnlyKnownKeys, isRecord, ownField } from "@bramble/core/json";
-import { canonicalFelt, isStarkFieldElement } from "@bramble/wallet-model/networks";
+import { canonicalFelt, isStarkFieldElement, sameFelt } from "@bramble/wallet-model/networks";
 import type { RpcProvider } from "starknet";
 import { isTransportRpcError, withRpcFallback } from "./provider";
 import { TRANSACTION_STATUS_CONCURRENCY, type TransactionStatusInput } from "./transaction-status";
@@ -48,20 +48,56 @@ export const readReceiptFee = (receipt: unknown): TransactionFee | undefined => 
   return { amount: canonical, unit };
 };
 
-const transactionFeeEntry = async (
-  provider: RpcProvider,
+/** `read(receipt)`, only when the untrusted `receipt` names `transactionHash` as its own. */
+const readOwnReceipt = <T>(
+  receipt: unknown,
   transactionHash: string,
-): Promise<readonly [string, TransactionFee] | undefined> => {
-  try {
-    const fee = readReceiptFee(await provider.getTransactionReceipt(transactionHash));
-    return fee === undefined ? undefined : [transactionHash, fee];
-  } catch (error) {
-    if (isTransportRpcError(error)) {
-      throw error;
-    }
-    return undefined;
-  }
-};
+  read: (receipt: unknown) => T | undefined,
+): T | undefined =>
+  sameFelt(ownField(receipt, "transaction_hash"), transactionHash) ? read(receipt) : undefined;
+
+/**
+ * Reads one value from each transaction's receipt with a bounded fan-out and
+ * the same transport failover as status reads. `read` sees the untrusted
+ * receipt only when its `transaction_hash` is the requested one, so an endpoint
+ * cannot answer with another transaction's receipt; a hash whose receipt is
+ * missing, not yet available, for another transaction, or for which `read`
+ * returns undefined is simply absent from the result. A transport
+ * failure fails over to the next endpoint and throws when none answers.
+ */
+export const readTransactionReceipts = async <T>(
+  { hashes, rpcUrls }: TransactionStatusInput,
+  read: (receipt: unknown) => T | undefined,
+  makeProvider?: (nodeUrl: string) => RpcProvider,
+): Promise<Readonly<Record<string, T>>> =>
+  withRpcFallback(
+    rpcUrls,
+    async (provider) => {
+      const receiptEntry = async (
+        transactionHash: string,
+      ): Promise<readonly [string, T] | undefined> => {
+        try {
+          const receipt = await provider.getTransactionReceipt(transactionHash);
+          const value = readOwnReceipt(receipt, transactionHash, read);
+          return value === undefined ? undefined : [transactionHash, value];
+        } catch (error) {
+          if (isTransportRpcError(error)) {
+            throw error;
+          }
+          return undefined;
+        }
+      };
+      const uniqueHashes = [...new Set(hashes)];
+      const entries: (readonly [string, T])[] = [];
+      for (let offset = 0; offset < uniqueHashes.length; offset += TRANSACTION_STATUS_CONCURRENCY) {
+        const batch = uniqueHashes.slice(offset, offset + TRANSACTION_STATUS_CONCURRENCY);
+        const results = await Promise.all(batch.map(receiptEntry));
+        entries.push(...results.filter((entry) => entry !== undefined));
+      }
+      return Object.fromEntries(entries);
+    },
+    makeProvider,
+  );
 
 /**
  * Reads receipt fees with the same bounded fan-out and transport failover as
@@ -69,22 +105,7 @@ const transactionFeeEntry = async (
  * no usable fee is simply absent from the result.
  */
 export const getTransactionFees = async (
-  { hashes, rpcUrls }: TransactionStatusInput,
+  input: TransactionStatusInput,
   makeProvider?: (nodeUrl: string) => RpcProvider,
 ): Promise<Readonly<Record<string, TransactionFee>>> =>
-  withRpcFallback(
-    rpcUrls,
-    async (provider) => {
-      const uniqueHashes = [...new Set(hashes)];
-      const entries: (readonly [string, TransactionFee])[] = [];
-      for (let offset = 0; offset < uniqueHashes.length; offset += TRANSACTION_STATUS_CONCURRENCY) {
-        const batch = uniqueHashes.slice(offset, offset + TRANSACTION_STATUS_CONCURRENCY);
-        const results = await Promise.all(
-          batch.map((transactionHash) => transactionFeeEntry(provider, transactionHash)),
-        );
-        entries.push(...results.filter((entry) => entry !== undefined));
-      }
-      return Object.fromEntries(entries);
-    },
-    makeProvider,
-  );
+  readTransactionReceipts(input, readReceiptFee, makeProvider);

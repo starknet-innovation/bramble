@@ -136,8 +136,13 @@ export {
 } from "./rpc-submit";
 export { isTokenBalance, type TokenBalance } from "./token-balance";
 /**
- * Re-exported receipt-fee reads so callers keep one RPC import path.
+ * Re-exported receipt reads (fees, events) so callers keep one RPC import path.
  */
+export {
+  getTransactionEvents,
+  type ReceiptEvent,
+  readReceiptEvents,
+} from "./transaction-events";
 export {
   getTransactionFees,
   isTransactionFee,

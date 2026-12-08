@@ -177,6 +177,13 @@ export type SubmittedPrice = {
  * decided by the caller; this store only applies what it is handed.
  */
 export type ActivityOutcome = {
+  /**
+   * The fee a confirmed gasless row actually charged, with the summary that
+   * names it (issue 1140). Applied only to a row that has a `userFee`, and
+   * only when `amount` (decimal base units) is positive and no larger than the
+   * signed amount it replaces; both fields change together or not at all.
+   */
+  readonly chargedFee?: { readonly amount: string; readonly summary: string };
   readonly failureNotice?: "pending";
   readonly feePaid?: TransactionFee;
   readonly finalizedOnL1?: boolean;
