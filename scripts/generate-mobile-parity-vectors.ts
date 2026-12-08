@@ -22,6 +22,10 @@ import {
   PARITY_MNEMONIC,
   sealedIsCurrent,
 } from "./mobile-parity";
+import {
+  ACCOUNT_RECOVERY_FIXTURE_PATH,
+  renderAccountRecoveryParity,
+} from "./mobile-parity-account-recovery";
 import { ACCOUNTS_PARITY_FIXTURE_PATHS, computeAccountParity } from "./mobile-parity-accounts";
 import { ACTIVITY_PARITY_FIXTURE_PATH, renderActivityParity } from "./mobile-parity-activity";
 import {
@@ -207,6 +211,9 @@ if (Bun.spawnSync(["bunx", "biome", "format", "--write", ...multisig.keys()]).ex
 // And its import and call-summary cases (G7g).
 await writeFile(MULTISIG_IMPORT_FIXTURE_PATH, await renderMultisigImportParity());
 console.log(`wrote ${MULTISIG_IMPORT_FIXTURE_PATH}`);
+// Removing a guardian or Braavos 2FA, and Home's signability read (audit A14).
+await writeFile(ACCOUNT_RECOVERY_FIXTURE_PATH, await renderAccountRecoveryParity());
+console.log(`wrote ${ACCOUNT_RECOVERY_FIXTURE_PATH}`);
 
 console.log(`wrote ${await writeNostrMultisigParity()}`);
 for (const path of await writeNostrCoordinationParity()) console.log(`wrote ${path}`);
