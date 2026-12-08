@@ -62,8 +62,9 @@ permissions:
 jobs:
   # Advisory naming and linked-issue checks (DEVELOPMENT.md). Annotations and a
   # job summary only: this job never fails a PR over its branch name or a
-  # missing issue reference. Its second step blocks while `main` is red. It is still a required status check, so keep the
-  # job name. Hosted runner; never touches the toolchain.
+  # missing issue reference. Its second step blocks while `main` is red. It is
+  # still a required status check, so keep the job name. Hosted runner; never
+  # touches the toolchain.
   pr-guards:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
@@ -120,8 +121,10 @@ jobs:
       # The one blocking guard: a red `main` is fixed before anything else
       # merges (DEVELOPMENT.md, "Merging"). It reads the latest finished push
       # run of this workflow on `main` (the last finished attempt, while a run is
-      # being re-run). A cancelled or never-started run counts as red. The fix itself passes with the
-      # `fix-main` label or as a GitHub revert branch; labels are read live, so
+      # being re-run). A cancelled or never-started run counts as red. The fix
+      # itself (a fix-forward or a revert) passes only with the `fix-main`
+      # label, which needs triage access to add; a branch name is chosen by its
+      # author, fork PRs included, so it never exempts. Labels are read live, so
       # add the label and re-run this job. When `main` is green again, re-run
       # this job on any PR it blocked.
       - name: Hold merges while main is red
@@ -163,8 +166,7 @@ jobs:
               ...context.repo,
               pull_number: context.payload.pull_request.number,
             });
-            const isFix =
-              pr.labels.some((l) => l.name === "fix-main") || pr.head.ref.startsWith("revert-");
+            const isFix = pr.labels.some((l) => l.name === "fix-main");
             if (isFix) {
               core.info(`main is red (${last.html_url}); this PR is marked as the fix.`);
               return;

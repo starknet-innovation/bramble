@@ -167,8 +167,8 @@ migrations, the background, content script and provider, value-moving features
 - **A red `main` is fixed before anything else merges.** When CI on `main`
   fails, the next merge is the fix-forward or the revert. `pr-guards` enforces
   it: it fails while the latest push run on `main` is red, unless the PR has
-  the `fix-main` label or is a GitHub revert branch (add the label, then
-  re-run the job). Once `main` is green, re-run `pr-guards` on any PR it
+  the `fix-main` label (add it to the fix or the revert, then re-run the job;
+  a branch name never exempts, since its author chooses it). Once `main` is green, re-run `pr-guards` on any PR it
   blocked. A PR that went green before `main` broke is not re-checked, so
   look at `main` before you merge.
 - The author may merge their own PR: a `wallet-merge-team` member once the

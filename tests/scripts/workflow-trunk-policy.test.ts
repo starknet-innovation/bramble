@@ -239,6 +239,15 @@ const cases = [
     replacement: "",
     failure: "pr-guards must stay advisory and never fail a pull request",
   },
+  {
+    name: "rejects a pr-guards that exempts a red-main fix by branch name",
+    workflow: "ci.yml",
+    search: 'const isFix = pr.labels.some((l) => l.name === "fix-main");',
+    replacement:
+      'const isFix = pr.labels.some((l) => l.name === "fix-main") || pr.head.ref.startsWith("revert-");',
+    failure:
+      "pr-guards must exempt a red-main fix by its fix-main label only, never by branch name",
+  },
 ] as const;
 
 describe("trunk-based workflow policy", () => {
