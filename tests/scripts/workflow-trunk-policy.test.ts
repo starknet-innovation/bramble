@@ -228,7 +228,7 @@ const cases = [
   {
     name: "rejects a pr-guards that lets a pull request merge over a red main",
     workflow: "ci.yml",
-    search: '!["failure", "timed_out"].includes(last.conclusion)) {',
+    search: "!RED.includes(last.conclusion)) {",
     replacement: "true) {",
     failure: "pr-guards must hold merges while the latest push run on main failed",
   },

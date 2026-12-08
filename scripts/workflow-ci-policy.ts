@@ -72,7 +72,7 @@ export const ciFailures = (source: string): string[] => {
   requireText(
     failures,
     redMain,
-    "conclusion)) {\n              core.info(`main is green",
+    "!RED.includes(last.conclusion)) {\n              core.info(`main is green",
     "pr-guards must hold merges while the latest push run on main failed",
   );
   requireText(

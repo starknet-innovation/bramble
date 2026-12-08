@@ -318,7 +318,11 @@ Releases are cut from `main`. `RELEASING.md` is the runbook; in short:
    `bun test tests/conformance/release-version-single-source.test.ts`.
 2. **Merge** it once its checks are green, and confirm nightly is green on `main`
    (no open `Nightly: main — failing checks` issue that blocks the release).
-3. **Tag.** A maintainer tags that merge commit and pushes the tag:
+   The branch need not be up to date, so the bump's PR checks may not have run
+   on the tree that lands.
+3. **Tag.** Wait for the push-to-`main` CI run on the bump's merge commit to
+   finish green; the release build does not run the full test suite. Then a
+   maintainer tags that merge commit and pushes the tag:
 
    ```sh
    git tag -s vX.Y.Z <sha>
@@ -376,7 +380,7 @@ ruleset would let the trusted team merge on red checks.
 
 - **Require status checks to pass:** `pr-guards`, `fast-checks`,
   `release-validation`, and `mobile-checks`. **Branches need not be up to date**
-  with `main` (see "Merging"); a red `main` is held by that rule instead. A job
+  with `main` (see "Merging"); `pr-guards` holds merges while `main` is red instead. A job
   skipped by a [job-level conditional reports success][skipped-job], so a fork
   PR or a documentation-only PR that skips `release-validation` stays mergeable.
 - **Block force-pushes and deletions** of `main`.
