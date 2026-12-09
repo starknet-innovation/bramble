@@ -276,8 +276,13 @@ const proveOwnAddressSelections = async (
     }
 > => {
   if (
-    pqAccountClassHash(input.networkId) === null &&
-    input.selections.every((selection) => selection.address === undefined && !selection.pq)
+    input.selections.every(
+      (selection) =>
+        selection.address === undefined &&
+        !selection.pq &&
+        (selection.accountContractType !== "openzeppelin" ||
+          pqAccountClassHash(input.networkId) === null),
+    )
   ) {
     return {
       proof: null,

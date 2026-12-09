@@ -165,6 +165,7 @@ export const importWalletFromPhrase = async (
   const stopMock = await mockEmptyRecoveryChain(onboarding);
   try {
     await protectAndRecoverAccounts(onboarding, passphrase);
+    await expect.poll(() => onboarding.isClosed(), { timeout: 15_000 }).toBe(true);
   } finally {
     await stopMock();
   }

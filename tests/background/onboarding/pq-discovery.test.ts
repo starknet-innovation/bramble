@@ -3,7 +3,7 @@
  * The scan lists a scheme's address only when the chain shows it funded or
  * deployed under the post-quantum class, with the signer the chain reports;
  * the restore check refuses any pick whose signer no longer matches the chain
- * or this phrase's key, and Mainnet (activation gated) scans nothing. A
+ * or this phrase's key, and Devnet scans nothing. A
  * plain own pick upgraded in place gains the signer the chain holds, or is
  * refused when that key is not this phrase's; a requested marker is ignored.
  */
@@ -130,11 +130,23 @@ describe("scanning for created protected accounts", () => {
     ]);
   });
 
-  test("Mainnet activation is gated, so nothing is derived", async () => {
+  test("scans both mainnet schemes and skips the historical Sepolia class", async () => {
+    const calls: string[] = [];
+    const found = await scanPqRecoveryIndex(
+      deps({ funded: [falcon] }, calls),
+      { ...input, networkId: "SN_MAIN" },
+      2,
+      [],
+      [],
+    );
+    expect(found.map((entry) => entry.pq)).toEqual([{ addressScheme: 2, scheme: 2, mode: 1 }]);
+    expect(calls).toEqual(["preview:1:2", "preview:2:2"]);
+  });
+  test("Devnet has no declared class, so nothing is derived", async () => {
     const calls: string[] = [];
     const found = await scanPqRecoveryIndex(
       deps({ funded: [slh] }, calls),
-      { ...input, networkId: "SN_MAIN" },
+      { ...input, networkId: "SN_DEVNET" },
       2,
       [],
       [],
@@ -199,13 +211,13 @@ describe("re-proving post-quantum picks before a restore", () => {
     ).toEqual({ error: PQ_RESTORE_REFUSAL });
   });
 
-  test("Mainnet refuses a post-quantum pick and reads nothing for a plain one", async () => {
+  test("Devnet refuses a post-quantum pick and reads nothing for a plain one", async () => {
     const calls: string[] = [];
     const plain = { ...pick(undefined), pqUpgraded: { mode: 1, scheme: 1 } } as const;
     expect(
       await resolvePqSelections(deps({}, calls), {
         ...input,
-        networkId: "SN_MAIN",
+        networkId: "SN_DEVNET",
         selections: [plain],
       }),
     ).toEqual(ok([pick(undefined)]));
@@ -213,7 +225,7 @@ describe("re-proving post-quantum picks before a restore", () => {
     expect(
       await resolvePqSelections(deps({}), {
         ...input,
-        networkId: "SN_MAIN",
+        networkId: "SN_DEVNET",
         selections: [pick({ addressScheme: 1, mode: 1, scheme: 1 })],
       }),
     ).toEqual({ error: PQ_RESTORE_REFUSAL });

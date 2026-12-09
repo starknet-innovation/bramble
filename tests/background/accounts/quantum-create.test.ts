@@ -73,11 +73,25 @@ describe("wallet.quantumCreate", () => {
     expect(session.peekPassphrase()).toBe(vaultPassphrase);
   });
 
-  test("Mainnet activation is gated: refused before any write, still unlocked", async () => {
+  test("creates a hybrid Falcon account on mainnet with its declared class", async () => {
+    const { encryptedStore, handler } = await setup();
+    const response = await handler(
+      { networkId: "SN_MAIN", scheme: 2, type: "wallet.quantumCreate" },
+      sender,
+    );
+    expect(response).toMatchObject({
+      ok: true,
+      account: { networkId: "SN_MAIN", classHash: pqAccountClassHash("SN_MAIN") },
+    });
+    const vault = (await encryptedStore.read(vaultPassphrase)) as Vault;
+    expect(vault.pqSigners?.[vault.activeAccountId ?? ""]).toMatchObject({ scheme: 2, mode: 1 });
+  });
+
+  test("Devnet has no declared class and is refused before any write", async () => {
     const { encryptedStore, handler, preferencesStore, session } = await setup();
     const before = await encryptedStore.read(vaultPassphrase);
     expect(
-      await handler({ networkId: "SN_MAIN", scheme: 2, type: "wallet.quantumCreate" }, sender),
+      await handler({ networkId: "SN_DEVNET", scheme: 2, type: "wallet.quantumCreate" }, sender),
     ).toEqual({ error: "Quantum protection isn't available for this account" });
     expect(await encryptedStore.read(vaultPassphrase)).toEqual(before);
     expect(session.peekPassphrase()).toBe(vaultPassphrase);

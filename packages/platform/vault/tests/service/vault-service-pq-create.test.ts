@@ -92,7 +92,7 @@ describe("createPqAccount", () => {
 
   test("is refused before any write without a post-quantum class or signer", async () => {
     for (const [kms, networkId] of [
-      [perIndex(fakePqKms()), "SN_MAIN"],
+      [perIndex(fakePqKms()), "SN_DEVNET"],
       [perIndex(fakeKms()), "SN_SEPOLIA"],
     ] as const) {
       const service = await setup(kms);

@@ -57,7 +57,10 @@ type Outcome =
 const nodeAnswer = (code: number) =>
   Object.assign(new Error("raw node text 0xdead"), { baseError: { code, data: "x" } });
 
-const setup = async (outcome: Outcome = "accepted") => {
+const setup = async (
+  outcome: Outcome = "accepted",
+  networkId: "SN_MAIN" | "SN_SEPOLIA" = "SN_SEPOLIA",
+) => {
   const service = createWalletVaultService({
     encryptedStore: createEncryptedStore(createMemoryStore(), "bramble:vault"),
     kms,
@@ -66,12 +69,12 @@ const setup = async (outcome: Outcome = "accepted") => {
   const account = await service.createAccount({
     accountContractType: "openzeppelin",
     mnemonic: MNEMONIC,
-    networkId: "SN_SEPOLIA",
+    networkId,
     vaultPassphrase: PASS,
   });
   const wallet = createWalletReader(Promise.resolve(service));
   const preferencesStore = createPreferencesStore({ store: createMemoryStore() });
-  await preferencesStore.setActiveNetwork("SN_SEPOLIA");
+  await preferencesStore.setActiveNetwork(networkId);
   const session = createUnlockSession();
   session.unlock(PASS);
   const sent: string[] = [];
@@ -128,7 +131,7 @@ const setup = async (outcome: Outcome = "accepted") => {
       await service.previewPqAccount({
         accountIndex: 0,
         mnemonic: MNEMONIC,
-        networkId: "SN_SEPOLIA",
+        networkId,
         scheme: 1,
       })
     ).publicKey;
@@ -136,6 +139,14 @@ const setup = async (outcome: Outcome = "accepted") => {
 };
 
 describe("turning quantum protection on", () => {
+  test("prepares a mainnet Falcon upgrade for fee review", async () => {
+    const { deps } = await setup("accepted", "SN_MAIN");
+    const result = await handleQuantumOps(deps, "wallet.quantumPrepare", {
+      scheme: 2,
+      type: "wallet.quantumPrepare",
+    });
+    expect(result).toHaveProperty("quantumPreparation");
+  });
   test("pending before it is sent; nothing signs until the chain settles it", async () => {
     const s = await setup();
     expect(await s.turnOn()).toEqual({ ok: true, transactionHash: TX });

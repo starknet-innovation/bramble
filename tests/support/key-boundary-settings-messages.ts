@@ -31,8 +31,8 @@ export const SETTINGS_KEY_BOUNDARY_MESSAGES: readonly KeyBoundaryMessage[] = [
     sender: extensionSender,
   },
   {
-    message: { networkId: "SN_MAIN", scheme: 1, type: "wallet.quantumCreate" },
-    negative: "Mainnet has no post-quantum class, so creating is refused before any write",
+    message: { networkId: "SN_DEVNET", scheme: 1, type: "wallet.quantumCreate" },
+    negative: "Devnet has no post-quantum class, so creating is refused before any write",
     sender: extensionSender,
   },
 ];

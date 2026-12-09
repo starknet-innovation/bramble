@@ -3,7 +3,7 @@
 > [!WARNING]
 > **Not for mainnet funds yet.** SLH-DSA with BLAKE2s is a non-standard instantiation that has
 > had no cryptographic review, and neither the account nor the verifiers have been audited.
-> Sepolia only until both are done (#1141).
+> The mainnet declaration is enabled in the wallet configuration. Review and audit are tracked in #1141.
 
 A Starknet account class whose transactions need a post-quantum signature, either together with
 the Stark ECDSA signature (hybrid, the default) or on its own (post-quantum only).

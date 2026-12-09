@@ -77,9 +77,9 @@ export const isPqAccountClass = (classHash: string): boolean => {
   );
 };
 
-/** Class available to wallet flows. Mainnet activation awaits the review in #1141. */
+/** Declared class available to wallet flows on the selected network. */
 export const pqAccountClassHash = (networkId: StarknetNetworkId): string | null =>
-  networkId === "SN_MAIN" ? null : PQ_ACCOUNT_CLASS_HASHES[networkId];
+  PQ_ACCOUNT_CLASS_HASHES[networkId];
 
 /** Validates a scheme id at an untrusted boundary. */
 export const isPqScheme = (value: unknown): value is PqScheme =>

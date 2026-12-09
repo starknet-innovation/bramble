@@ -4,31 +4,28 @@ import { journeyPreferences } from "../fixtures/journey-fixtures";
 import { walletDashboard } from "../runtime/scenario-dashboard";
 import type { ScenarioCheckpoint, WalletScenario } from "../runtime/types";
 
-// Sepolia: the only network with a declared post-quantum class today.
-const onSepolia = (account: typeof softwareAccount) => {
-  const sepolia = {
-    ...account,
-    id: account.id.replace("SN_MAIN:", "SN_SEPOLIA:"),
-    networkId: "SN_SEPOLIA" as const,
-  };
-  const status = statusFor(sepolia);
-  return {
-    ...status,
-    accounts: [sepolia],
-    network: "Starknet Sepolia",
-    networkId: "SN_SEPOLIA" as const,
-  };
-};
-
 const screen =
-  (quantumProtection: QuantumProtectionState, account = softwareAccount, sepolia = true) =>
-  () =>
-    walletDashboard({
+  (quantumProtection: QuantumProtectionState, account = softwareAccount, devnet = false) =>
+  () => {
+    const active = devnet
+      ? {
+          ...account,
+          id: account.id.replace("SN_MAIN:", "SN_DEVNET:"),
+          networkId: "SN_DEVNET" as const,
+        }
+      : account;
+    const status = statusFor(active);
+    return walletDashboard({
       preferences: journeyPreferences,
       quantumProtection,
-      status: sepolia ? onSepolia(account) : statusFor(account),
+      status: {
+        ...status,
+        accounts: [active],
+        ...(devnet ? { networkId: active.networkId, network: "Starknet Devnet" } : {}),
+      },
       view: "quantum-protection",
     });
+  };
 
 const checkpoints: readonly ScenarioCheckpoint[] = [
   {
@@ -95,11 +92,11 @@ const checkpoints: readonly ScenarioCheckpoint[] = [
     state: { family: "argent" },
   },
   {
-    content: screen({ kind: "unavailable" }, softwareAccount, false),
+    content: screen({ kind: "unavailable" }, softwareAccount, true),
     id: "quantum-unavailable",
     label: "Not on this network",
-    narrative: "Mainnet has no declared class yet, so nothing is offered.",
-    state: { network: "SN_MAIN" },
+    narrative: "Devnet has no configured class, so nothing is offered.",
+    state: { network: "SN_DEVNET" },
   },
 ];
 

@@ -33,12 +33,12 @@ const FALCON_SIG = felts(60);
 const STARK = { r: "0xaa", s: "0xbb" };
 
 describe("class per network", () => {
-  test("both networks have the same declaration; mainnet wallet activation awaits #1141", () => {
+  test("mainnet and Sepolia wallet flows use the declared hybrid class", () => {
     expect(pqAccountClassHash("SN_SEPOLIA")).toBe(
       "0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754",
     );
     expect(PQ_ACCOUNT_CLASS_HASHES.SN_MAIN).toBe(pqAccountClassHash("SN_SEPOLIA"));
-    expect(pqAccountClassHash("SN_MAIN")).toBeNull();
+    expect(pqAccountClassHash("SN_MAIN")).toBe(PQ_ACCOUNT_CLASS_HASHES.SN_SEPOLIA);
     expect(pqAccountClassHash("SN_DEVNET")).toBeNull();
   });
 });

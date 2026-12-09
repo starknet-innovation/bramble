@@ -6,7 +6,7 @@
  * can be protected, so the other routes step aside and the sheet shows the
  * protection type with its fee and one control. That control creates the
  * account through `wallet.quantumCreate` (which refuses networks without the
- * post-quantum class, mainnet included) and then opens Deploy, as Settings
+ * post-quantum class) and then opens Deploy, as Settings
  * does. The chooser opens at once; the switch appears when the flag read
  * answers, and a read that fails or stalls keeps it hidden.
  */
