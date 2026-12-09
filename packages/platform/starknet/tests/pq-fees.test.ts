@@ -188,7 +188,7 @@ describe("protected account deployment", () => {
         },
       },
       ["http://node"],
-      (url) => new RpcProvider({ channel: node(url).channel } as never),
+      () => new RpcProvider({ channel: node().channel } as never),
     );
     expect(journaled).toEqual([hash]);
   });
