@@ -26,7 +26,7 @@ import { networkRpcUrls } from "../runtime/runtime-state";
 import type { RuntimeResponse } from "../runtime/runtime-types";
 import { recordSubmittedActivity } from "../transactions/activity-recording";
 import { requiredFeeReview } from "../transactions/fee-review";
-import { DEPLOY_ACTIVITY_SUMMARY } from "./deployment-ops";
+import { DEPLOY_ACTIVITY_SUMMARY, failedAccountDeployment } from "./deployment-ops";
 import type { WalletStatusReader } from "./wallet-reader";
 
 /** The deployment functions, injectable so tests never reach a node. */
@@ -68,7 +68,11 @@ export const createdPqSigner = async (
   return signer?.origin === "created" ? signer : null;
 };
 
-/** Reviews (no `reviewedFee`) or submits the first deployment of a created protected account. */
+/**
+ * Reviews (no `reviewedFee`) or submits the first deployment of a created
+ * protected account. A lost reply answers submission-unknown with the signed
+ * hash, recorded in Activity, as for the ordinary deploy.
+ */
 export const submitReviewedPqDeployment = async (
   deps: PqDeployDeps,
   input: {
@@ -113,10 +117,25 @@ export const submitReviewedPqDeployment = async (
   if (!input.reviewedFee) {
     return requiredFeeReview(() => rpc.estimate(deployable, rpcUrls, sign));
   }
-  const hash = await rpc.submit(
-    { ...deployable, isAuthorized, reviewedFee: input.reviewedFee, signAccountHash: sign },
-    rpcUrls,
-  );
+  let signedHash: string | undefined;
+  let hash: string;
+  try {
+    hash = await rpc.submit(
+      {
+        ...deployable,
+        isAuthorized,
+        // Before it is sent, so a lost reply still names the deployment.
+        onSigned: async (signed) => {
+          signedHash = signed.transactionHash;
+        },
+        reviewedFee: input.reviewedFee,
+        signAccountHash: sign,
+      },
+      rpcUrls,
+    );
+  } catch (error) {
+    return failedAccountDeployment(deps.activity, account, error, signedHash);
+  }
   await recordSubmittedActivity(deps.activity, {
     accountId: account.id,
     hash,
