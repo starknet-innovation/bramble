@@ -21,7 +21,7 @@ import {
   isStarknetNetworkId,
   type StarknetNetworkId,
 } from "@bramble/wallet-model/networks";
-import { parsePqAccountSignature } from "@bramble/wallet-model/post-quantum";
+import { PQ_MODE_HYBRID, parsePqAccountSignature } from "@bramble/wallet-model/post-quantum";
 import { type DappMultisigAccount, isDappMultisigAccount } from "./dapp-account";
 import { errorForMessage, unknownError, type WalletRpcError } from "./rpc-errors";
 
@@ -349,12 +349,15 @@ const signaturePayload: ResultMapper = (result) => {
     signature[0] === "1" &&
     signature[1] === "0" &&
     signature.slice(2).every(isCanonicalSignatureFelt);
-  // Post-quantum felts may be zero (a hash node can be), so they are judged as
-  // canonical felts, not the non-zero rule the Stark scalars follow.
+  // Post-quantum felts may be zero (a hash node can be), so only canonical; a
+  // hybrid signature's leading `(r, s)` are Stark scalars and stay non-zero.
+  const pq = parsePqAccountSignature(signature);
+  const starkScalars = pq?.mode === PQ_MODE_HYBRID ? 2 : 0;
   const isPostQuantum =
-    parsePqAccountSignature(signature) !== null &&
+    pq !== null &&
+    signature.slice(2, 2 + starkScalars).every(isCanonicalSignatureFelt) &&
     signature
-      .slice(2)
+      .slice(2 + starkScalars)
       .every(
         (felt) =>
           typeof felt === "string" && isStarkFieldElement(felt) && canonicalFelt(felt) === felt,

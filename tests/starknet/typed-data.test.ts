@@ -169,6 +169,8 @@ test("maps a protected account's post-quantum signature at its exact length (iss
     hybrid.slice(0, -1),
     ["1", "3", ...pq(60)],
     ["1", "2", "0x01", ...pq(59)],
+    ["1", "1", "0x0", "0x2b", ...pq(491)],
+    ["1", "1", "0x1a", "0x0", ...pq(491)],
   ]) {
     expect(toProviderPayload({ ok: true, signature }, "wallet_signTypedData")).toEqual({
       error: unknownError(),
