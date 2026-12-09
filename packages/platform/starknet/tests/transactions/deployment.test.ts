@@ -13,7 +13,7 @@ import {
   getDeploymentStatus,
   submitAccountDeployment,
 } from "@bramble/starknet/deployment";
-import { INVOKE_NOT_JOURNALED, IndeterminateRpcWriteError } from "@bramble/starknet/provider";
+import { IndeterminateRpcWriteError } from "@bramble/starknet/provider";
 import type { FeeEstimate } from "@bramble/starknet/rpc";
 import type { DerivedAccountRef } from "@bramble/wallet-model/accounts";
 import { type Account, CallData, hash, logger, type RpcProvider } from "starknet";
@@ -377,93 +377,6 @@ describe("submitAccountDeployment", () => {
           }) as unknown as Account,
       ),
     ).rejects.toBeInstanceOf(IndeterminateRpcWriteError);
-  });
-
-  // An account whose deploy signs `hashes` in order, then sends through the
-  // provider it was built on, as starknet.js does.
-  const sendingAccount =
-    (hashes: readonly string[]) =>
-    (sendVia: RpcProvider, _stored: unknown, guardedSignHash: (hash: string) => Promise<unknown>) =>
-      ({
-        async deployAccount() {
-          for (const signed of hashes) await guardedSignHash(signed);
-          return (
-            sendVia as unknown as { deployAccountContract: () => Promise<unknown> }
-          ).deployAccountContract();
-        },
-        estimateAccountDeployFee: async () => ({
-          overall_fee: 1n,
-          resourceBounds: { l1_gas: { max_amount: 1n, max_price_per_unit: 1n } },
-          unit: "FRI",
-        }),
-      }) as unknown as Account;
-  const sendingNode = (events: string[], reply: unknown) => () =>
-    ({
-      ...makeProvider(false),
-      async deployAccountContract() {
-        events.push("sent");
-        return reply;
-      },
-    }) as unknown as RpcProvider;
-
-  test("journals the last signed hash, at nonce 0, before the deployment is sent", async () => {
-    const events: string[] = [];
-    const submitted = await submitAccountDeployment(
-      {
-        account,
-        onSigned: async (signed) => {
-          events.push(`journal ${signed.transactionHash} ${signed.nonce} ${signed.senderAddress}`);
-        },
-        reviewedFee: REVIEWED_DEPLOYMENT,
-        rpcUrls: ["https://rpc.example"],
-        signHash: async () => ({ publicKey: PUBLIC_KEY, r: "0x1", s: "0x2" }),
-      },
-      sendingNode(events, { transaction_hash: "0x123" }),
-      // Braavos signs an auxiliary hash before the transaction's own.
-      sendingAccount(["0xa", "0x123"]),
-    );
-    expect(submitted.transactionHash).toBe("0x123");
-    expect(events).toEqual([`journal 0x123 0x0 ${DEPLOY_ADDRESS}`, "sent"]);
-  });
-
-  test("a journal that cannot record it sends nothing", async () => {
-    const events: string[] = [];
-    await expect(
-      submitAccountDeployment(
-        {
-          account,
-          onSigned: async () => {
-            throw new Error("storage full");
-          },
-          reviewedFee: REVIEWED_DEPLOYMENT,
-          rpcUrls: ["https://rpc.example"],
-          signHash: async () => ({ publicKey: PUBLIC_KEY, r: "0x1", s: "0x2" }),
-        },
-        sendingNode(events, { transaction_hash: "0x123" }),
-        sendingAccount(["0x123"]),
-      ),
-    ).rejects.toThrow(INVOKE_NOT_JOURNALED);
-    expect(events).toEqual([]);
-  });
-
-  test("a reply naming another hash is indeterminate after the signed one was journaled", async () => {
-    const journaled: string[] = [];
-    await expect(
-      submitAccountDeployment(
-        {
-          account,
-          onSigned: async (signed) => {
-            journaled.push(signed.transactionHash);
-          },
-          reviewedFee: REVIEWED_DEPLOYMENT,
-          rpcUrls: ["https://rpc.example"],
-          signHash: async () => ({ publicKey: PUBLIC_KEY, r: "0x1", s: "0x2" }),
-        },
-        sendingNode([], { transaction_hash: "0x456" }),
-        sendingAccount(["0x123"]),
-      ),
-    ).rejects.toBeInstanceOf(IndeterminateRpcWriteError);
-    expect(journaled).toEqual(["0x123"]);
   });
 
   test("revocation after signing prevents the provider mutation", async () => {

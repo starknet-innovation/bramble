@@ -88,8 +88,8 @@ export type InvokeInput = {
    * can reach the network. A rejection here aborts the submission before
    * anything is sent: a `WalletError` surfaces unchanged, anything else as
    * {@link INVOKE_NOT_JOURNALED}, and neither puts the endpoint on cooldown.
-   * Only the invoke's signature is reported, not that of an automatic
-   * deployment it sends first; an explicit deployment has its own hook.
+   * Only the invoke's hash is reported, not that of an automatic deployment
+   * it sends first; an explicit deployment has its own hook.
    */
   readonly onSigned?: (signed: SignedInvoke) => Promise<void>;
 };
