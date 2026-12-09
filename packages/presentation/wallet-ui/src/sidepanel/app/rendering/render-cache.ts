@@ -132,6 +132,7 @@ export const updateRenderScope = (
           signability: null,
           multisigClassDeclared: null,
           multisigsError: false,
+          quantumProtection: { kind: "loading" },
           ...(networkChanged ? { multisigsNetworkId: null } : {}),
         }
       : {}),
@@ -162,7 +163,7 @@ export const emptyRenderCache = (): RenderData => ({
   classHashVerification: null,
   connectedSites: "loading",
   experimentalFeatures: "loading",
-  quantumProtection: { kind: "unavailable" },
+  quantumProtection: { kind: "loading" },
   quantumRowShown: false,
   deployment: null,
   signability: null,

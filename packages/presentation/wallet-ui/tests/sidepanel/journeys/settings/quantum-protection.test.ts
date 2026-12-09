@@ -9,6 +9,11 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from "bun:tes
 import { SubmissionUnknownError } from "@bramble/wallet-protocol/submission-unknown";
 import type { WalletStatus } from "../../../../src/popup/responses/responses";
 import {
+  emptyRenderCache,
+  updateRenderScope,
+} from "../../../../src/sidepanel/app/rendering/render-cache";
+import { hydrateQuantum } from "../../../../src/sidepanel/app/sync/hydrate-quantum";
+import {
   bindQuantumProtection,
   QUANTUM_POLL,
   type QuantumProtectionUiDeps,
@@ -138,6 +143,7 @@ describe("quantum protection turn-on", () => {
     wallet: Partial<QuantumProtectionUiDeps["wallet"]>,
   ) => {
     let state = initial;
+    let active = status;
     const seen: string[] = [];
     let deployOpened = 0;
     const app = document.createElement("div");
@@ -156,7 +162,7 @@ describe("quantum protection turn-on", () => {
         seen.push(next.kind);
       },
       state: () => state,
-      status: () => status,
+      status: () => active,
       wait: async () => undefined,
       wallet: {
         createQuantumAccount: async () => "SN_SEPOLIA:0x1",
@@ -167,7 +173,11 @@ describe("quantum protection turn-on", () => {
       },
     };
     void deps.render(status);
-    return { app, current: () => state, deployed: () => deployOpened, seen };
+    const switchAccount = (): void => {
+      active = { ...status, activeAccountId: "SN_SEPOLIA:0x2" };
+      state = { kind: "loading" };
+    };
+    return { app, current: () => state, deployed: () => deployOpened, seen, switchAccount };
   };
 
   const click = (app: Element, selector: string): void =>
@@ -283,5 +293,105 @@ describe("quantum protection turn-on", () => {
     click(app, "#quantum-cancel");
     await tick();
     expect(current()).toEqual({ kind: "off", scheme: 2 });
+  });
+
+  test("a turn-on's answers are dropped once the panel moves to another account", async () => {
+    let prepared: () => void = () => undefined;
+    const pending = harness(
+      { kind: "off", scheme: 1 },
+      {
+        prepareQuantumProtection: (scheme) =>
+          new Promise((resolve) => {
+            prepared = () => resolve({ fee: FEE, id: `acct:${scheme}`, scheme });
+          }),
+      },
+    );
+    click(pending.app, "#quantum-turn-on");
+    await tick();
+    pending.switchAccount();
+    prepared();
+    for (let i = 0; i < 5; i += 1) await tick();
+    expect(pending.current()).toEqual({ kind: "loading" });
+
+    let reads = 0;
+    const polling = harness(
+      { kind: "off", scheme: 1 },
+      {
+        loadQuantumStatus: async () => {
+          reads += 1;
+          return { kind: "on", scheme: 1 };
+        },
+        turnOnQuantumProtection: async () => {
+          polling.switchAccount();
+          return HASH;
+        },
+      },
+    );
+    click(polling.app, "#quantum-turn-on");
+    await tick();
+    click(polling.app, "#quantum-confirm");
+    for (let i = 0; i < 10; i += 1) await tick();
+    expect(polling.current()).toEqual({ kind: "loading" });
+    expect(reads).toBe(0);
+  });
+});
+
+describe("quantum protection hydration", () => {
+  const hydrate = (
+    cache: ReturnType<typeof emptyRenderCache>,
+    read: QuantumStatus,
+  ): Promise<void> => {
+    const jobs: Promise<void>[] = [];
+    hydrateQuantum(
+      {
+        activeView: "quantum-protection",
+        ambient: false,
+        cache,
+        wallet: {
+          loadExperimentalFeatures: async () => {
+            throw new Error("not read here");
+          },
+          loadQuantumStatus: async () => read,
+        },
+      },
+      (load, assign) => {
+        jobs.push(load().then(assign));
+      },
+    );
+    return Promise.all(jobs).then(() => undefined);
+  };
+
+  // Reads the cache through a call, so an assignment above does not narrow it.
+  const shown = (cache: ReturnType<typeof emptyRenderCache>): QuantumProtectionState =>
+    cache.quantumProtection;
+
+  test("a refresh keeps the protection type picked on screen", async () => {
+    const cache = emptyRenderCache();
+    cache.quantumProtection = { kind: "off", scheme: 2 };
+    await hydrate(cache, { kind: "off", scheme: 1 });
+    expect(shown(cache)).toEqual({ kind: "off", scheme: 2 });
+    cache.quantumProtection = { kind: "imported", scheme: 2 };
+    await hydrate(cache, { kind: "imported", scheme: 1 });
+    expect(shown(cache)).toEqual({ kind: "imported", scheme: 2 });
+    await hydrate(cache, { kind: "on", scheme: 1 });
+    expect(shown(cache)).toEqual({ kind: "on", scheme: 1 });
+  });
+
+  test("starts as loading and resets on an account or network switch", () => {
+    const cache = emptyRenderCache();
+    expect(shown(cache)).toEqual({ kind: "loading" });
+    expect(quantumProtectionFlow(status, cache.quantumProtection)).toContain(
+      "Checking this account…",
+    );
+    expect(quantumProtectionFlow(status, cache.quantumProtection)).not.toContain("Not available");
+    cache.quantumProtection = { kind: "submitted", scheme: 2 };
+    updateRenderScope(cache, { ...cache.status, activeAccountId: "SN_SEPOLIA:0x2" });
+    expect(shown(cache)).toEqual({ kind: "loading" });
+    cache.quantumProtection = { kind: "on", scheme: 1 };
+    updateRenderScope(cache, {
+      ...cache.status,
+      networkId: cache.status.networkId === "SN_MAIN" ? "SN_SEPOLIA" : "SN_MAIN",
+    });
+    expect(shown(cache)).toEqual({ kind: "loading" });
   });
 });

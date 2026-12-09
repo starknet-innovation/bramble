@@ -20,11 +20,13 @@ import { estimatedFeeText } from "../../shared/review-render";
 import type { QuantumScheme, QuantumStatus } from "./quantum-protection-runtime";
 
 /**
- * What the screen shows: the background's answer, or a step of the turn-on
- * this panel is driving (signing, the frozen fee to confirm, then waiting for
- * the chain to show the new class and scheme).
+ * What the screen shows: nothing read yet for this account and network, the
+ * background's answer, or a step of the turn-on this panel is driving
+ * (signing, the frozen fee to confirm, then waiting for the chain to show the
+ * new class and scheme).
  */
 export type QuantumProtectionState =
+  | { readonly kind: "loading" }
   | QuantumStatus
   | { readonly kind: "signing"; readonly scheme: QuantumScheme }
   | {
@@ -62,6 +64,8 @@ export const schemeChoice = (selected: QuantumScheme, disabled: boolean): string
 
 const body = (state: QuantumProtectionState): string => {
   switch (state.kind) {
+    case "loading":
+      return `<p class="hint" role="status">${escapeHtml(t("settings.quantum.loading"))}</p>`;
     case "unavailable":
       return `<p class="hint">${escapeHtml(t("settings.quantum.unavailable"))}</p>`;
     case "unknown":

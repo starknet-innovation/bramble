@@ -6,7 +6,10 @@
  * accepts the transaction, the screen keeps asking `wallet.quantumStatus`,
  * which answers "on" only once the chain shows the new class and scheme and
  * the key matches this wallet's phrase. A turn-on whose outcome is unknown
- * shows "status unknown", never "failed", so nobody pays for it twice.
+ * shows "status unknown", never "failed", so nobody pays for it twice. A
+ * turn-on belongs to the account and network it started on: once the panel
+ * switches away, its later answers are dropped instead of shown on another
+ * account.
  */
 import { SubmissionUnknownError } from "@bramble/wallet-protocol/submission-unknown";
 import { t } from "../../../i18n/messages";
@@ -46,13 +49,23 @@ const defaultWait = (ms: number): Promise<void> =>
 const schemeOf = (state: QuantumProtectionState): QuantumScheme =>
   "scheme" in state ? state.scheme : 1;
 
+// True once the panel has moved to another account or network since `started`.
+const scopeLeft = (deps: QuantumProtectionUiDeps, started: WalletStatus): boolean => {
+  const now = deps.status();
+  return now.activeAccountId !== started.activeAccountId || now.networkId !== started.networkId;
+};
+
 // Re-reads the chain until it shows protection; anything else ends in "unknown".
-const awaitProtection = async (deps: QuantumProtectionUiDeps): Promise<void> => {
+const awaitProtection = async (
+  deps: QuantumProtectionUiDeps,
+  started: WalletStatus,
+): Promise<void> => {
   const wait = deps.wait ?? defaultWait;
   for (let attempt = 0; attempt < QUANTUM_POLL.attempts; attempt += 1) {
     await wait(QUANTUM_POLL.intervalMs);
-    if (deps.state().kind !== "submitted") return;
+    if (scopeLeft(deps, started) || deps.state().kind !== "submitted") return;
     const status = await deps.wallet.loadQuantumStatus().catch(() => null);
+    if (scopeLeft(deps, started)) return;
     if (status?.kind === "on") {
       deps.setState(status);
       showToast(t("settings.quantum.turnedOn"), "success", deps.app);
@@ -68,7 +81,9 @@ const fail = async (
   deps: QuantumProtectionUiDeps,
   error: unknown,
   scheme: QuantumScheme,
+  started: WalletStatus,
 ): Promise<void> => {
+  if (scopeLeft(deps, started)) return;
   if (error instanceof SubmissionUnknownError) {
     deps.setState({ kind: "unknown" });
   } else {
@@ -79,10 +94,12 @@ const fail = async (
 };
 
 const turnOn = async (deps: QuantumProtectionUiDeps, scheme: QuantumScheme): Promise<void> => {
+  const started = deps.status();
   deps.setState({ kind: "signing", scheme });
   await deps.render(deps.status());
   try {
     const preparation = await deps.wallet.prepareQuantumProtection(scheme);
+    if (scopeLeft(deps, started)) return;
     deps.setState({
       fee: preparation.fee,
       kind: "review",
@@ -91,35 +108,39 @@ const turnOn = async (deps: QuantumProtectionUiDeps, scheme: QuantumScheme): Pro
     });
     await deps.render(deps.status());
   } catch (error) {
-    await fail(deps, error, scheme);
+    await fail(deps, error, scheme, started);
   }
 };
 
 const confirm = async (deps: QuantumProtectionUiDeps): Promise<void> => {
   const state = deps.state();
   if (state.kind !== "review") return;
+  const started = deps.status();
   deps.setState({ kind: "signing", scheme: state.scheme });
   await deps.render(deps.status());
   try {
     await deps.wallet.turnOnQuantumProtection(state.preparationId);
   } catch (error) {
-    await fail(deps, error, state.scheme);
+    await fail(deps, error, state.scheme, started);
     return;
   }
+  if (scopeLeft(deps, started)) return;
   deps.setState({ kind: "submitted", scheme: state.scheme });
   await deps.render(deps.status());
-  await awaitProtection(deps);
+  await awaitProtection(deps, started);
 };
 
 // A new protected account: created and made active, then straight to Deploy,
 // which reviews its first (post-quantum-signed) deployment fee.
 const create = async (deps: QuantumProtectionUiDeps, scheme: QuantumScheme): Promise<void> => {
   const previous = deps.state();
+  const started = deps.status();
   deps.setState({ kind: "signing", scheme });
   await deps.render(deps.status());
   try {
-    await deps.wallet.createQuantumAccount(deps.status().networkId, scheme);
+    await deps.wallet.createQuantumAccount(started.networkId, scheme);
   } catch (error) {
+    if (scopeLeft(deps, started)) return;
     deps.setState(previous);
     showToast(errorDetails(error, "add account failed"), failureTone(error), deps.app);
     await deps.render(deps.status());
