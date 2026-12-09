@@ -30,6 +30,7 @@ import {
   type PendingDeployments,
 } from "../accounts/pending-deployments";
 import { withPostQuantumSigning } from "../accounts/post-quantum-signing";
+import type { QuantumChainRead } from "../accounts/pq-guard";
 import type { WalletStatusReader } from "../accounts/wallet-reader";
 import { notifyApprovalsChanged } from "../approvals/approval-notifier";
 import { type ApprovalQueue, createApprovalQueue } from "../approvals/approvals";
@@ -140,6 +141,8 @@ export type RouterContext = {
  */
 export type MessageHandlerOptions = {
   readonly pqChain?: PqDiscoveryDeps["pqChain"];
+  /** The signing policy's chain read (its reconcile); production read otherwise. */
+  readonly quantumChain?: QuantumChainRead;
   readonly activeStateCoordinator?: ActiveStateCoordinator;
   readonly activity?: ActivityLog;
   readonly allowanceStore?: AllowanceStore;
@@ -308,6 +311,11 @@ const sidePanelLearningFor = (
 const relaySignaturesFor = (log: RelaySignatureLog | undefined): RelaySignatureLog =>
   log ?? memoryRelaySignatureLog();
 
+// The signing policy's chain read when a caller supplies one (tests); production otherwise.
+const quantumChainFor = (
+  chain: QuantumChainRead | undefined,
+): { readonly chain?: QuantumChainRead } => (chain ? { chain } : {});
+
 /**
  * Resolves every optional collaborator into the fully wired router context.
  * Absent collaborators fall back to in-memory or explicitly-unavailable
@@ -320,6 +328,7 @@ const relaySignaturesFor = (log: RelaySignatureLog | undefined): RelaySignatureL
  * The binding is applied to a caller-supplied queue too, so the entrypoint's
  * own queue is never left unbound.
  */
+
 export const routerContext = (
   wallet: WalletStatusReader,
   extension: ExtensionIdentity,
@@ -335,7 +344,12 @@ export const routerContext = (
   const preferencesStore = options.preferencesStore ?? unavailablePreferencesStore;
   const runtimeRpc = withPostQuantumSigning(
     guarded.runtimeRpc,
-    { now, preferencesStore, wallet },
+    {
+      now,
+      preferencesStore,
+      wallet,
+      ...quantumChainFor(options.quantumChain),
+    },
     session,
   );
   return {
