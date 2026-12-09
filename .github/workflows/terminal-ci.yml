@@ -1,29 +1,20 @@
-# Terminal app unit tests (issue #65).
-#
-# apps/terminal is a standalone Vite + React workspace package. The main
-# fast-checks job runs its typecheck and Vitest suite through check:workspaces;
-# this path-scoped workflow adds the production Vite bundle gate without making
-# unrelated extension PRs pay for it.
-#
-# check:api disposition (deliberate): the terminal's `check:api` smoke test hits
-# live upstreams (AVNU, Ekubo, Extended) and is intentionally NOT wired here — a
-# transient upstream outage must never redden a code PR. It stays a manual/
-# scheduled concern (see the nightly.yml pattern) and is tracked as follow-up.
+# Hosted production-bundle check for PRs excluded from the self-hosted runner.
+# CI's release-validation builds Terminal on main and on same-repository PRs
+# whose changes can affect it.
 name: terminal-ci
 
 on:
   pull_request:
-    paths:
-      - "apps/terminal/**"
-      - "bun.lock"
-      - "package.json"
-      - ".github/workflows/terminal-ci.yml"
-  push:
     branches: [main]
     paths:
       - "apps/terminal/**"
+      - "packages/**"
       - "bun.lock"
+      - "bunfig.toml"
       - "package.json"
+      - ".npmrc"
+      - "tsconfig*.json"
+      - ".github/workflows/ci.yml"
       - ".github/workflows/terminal-ci.yml"
 
 permissions:
@@ -35,6 +26,9 @@ concurrency:
 
 jobs:
   terminal-tests:
+    if: >-
+      github.event.pull_request.head.repo.full_name != github.repository ||
+      github.event.pull_request.user.login == 'dependabot[bot]'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

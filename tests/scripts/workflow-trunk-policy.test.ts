@@ -108,7 +108,7 @@ const cases = [
   {
     name: "rejects a skip condition on fast-checks",
     workflow: "ci.yml",
-    search: "  fast-checks:\n    if: always()\n",
+    search: "  fast-checks:\n    if: always() && github.event_name == 'pull_request'\n",
     replacement: "  fast-checks:\n    if: github.event.action != 'edited'\n",
     failure: "fast-checks is a required gate and must never report a skip",
   },
@@ -129,7 +129,7 @@ const cases = [
   {
     name: "rejects a fast gate that can skip",
     workflow: "ci.yml",
-    search: "  fast-tests:\n",
+    search: "  fast-tests:\n    if: github.event_name == 'pull_request'\n",
     replacement: "  fast-tests:\n    if: github.event.action != 'edited'\n",
     failure: "fast-checks is a required gate and must never report a skip",
   },
@@ -202,6 +202,14 @@ const cases = [
     search: "      - run: bun run check\n        if: github.event_name == 'push'\n",
     replacement: "      - run: bun run check\n        if: false\n",
     failure: "release-validation must run the full check on every push to main",
+  },
+  {
+    name: "rejects skipping the Terminal production build on main or unknown PR scope",
+    workflow: "ci.yml",
+    search: "if: github.event_name == 'push' || needs.changes.outputs.terminal != 'false'\n",
+    replacement: "if: needs.changes.outputs.terminal == 'true'\n",
+    failure:
+      "release-validation must build Terminal on main and when PR scope does not rule it out",
   },
   {
     name: "rejects release validation without a timeout",

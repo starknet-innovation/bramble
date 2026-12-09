@@ -200,6 +200,8 @@ export const EXPECTED_PACKAGE_SCRIPTS: Readonly<Record<string, string>> = {
   "check:lint": "biome check .",
   "check:argent": "bun run scripts/check-argent-contracts.ts",
   "check:privacy": "bun run scripts/check-privacy-sdk.ts",
+  "check:pr":
+    "bun run check:lint && bun run check:files && bun run check:extension && bun run check:imports && bun run check:cycles && bun run check:deadcode && bun run check:types && bun run check:workspaces && bun run check:coverage",
   "check:release-version": "bun run scripts/release-version.ts",
   "check:types": "tsc --noEmit",
   // What `check` adds over the fast CI gates: the pin checks and the test suites
