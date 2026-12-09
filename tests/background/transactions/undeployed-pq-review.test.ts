@@ -8,6 +8,7 @@
  * protected account and plain OpenZeppelin accounts are untouched.
  */
 import { describe, expect, test } from "bun:test";
+import { defaultWalletPreferences } from "@bramble/settings/preferences";
 import {
   isDeployFirstAccount,
   refuseUndeployedBraavos,
@@ -21,6 +22,7 @@ import {
   PQ_TURNING_ON,
   PqSigningRefusal,
 } from "../../../apps/extension/src/background/accounts/pq-activation-lock";
+import { estimateInvokeApprovalFee } from "../../../apps/extension/src/background/approvals/invoke-fee-review";
 import type { RuntimeRpc } from "../../../apps/extension/src/background/runtime/runtime-rpc";
 import { reviewWalletFundedFees } from "../../../apps/extension/src/background/transactions/transfer-fee-review";
 import { invokeAccount } from "../../support/invoke-approval-harness";
@@ -97,5 +99,44 @@ describe("a signing-policy refusal during a fee review", () => {
       },
     });
     await expect(review(rpc, invokeAccount as AccountRef)).rejects.toThrow(PQ_TURNING_ON);
+  });
+
+  test("a dapp approval shows its words on a retryable failed fee", async () => {
+    const approvalFee = (rpc: RuntimeRpc, signer: () => never | undefined) =>
+      estimateInvokeApprovalFee(
+        { runtimeRpc: rpc },
+        {
+          account: invokeAccount,
+          calls: [CALL],
+          gaslessSigning: async () => "stark",
+          preferences: defaultWalletPreferences(),
+          signer: () => {
+            signer();
+            return async () => ({ publicKey: invokeAccount.publicKeyX, r: "0x1", s: "0x2" });
+          },
+        },
+      );
+    const refusing = makeRuntimeRpc({
+      async estimateInvokeFee() {
+        throw new PqSigningRefusal(PQ_TURNING_ON);
+      },
+      async getDeploymentStatus() {
+        return true;
+      },
+    });
+    const expected = {
+      feeEstimateDetail: PQ_TURNING_ON,
+      feeEstimateFailed: true,
+      feeEstimatePending: false,
+      fee: null,
+    };
+    expect(await approvalFee(refusing, () => undefined)).toMatchObject(expected);
+    // A refusal raised while building the signer reads the same way.
+    const { rpc } = recordingRpc(true);
+    expect(
+      await approvalFee(rpc, () => {
+        throw new PqSigningRefusal(PQ_TURNING_ON);
+      }),
+    ).toMatchObject(expected);
   });
 });

@@ -28,6 +28,7 @@ import type { AccountRef } from "@bramble/wallet-model/accounts";
 import { STARKNET_NETWORKS } from "@bramble/wallet-model/networks";
 import type { Strk20Proof } from "@bramble/wallet-protocol/strk20";
 import type { Call } from "starknet";
+import { PqSigningRefusal } from "../accounts/pq-activation-lock";
 import { isPoolShapedBatch } from "../privacy/strk20-account-context";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
 import { networkRpcUrls } from "../runtime/runtime-state";
@@ -199,8 +200,8 @@ const priceComponents = async (
   let signHash: StarkHashSigner;
   try {
     signHash = review.signer();
-  } catch {
-    return FAILED_INVOKE_FEE;
+  } catch (error) {
+    return refusedInvokeFee(error) ?? FAILED_INVOKE_FEE;
   }
   try {
     const components = await estimateInvokeAndDeployment(deps.runtimeRpc, {
@@ -214,9 +215,21 @@ const priceComponents = async (
     return { ...components, deployed };
   } catch (error) {
     if (error instanceof UndeployedBraavosError) return DEPLOY_FIRST_INVOKE_FEE;
+    const refused = refusedInvokeFee(error);
+    if (refused) return refused;
     throw error;
   }
 };
+
+/**
+ * A signing-policy refusal (issue 1140: a turn-on pending, a lane a protected
+ * account can't use, or "review again") keeps its words on the card. The
+ * review stays retryable, since a pending turn-on clears on its own.
+ */
+const refusedInvokeFee = (error: unknown): InvokeFeeReview | null =>
+  error instanceof PqSigningRefusal
+    ? { ...FAILED_INVOKE_FEE, feeEstimateDetail: error.message }
+    : null;
 
 /**
  * Estimates the fee for a queued dapp invoke with the Send review's estimates
