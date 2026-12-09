@@ -137,13 +137,6 @@ final class Strk20Spend {
         return run
     }
 
-    /// "Confirm" awaited in place (tests); the same guard as `submit`.
-    func confirm() async {
-        guard case .review = stage else { return }
-        stage = .working
-        await send()
-    }
-
     /// Proves the reviewed action and hands it to the relay once. The session is detached first, so
     /// nothing else can cancel it while the relay write is outstanding.
     private func send() async {
