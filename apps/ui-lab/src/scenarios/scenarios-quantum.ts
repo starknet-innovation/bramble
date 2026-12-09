@@ -94,8 +94,9 @@ const checkpoints: readonly ScenarioCheckpoint[] = [
   {
     content: screen({ kind: "unavailable" }, softwareAccount, true),
     id: "quantum-unavailable",
-    label: "Not on this network",
-    narrative: "Devnet has no configured class, so nothing is offered.",
+    label: "Not available",
+    narrative:
+      "Devnet has no configured class, so nothing is offered. Ledger, raw-key and multisig accounts see the same.",
     state: { network: "SN_DEVNET" },
   },
 ];

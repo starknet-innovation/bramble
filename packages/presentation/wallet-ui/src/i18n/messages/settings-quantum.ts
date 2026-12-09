@@ -29,7 +29,7 @@ const en = {
   "settings.quantum.title": "Quantum protection",
   "settings.quantum.turnOn": "Turn on",
   "settings.quantum.turnedOn": "Quantum protection is on",
-  "settings.quantum.unavailable": "Not available on this network yet.",
+  "settings.quantum.unavailable": "Not available for this account on this network.",
   "settings.quantum.unknown": "Status unknown. Check this account's activity before trying again.",
 } as const;
 
@@ -58,7 +58,7 @@ export const settingsQuantumMessages = {
     "settings.quantum.title": "抗量子保护",
     "settings.quantum.turnOn": "开启",
     "settings.quantum.turnedOn": "抗量子保护已开启",
-    "settings.quantum.unavailable": "此网络暂不可用。",
+    "settings.quantum.unavailable": "此账户在当前网络上不可用。",
     "settings.quantum.unknown": "状态未知。请先查看此账户的活动记录，再决定是否重试。",
   } satisfies Catalog<keyof typeof en>,
 };

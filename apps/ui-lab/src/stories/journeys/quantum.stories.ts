@@ -33,7 +33,7 @@ export const Imported = checkpointStory(
   "quantum-imported",
 );
 export const Unavailable = checkpointStory(
-  "Not on this network",
+  "Not available",
   "quantum-protection",
   "quantum-unavailable",
 );
