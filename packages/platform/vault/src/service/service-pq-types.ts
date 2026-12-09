@@ -34,6 +34,7 @@ export type PqVaultMethods = {
    * Krusty has no post-quantum signer or the network no post-quantum class.
    */
   readonly previewPqAccount: (input: {
+    readonly legacySepolia?: true;
     readonly accountIndex: number;
     readonly mnemonic: string;
     readonly networkId: StarknetNetworkId;

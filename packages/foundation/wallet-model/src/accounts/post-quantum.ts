@@ -48,16 +48,18 @@ export const PQ_SCHEME_SHAPES: Readonly<
   [PQ_SCHEME_FALCON]: { publicKeyFelts: 29, signatureFelts: 60 },
 };
 
-/**
- * The post-quantum account class this wallet deploys and upgrades to, per
- * network, or null where none is declared. Mainnet stays null until the class
- * is declared there and audited (issue 1141); a null class hides every entry
- * point rather than offering one that would fail on chain.
- */
+/** Original Sepolia class, retained for signing and recovery. */
+export const LEGACY_SEPOLIA_PQ_CLASS =
+  "0x11c4e33b11eae2f9d15a04b580ce9b925f37ce863990508e079a1dedbc35908";
+
+const OZ_SHAKE_PQ_ACCOUNT_CLASS =
+  "0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754";
+
+/** Verified declarations of the current Bramble hybrid class. */
 export const PQ_ACCOUNT_CLASS_HASHES: Readonly<Record<StarknetNetworkId, string | null>> = {
   SN_DEVNET: null,
-  SN_MAIN: null,
-  SN_SEPOLIA: "0x11c4e33b11eae2f9d15a04b580ce9b925f37ce863990508e079a1dedbc35908",
+  SN_MAIN: OZ_SHAKE_PQ_ACCOUNT_CLASS,
+  SN_SEPOLIA: OZ_SHAKE_PQ_ACCOUNT_CLASS,
 };
 
 /**
@@ -69,15 +71,15 @@ export const isPqAccountClass = (classHash: string): boolean => {
   const canonical = canonicalFelt(classHash);
   return (
     canonical !== null &&
-    Object.values(PQ_ACCOUNT_CLASS_HASHES).some(
+    [LEGACY_SEPOLIA_PQ_CLASS, ...Object.values(PQ_ACCOUNT_CLASS_HASHES)].some(
       (pqClass) => pqClass !== null && canonicalFelt(pqClass) === canonical,
     )
   );
 };
 
-/** The post-quantum class for a network, or null when none is available there. */
+/** Class available to wallet flows. Mainnet activation awaits the review in #1141. */
 export const pqAccountClassHash = (networkId: StarknetNetworkId): string | null =>
-  PQ_ACCOUNT_CLASS_HASHES[networkId];
+  networkId === "SN_MAIN" ? null : PQ_ACCOUNT_CLASS_HASHES[networkId];
 
 /** Validates a scheme id at an untrusted boundary. */
 export const isPqScheme = (value: unknown): value is PqScheme =>

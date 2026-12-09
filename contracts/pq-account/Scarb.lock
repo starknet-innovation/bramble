@@ -13,8 +13,7 @@ dependencies = [
  "openzeppelin_token",
  "openzeppelin_upgrades",
  "openzeppelin_utils",
- "pqbench_falcon_512",
- "pqbench_interface",
+ "oz_falcon",
  "snforge_std",
 ]
 
@@ -52,6 +51,11 @@ dependencies = [
  "openzeppelin_introspection",
  "openzeppelin_utils",
 ]
+
+[[package]]
+name = "openzeppelin_corelib_imports"
+version = "4.0.1"
+source = "git+https://github.com/OpenZeppelin/cairo-contracts?rev=bba6a71b15b2cd9b9a215b145aa49af8a6043a45#bba6a71b15b2cd9b9a215b145aa49af8a6043a45"
 
 [[package]]
 name = "openzeppelin_finance"
@@ -120,6 +124,13 @@ source = "registry+https://scarbs.xyz/"
 checksum = "sha256:a72fa07988980781999dde2fe3a9ffe2c7a537ed0590795718aeaae3054be95f"
 dependencies = [
  "openzeppelin_interfaces",
+]
+
+[[package]]
+name = "oz_falcon"
+version = "4.0.1"
+dependencies = [
+ "openzeppelin_corelib_imports",
 ]
 
 [[package]]

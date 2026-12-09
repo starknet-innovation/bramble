@@ -17,10 +17,12 @@ import {
   withPqValidationGas,
 } from "@bramble/starknet/post-quantum-account";
 import {
+  LEGACY_SEPOLIA_PQ_CLASS,
   PQ_MODE_HYBRID,
   PQ_MODE_PQ_ONLY,
   PQ_SCHEME_FALCON,
   PQ_SCHEME_SLH_DSA,
+  pqAccountClassHash,
 } from "@bramble/wallet-model/post-quantum";
 import type { RpcProvider } from "starknet";
 
@@ -124,6 +126,19 @@ describe("on-chain confirmation", () => {
   test("the PQ class without a key yet is not protected", async () => {
     const state = await readPqOnChainState(provider(CLASS, "0x0", "0x0"), ACCOUNT, CLASS);
     expect(state).toEqual({ status: "unprotected" });
+  });
+
+  test("recognizes the previous deployment only on Sepolia", async () => {
+    const expected = pqAccountClassHash("SN_SEPOLIA") as string;
+    for (const [chain, status] of [
+      [SEPOLIA, "protected"],
+      ["0x534e5f4d41494e", "unprotected"],
+    ] as const) {
+      const rpc = Object.assign(provider(LEGACY_SEPOLIA_PQ_CLASS, "0x2", "0x1"), {
+        getChainId: async () => chain,
+      });
+      expect((await readPqOnChainState(rpc, ACCOUNT, expected)).status).toBe(status);
+    }
   });
 
   test("another class is not protected, whatever it reports", async () => {

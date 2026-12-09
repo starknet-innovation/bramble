@@ -89,8 +89,10 @@ const scanPqScheme = async (
   coordinate: PqScanInput & { readonly accountIndex: number },
   addressScheme: PqScheme,
   tokens: readonly TokenConfig[],
+  legacySepolia?: true,
 ): Promise<RecoveryAccountCandidate | null> => {
-  const { account } = await scan.preview({ ...coordinate, scheme: addressScheme });
+  const version = legacySepolia ? { legacySepolia } : {};
+  const { account } = await scan.preview({ ...coordinate, scheme: addressScheme, ...version });
   if (!isRecoverableAccountRef(account)) return null;
   const { rpcUrls } = scan;
   const activity = await readAccountActivity(deps.runtimeRpc, {
@@ -99,12 +101,12 @@ const scanPqScheme = async (
     tokens,
   });
   if (!activity.deployed) {
-    const pq = { addressScheme, mode: PQ_MODE_HYBRID, scheme: addressScheme } as const;
+    const pq = { ...version, addressScheme, mode: PQ_MODE_HYBRID, scheme: addressScheme } as const;
     return activity.funded ? { account, deployed: false, funded: true, pq } : null;
   }
   const signer = await (deps.pqChain ?? readPqChain)(rpcUrls, account.address, scan.pqClass);
   if (signer.status !== "protected") return null;
-  const pq = { addressScheme, mode: signer.mode, scheme: signer.scheme };
+  const pq = { ...version, addressScheme, mode: signer.mode, scheme: signer.scheme };
   return { account, deployed: true, funded: false, pq };
 };
 
@@ -136,6 +138,17 @@ export const scanPqRecoveryIndex = async (
       tokens,
     );
     if (candidate) found.push(candidate);
+    if (input.networkId === "SN_SEPOLIA") {
+      const legacy = await scanPqScheme(
+        deps,
+        scan,
+        { ...input, accountIndex },
+        addressScheme,
+        tokens,
+        true,
+      );
+      if (legacy) found.push(legacy);
+    }
   }
   return found;
 };
@@ -176,7 +189,12 @@ const pqPickHolds = async (
   coordinate: PqScanInput & { readonly accountIndex: number },
   pq: RecoveryPqCoordinate,
 ): Promise<boolean> => {
-  const { account } = await scan.preview({ ...coordinate, scheme: pq.addressScheme });
+  if (pq.legacySepolia && coordinate.networkId !== "SN_SEPOLIA") return false;
+  const { account } = await scan.preview({
+    ...coordinate,
+    scheme: pq.addressScheme,
+    ...(pq.legacySepolia ? { legacySepolia: true } : {}),
+  });
   if (await corroboratedUndeployed(deps, scan, account.address)) {
     return isCreationPqCoordinate(pq);
   }

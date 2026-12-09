@@ -16,10 +16,12 @@ import {
   isPqPublicKey,
   isPqScheme,
   isPqSignature,
+  LEGACY_SEPOLIA_PQ_CLASS,
   PQ_DEPLOY_MIN_L1_DATA_GAS,
   PQ_VALIDATION_L2_GAS,
   type PqMode,
   type PqScheme,
+  pqAccountClassHash,
   pqConstructorCalldata,
 } from "@bramble/wallet-model/post-quantum";
 import { Account, type Call, hash, num, type RpcProvider, Signer, shortString } from "starknet";
@@ -174,7 +176,13 @@ export const readPqOnChainState = async (
     return { status: "undeployed" };
   }
   if (!sameFelt(classHash, pqClassHash)) {
-    return { status: "unprotected" };
+    const sepoliaClass = pqAccountClassHash("SN_SEPOLIA");
+    const legacy =
+      sepoliaClass !== null &&
+      sameFelt(pqClassHash, sepoliaClass) &&
+      sameFelt(classHash, LEGACY_SEPOLIA_PQ_CLASS) &&
+      sameFelt(await provider.getChainId(), shortString.encodeShortString("SN_SEPOLIA"));
+    if (!legacy) return { status: "unprotected" };
   }
   const [schemeResult, modeResult] = await Promise.all([
     provider.callContract(

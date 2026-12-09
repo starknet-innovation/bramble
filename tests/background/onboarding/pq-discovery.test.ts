@@ -3,7 +3,7 @@
  * The scan lists a scheme's address only when the chain shows it funded or
  * deployed under the post-quantum class, with the signer the chain reports;
  * the restore check refuses any pick whose signer no longer matches the chain
- * or this phrase's key, and Mainnet (no post-quantum class) scans nothing. A
+ * or this phrase's key, and Mainnet (activation gated) scans nothing. A
  * plain own pick upgraded in place gains the signer the chain holds, or is
  * refused when that key is not this phrase's; a requested marker is ignored.
  */
@@ -62,9 +62,12 @@ const deps = (
       calls.push(`plain:${accountIndex}`);
       return { ...accountFor(9, accountIndex ?? 0) };
     },
-    previewPqAccount: async ({ accountIndex, scheme }) => {
-      calls.push(`preview:${scheme}:${accountIndex}`);
-      return { account: accountFor(scheme, accountIndex), publicKey: KEYS[scheme] ?? [] };
+    previewPqAccount: async ({ accountIndex, scheme, legacySepolia }) => {
+      calls.push(`preview:${scheme}:${accountIndex}${legacySepolia ? ":legacy" : ""}`);
+      return {
+        account: accountFor(legacySepolia ? scheme + 2 : scheme, accountIndex),
+        publicKey: KEYS[scheme] ?? [],
+      };
     },
   },
 });
@@ -84,6 +87,14 @@ describe("scanning for created protected accounts", () => {
         pq: { addressScheme: 1, mode: 1, scheme: 1 },
       },
     ]);
+  });
+
+  test("restores a funded address derived with the previous Sepolia class", async () => {
+    const wallet = deps({ funded: [accountFor(4, 2).address] });
+    const [found] = await scanPqRecoveryIndex(wallet, input, 2, [], []);
+    expect(found?.pq).toEqual({ addressScheme: 2, mode: 1, scheme: 2, legacySepolia: true });
+    const selections = [pick(found?.pq)];
+    expect(await resolvePqSelections(wallet, { ...input, selections })).toEqual(ok(selections));
   });
 
   test("lists a deployed one with the signer the chain reports", async () => {
@@ -110,10 +121,16 @@ describe("scanning for created protected accounts", () => {
     expect(await scanPqRecoveryIndex(deps({ deployed: [slh] }, calls), input, 2, [], [])).toEqual(
       [],
     );
-    expect(calls).toEqual(["preview:1:2", `chain:${slh}`, "preview:2:2"]);
+    expect(calls).toEqual([
+      "preview:1:2",
+      `chain:${slh}`,
+      "preview:1:2:legacy",
+      "preview:2:2",
+      "preview:2:2:legacy",
+    ]);
   });
 
-  test("Mainnet has no post-quantum class, so nothing is derived", async () => {
+  test("Mainnet activation is gated, so nothing is derived", async () => {
     const calls: string[] = [];
     const found = await scanPqRecoveryIndex(
       deps({ funded: [slh] }, calls),

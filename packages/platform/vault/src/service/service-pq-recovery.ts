@@ -11,6 +11,7 @@ import { pqAccountDeployment } from "@bramble/starknet/post-quantum-account";
 import type { RecoverableAccountRef } from "@bramble/wallet-model/accounts";
 import type { StarknetNetworkId } from "@bramble/wallet-model/networks";
 import {
+  LEGACY_SEPOLIA_PQ_CLASS,
   PQ_MODE_HYBRID,
   type PqScheme,
   type PqSignerRef,
@@ -27,6 +28,7 @@ import type { KmsPort } from "../kms-port";
 const PQ_RECOVERY_UNAVAILABLE = "Quantum-protected accounts can't be restored here";
 
 type PqBase = {
+  readonly legacySepolia?: true;
   readonly accountIndex: number;
   readonly mnemonic: string;
   readonly networkId: StarknetNetworkId;
@@ -49,7 +51,11 @@ const derivePqAccount = async (
   base: PqBase,
   addressScheme: PqScheme,
 ): Promise<AccountDerivationResult & { readonly addressKey: readonly string[] }> => {
-  const { classHash, derive } = pqDerivation(kms, base.networkId);
+  const current = pqDerivation(kms, base.networkId);
+  if (base.legacySepolia && base.networkId !== "SN_SEPOLIA")
+    throw new RefusedBeforeWrite(PQ_RECOVERY_UNAVAILABLE);
+  const classHash = base.legacySepolia ? LEGACY_SEPOLIA_PQ_CLASS : current.classHash;
+  const { derive } = current;
   const plain = await deriveAccount(kms, {
     accountContractType: "openzeppelin",
     accountIndex: base.accountIndex,
@@ -103,7 +109,11 @@ export const derivePqSelection = async (
 ): Promise<AccountDerivationResult & { readonly pqSigner: PqSignerRef }> => {
   const derived = await derivePqAccount(
     kms,
-    { ...base, accountIndex: selection.accountIndex },
+    {
+      ...base,
+      accountIndex: selection.accountIndex,
+      ...(selection.pq.legacySepolia ? { legacySepolia: true } : {}),
+    },
     selection.pq.addressScheme,
   );
   const { derive } = pqDerivation(kms, base.networkId);

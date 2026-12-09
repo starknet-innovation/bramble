@@ -28,6 +28,7 @@ import { systemClock } from "@bramble/transactions/activity";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
 import { STARKNET_NETWORKS, sameFelt } from "@bramble/wallet-model/networks";
 import {
+  LEGACY_SEPOLIA_PQ_CLASS,
   type PqSignerRef,
   pqAccountClassHash,
   samePqPublicKey,
@@ -97,7 +98,10 @@ const rpcUrlsFor = async (deps: PqGuardDeps, account: GuardedAccount) =>
   networkRpcUrls(STARKNET_NETWORKS[account.networkId], await deps.preferencesStore.read());
 
 const originOf = (account: GuardedAccount, pqClass: string): PqSignerRef["origin"] =>
-  sameFelt(account.classHash, pqClass) ? "created" : "upgraded";
+  sameFelt(account.classHash, pqClass) ||
+  (account.networkId === "SN_SEPOLIA" && sameFelt(account.classHash, LEGACY_SEPOLIA_PQ_CLASS))
+    ? "created"
+    : "upgraded";
 
 type Pending = { readonly since: number; readonly transactionHash: string } & Pick<
   PqSignerRef,

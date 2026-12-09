@@ -11,6 +11,7 @@ import {
   composePqAccountSignature,
   isPqPublicKey,
   isPqSignerRef,
+  PQ_ACCOUNT_CLASS_HASHES,
   PQ_MODE_HYBRID,
   PQ_MODE_PQ_ONLY,
   PQ_SCHEME_FALCON,
@@ -32,10 +33,11 @@ const FALCON_SIG = felts(60);
 const STARK = { r: "0xaa", s: "0xbb" };
 
 describe("class per network", () => {
-  test("only Sepolia has a declared class; mainnet stays closed until #1141", () => {
+  test("both networks have the same declaration; mainnet wallet activation awaits #1141", () => {
     expect(pqAccountClassHash("SN_SEPOLIA")).toBe(
-      "0x11c4e33b11eae2f9d15a04b580ce9b925f37ce863990508e079a1dedbc35908",
+      "0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754",
     );
+    expect(PQ_ACCOUNT_CLASS_HASHES.SN_MAIN).toBe(pqAccountClassHash("SN_SEPOLIA"));
     expect(pqAccountClassHash("SN_MAIN")).toBeNull();
     expect(pqAccountClassHash("SN_DEVNET")).toBeNull();
   });

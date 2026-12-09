@@ -89,6 +89,7 @@ export const isRecoveryPqUpgrade = (value: unknown): value is RecoveryPqUpgrade 
  */
 export type RecoveryPqCoordinate = {
   readonly addressScheme: PqScheme;
+  readonly legacySepolia?: true;
   readonly mode: PqMode;
   readonly scheme: PqScheme;
 };
@@ -96,7 +97,8 @@ export type RecoveryPqCoordinate = {
 /** Exact validator for a {@link RecoveryPqCoordinate} from an untrusted message. */
 export const isRecoveryPqCoordinate = (value: unknown): value is RecoveryPqCoordinate =>
   isRecord(value) &&
-  hasOnlyKnownKeys(value, ["addressScheme", "mode", "scheme"]) &&
+  hasOnlyKnownKeys(value, ["addressScheme", "legacySepolia", "mode", "scheme"]) &&
+  (value["legacySepolia"] === undefined || value["legacySepolia"] === true) &&
   isPqScheme(value["addressScheme"]) &&
   isPqScheme(value["scheme"]) &&
   isPqMode(value["mode"]);
@@ -266,7 +268,9 @@ export const recoverySelectionKey = (selection: RecoveryAccountSelection): strin
     ...(selection.address === undefined ? [] : [selection.address]),
     // A created protected account sits at its own address beside the plain
     // account of the same index, one per creation scheme.
-    ...(selection.pq === undefined ? [] : [`pq${selection.pq.addressScheme}`]),
+    ...(selection.pq === undefined
+      ? []
+      : [`pq${selection.pq.addressScheme}${selection.pq.legacySepolia ? "-legacy" : ""}`]),
   ].join(":");
 
 /**

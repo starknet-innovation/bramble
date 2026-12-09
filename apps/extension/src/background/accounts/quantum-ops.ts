@@ -24,6 +24,7 @@ import type { AccountRef } from "@bramble/wallet-model/accounts";
 import { STARKNET_NETWORKS, sameFelt } from "@bramble/wallet-model/networks";
 import {
   isPqScheme,
+  LEGACY_SEPOLIA_PQ_CLASS,
   PQ_MODE_HYBRID,
   type PqScheme,
   pqAccountClassHash,
@@ -111,7 +112,12 @@ const recordConfirmed = async (
   }
   const { mode, scheme } = chain.state;
   const pqClass = pqAccountClassHash(account.networkId);
-  const origin = pqClass !== null && sameFelt(account.classHash, pqClass) ? "created" : "upgraded";
+  const origin =
+    pqClass !== null &&
+    (sameFelt(account.classHash, pqClass) ||
+      (account.networkId === "SN_SEPOLIA" && sameFelt(account.classHash, LEGACY_SEPOLIA_PQ_CLASS)))
+      ? "created"
+      : "upgraded";
   const recorded = await deps.wallet
     .recordPqSigner({
       accountId: account.id,

@@ -183,6 +183,25 @@ describe("recovering created protected accounts", () => {
     expect(preview.publicKey).toEqual(signer?.publicKey ?? []);
   });
 
+  test("recovers both Sepolia class generations at the same Falcon coordinate", async () => {
+    const wallet = service();
+    const base = { accountIndex: 1, mnemonic, networkId: "SN_SEPOLIA", scheme: 2 } as const;
+    const current = await wallet.previewPqAccount(base);
+    const previous = await wallet.previewPqAccount({ ...base, legacySepolia: true });
+    expect(previous.account.address).not.toBe(current.account.address);
+    const pq = { addressScheme: 2, mode: 1, scheme: 2 } as const;
+    const pick = { accountContractType: "openzeppelin", accountIndex: 1, pq } as const;
+    const recovered = await wallet.recoverAccounts({
+      mnemonic,
+      networkId: "SN_SEPOLIA",
+      vaultPassphrase: passphrase,
+      selections: [pick, { ...pick, pq: { ...pq, legacySepolia: true } }],
+    });
+    expect(recovered.map((account) => account.address).sort()).toEqual(
+      [current.account.address, previous.account.address].sort(),
+    );
+  });
+
   test("an own account upgraded in place restores at its address with its signer", async () => {
     const restored = service();
     const [first] = await restored.recoverAccounts({

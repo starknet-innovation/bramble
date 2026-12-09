@@ -73,7 +73,7 @@ describe("wallet.quantumCreate", () => {
     expect(session.peekPassphrase()).toBe(vaultPassphrase);
   });
 
-  test("Mainnet has no class yet: refused before any write, still unlocked", async () => {
+  test("Mainnet activation is gated: refused before any write, still unlocked", async () => {
     const { encryptedStore, handler, preferencesStore, session } = await setup();
     const before = await encryptedStore.read(vaultPassphrase);
     expect(
