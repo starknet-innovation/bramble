@@ -8,8 +8,8 @@
  * the key matches this wallet's phrase. A turn-on whose outcome is unknown
  * shows "status unknown", never "failed", so nobody pays for it twice. A
  * turn-on belongs to the account and network it started on: once the panel
- * switches away, its later answers are dropped instead of shown on another
- * account.
+ * switches away (even if it comes back), or Cancel or a newer turn-on
+ * replaces it, its later answers are dropped.
  */
 import { SubmissionUnknownError } from "@bramble/wallet-protocol/submission-unknown";
 import { t } from "../../../i18n/messages";
@@ -49,23 +49,34 @@ const defaultWait = (ms: number): Promise<void> =>
 const schemeOf = (state: QuantumProtectionState): QuantumScheme =>
   "scheme" in state ? state.scheme : 1;
 
-// True once the panel has moved to another account or network since `started`.
-const scopeLeft = (deps: QuantumProtectionUiDeps, started: WalletStatus): boolean => {
+// True once the panel no longer shows `mine`, the state this operation set: it
+// moved to another account or network since `started` (even if it came back,
+// which resets the screen), or another step (Cancel, a newer turn-on) replaced it.
+const superseded = (
+  deps: QuantumProtectionUiDeps,
+  started: WalletStatus,
+  mine: QuantumProtectionState,
+): boolean => {
   const now = deps.status();
-  return now.activeAccountId !== started.activeAccountId || now.networkId !== started.networkId;
+  return (
+    now.activeAccountId !== started.activeAccountId ||
+    now.networkId !== started.networkId ||
+    deps.state() !== mine
+  );
 };
 
 // Re-reads the chain until it shows protection; anything else ends in "unknown".
 const awaitProtection = async (
   deps: QuantumProtectionUiDeps,
   started: WalletStatus,
+  submitted: QuantumProtectionState,
 ): Promise<void> => {
   const wait = deps.wait ?? defaultWait;
   for (let attempt = 0; attempt < QUANTUM_POLL.attempts; attempt += 1) {
     await wait(QUANTUM_POLL.intervalMs);
-    if (scopeLeft(deps, started) || deps.state().kind !== "submitted") return;
+    if (superseded(deps, started, submitted)) return;
     const status = await deps.wallet.loadQuantumStatus().catch(() => null);
-    if (scopeLeft(deps, started)) return;
+    if (superseded(deps, started, submitted)) return;
     if (status?.kind === "on") {
       deps.setState(status);
       showToast(t("settings.quantum.turnedOn"), "success", deps.app);
@@ -73,6 +84,7 @@ const awaitProtection = async (
       return;
     }
   }
+  if (superseded(deps, started, submitted)) return;
   deps.setState({ kind: "unknown" });
   await deps.render(deps.status());
 };
@@ -82,8 +94,9 @@ const fail = async (
   error: unknown,
   scheme: QuantumScheme,
   started: WalletStatus,
+  mine: QuantumProtectionState,
 ): Promise<void> => {
-  if (scopeLeft(deps, started)) return;
+  if (superseded(deps, started, mine)) return;
   if (error instanceof SubmissionUnknownError) {
     deps.setState({ kind: "unknown" });
   } else {
@@ -95,11 +108,12 @@ const fail = async (
 
 const turnOn = async (deps: QuantumProtectionUiDeps, scheme: QuantumScheme): Promise<void> => {
   const started = deps.status();
-  deps.setState({ kind: "signing", scheme });
+  const signing: QuantumProtectionState = { kind: "signing", scheme };
+  deps.setState(signing);
   await deps.render(deps.status());
   try {
     const preparation = await deps.wallet.prepareQuantumProtection(scheme);
-    if (scopeLeft(deps, started)) return;
+    if (superseded(deps, started, signing)) return;
     deps.setState({
       fee: preparation.fee,
       kind: "review",
@@ -108,7 +122,7 @@ const turnOn = async (deps: QuantumProtectionUiDeps, scheme: QuantumScheme): Pro
     });
     await deps.render(deps.status());
   } catch (error) {
-    await fail(deps, error, scheme, started);
+    await fail(deps, error, scheme, started, signing);
   }
 };
 
@@ -116,18 +130,20 @@ const confirm = async (deps: QuantumProtectionUiDeps): Promise<void> => {
   const state = deps.state();
   if (state.kind !== "review") return;
   const started = deps.status();
-  deps.setState({ kind: "signing", scheme: state.scheme });
+  const signing: QuantumProtectionState = { kind: "signing", scheme: state.scheme };
+  deps.setState(signing);
   await deps.render(deps.status());
   try {
     await deps.wallet.turnOnQuantumProtection(state.preparationId);
   } catch (error) {
-    await fail(deps, error, state.scheme, started);
+    await fail(deps, error, state.scheme, started, signing);
     return;
   }
-  if (scopeLeft(deps, started)) return;
-  deps.setState({ kind: "submitted", scheme: state.scheme });
+  if (superseded(deps, started, signing)) return;
+  const submitted: QuantumProtectionState = { kind: "submitted", scheme: state.scheme };
+  deps.setState(submitted);
   await deps.render(deps.status());
-  await awaitProtection(deps, started);
+  await awaitProtection(deps, started, submitted);
 };
 
 // A new protected account: created and made active, then straight to Deploy,
@@ -135,12 +151,13 @@ const confirm = async (deps: QuantumProtectionUiDeps): Promise<void> => {
 const create = async (deps: QuantumProtectionUiDeps, scheme: QuantumScheme): Promise<void> => {
   const previous = deps.state();
   const started = deps.status();
-  deps.setState({ kind: "signing", scheme });
+  const signing: QuantumProtectionState = { kind: "signing", scheme };
+  deps.setState(signing);
   await deps.render(deps.status());
   try {
     await deps.wallet.createQuantumAccount(started.networkId, scheme);
   } catch (error) {
-    if (scopeLeft(deps, started)) return;
+    if (superseded(deps, started, signing)) return;
     deps.setState(previous);
     showToast(errorDetails(error, "add account failed"), failureTone(error), deps.app);
     await deps.render(deps.status());

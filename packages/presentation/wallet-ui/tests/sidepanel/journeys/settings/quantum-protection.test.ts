@@ -177,7 +177,19 @@ describe("quantum protection turn-on", () => {
       active = { ...status, activeAccountId: "SN_SEPOLIA:0x2" };
       state = { kind: "loading" };
     };
-    return { app, current: () => state, deployed: () => deployOpened, seen, switchAccount };
+    // Back on the first account, whose screen has reloaded as off.
+    const switchBack = (): void => {
+      active = status;
+      state = { kind: "off", scheme: 1 };
+    };
+    return {
+      app,
+      current: () => state,
+      deployed: () => deployOpened,
+      seen,
+      switchAccount,
+      switchBack,
+    };
   };
 
   const click = (app: Element, selector: string): void =>
@@ -333,6 +345,45 @@ describe("quantum protection turn-on", () => {
     for (let i = 0; i < 10; i += 1) await tick();
     expect(polling.current()).toEqual({ kind: "loading" });
     expect(reads).toBe(0);
+  });
+
+  test("a turn-on's answers stay dropped after the panel returns to its account", async () => {
+    let prepared: () => void = () => undefined;
+    const round = harness(
+      { kind: "off", scheme: 2 },
+      {
+        prepareQuantumProtection: (scheme) =>
+          new Promise((resolve) => {
+            prepared = () => resolve({ fee: FEE, id: `acct:${scheme}`, scheme });
+          }),
+      },
+    );
+    click(round.app, "#quantum-turn-on");
+    await tick();
+    round.switchAccount();
+    round.switchBack();
+    prepared();
+    for (let i = 0; i < 5; i += 1) await tick();
+    expect(round.current()).toEqual({ kind: "off", scheme: 1 });
+
+    let refused: (error: Error) => void = () => undefined;
+    const cancelled = harness(
+      { kind: "off", scheme: 1 },
+      {
+        prepareQuantumProtection: () =>
+          new Promise((_, reject) => {
+            refused = reject;
+          }),
+      },
+    );
+    click(cancelled.app, "#quantum-turn-on");
+    await tick();
+    cancelled.switchAccount();
+    cancelled.switchBack();
+    refused(new Error("node refused"));
+    for (let i = 0; i < 5; i += 1) await tick();
+    expect(cancelled.current()).toEqual({ kind: "off", scheme: 1 });
+    expect(document.querySelector(".toast")).toBeNull();
   });
 });
 
