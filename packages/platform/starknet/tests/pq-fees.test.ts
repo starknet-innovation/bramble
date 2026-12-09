@@ -16,16 +16,19 @@ const bounds = {
   l2_gas: { max_amount: "0x1e8480", max_price_per_unit: 3n },
 };
 const CLASS = "0x11c4e33b11eae2f9d15a04b580ce9b925f37ce863990508e079a1dedbc35908";
+const CURRENT_CLASS = "0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754";
 const SLH_KEY = ["0x101", "0x102"];
 
 describe("post-quantum fee bounds", () => {
   test("deploy bounds add validation gas and the Falcon L1 data floor", () => {
-    const falcon = withPqDeployBounds(bounds, 2);
-    expect(falcon.l2_gas.max_amount).toBe(2_000_000n + 54_000_000n);
+    const falcon = withPqDeployBounds(bounds, 2, CURRENT_CLASS);
+    expect(falcon.l2_gas.max_amount).toBe(2_000_000n + 34_000_000n);
+    expect(withPqDeployBounds(bounds, 2, CLASS).l2_gas.max_amount).toBe(2_000_000n + 54_000_000n);
     expect(falcon.l1_data_gas).toEqual({ max_amount: 4_000n, max_price_per_unit: 7n });
     const slh = withPqDeployBounds(
       { ...bounds, l1_data_gas: { max_amount: 5_000n, max_price_per_unit: 7n } },
       1,
+      CURRENT_CLASS,
     );
     expect(slh.l1_data_gas.max_amount).toBe(5_000n);
   });

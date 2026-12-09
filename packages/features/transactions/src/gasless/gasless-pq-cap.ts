@@ -2,8 +2,8 @@
  * Fee cap for a protected account's gasless transaction (issue 1140).
  *
  * The paymaster quotes its fee before the account has signed, so the quote
- * cannot include the post-quantum verification (about 30M L2 gas for
- * SLH-DSA, 47M to 51M for Falcon). At execute it re-estimates with the real
+ * cannot include the post-quantum verification (about 31M L2 gas for either
+ * scheme; 47M to 51M for Falcon on the original Sepolia class). At execute it re-estimates with the real
  * signer's output, refuses when that exceeds the forwarder transfer the user
  * signed, and otherwise charges only the real fee. That transfer is therefore
  * a cap: for a protected account the wallet raises it, before signing, to a

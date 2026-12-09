@@ -195,15 +195,23 @@ export const parsePqAccountSignature = (
 };
 
 /**
- * L2 gas one `__validate__` costs per scheme, from the contract's worst-case
- * measurements (SLH: worst of 300 signatures; Falcon: the costlier of the
- * keys measured, plus headroom for key-dependent variation). Used as a floor
- * when a node cannot simulate validation, never as the fee itself.
+ * L2 gas one `__validate__` costs per scheme on the current class, from the
+ * contract's worst-case measurements (SLH: worst of 300 signatures; Falcon:
+ * the OpenZeppelin SHAKE verifier, about 31.3M for each signature measured,
+ * plus headroom for key-dependent variation). Used as a floor when a node
+ * cannot simulate validation, never as the fee itself.
  */
 export const PQ_VALIDATION_L2_GAS: Readonly<Record<PqScheme, bigint>> = {
   [PQ_SCHEME_SLH_DSA]: 32_000_000n,
-  [PQ_SCHEME_FALCON]: 54_000_000n,
+  [PQ_SCHEME_FALCON]: 34_000_000n,
 };
+
+/**
+ * Falcon validation on the original Sepolia class ({@link LEGACY_SEPOLIA_PQ_CLASS}),
+ * whose earlier verifier measured 47M to 51M depending on the key. Accounts
+ * still on that class need this higher floor.
+ */
+export const LEGACY_SEPOLIA_FALCON_VALIDATION_L2_GAS = 54_000_000n;
 
 /**
  * L1 data gas a post-quantum deploy needs at least: a Falcon deploy measured

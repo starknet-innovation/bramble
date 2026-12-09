@@ -16,8 +16,10 @@ import {
   isPqPublicKey,
   isPqScheme,
   isPqSignature,
+  LEGACY_SEPOLIA_FALCON_VALIDATION_L2_GAS,
   LEGACY_SEPOLIA_PQ_CLASS,
   PQ_DEPLOY_MIN_L1_DATA_GAS,
+  PQ_SCHEME_FALCON,
   PQ_VALIDATION_L2_GAS,
   type PqMode,
   type PqScheme,
@@ -228,16 +230,24 @@ const resource = (value: Resource, maxAmount: bigint) => ({
 
 /**
  * Bounds from an estimate taken with validation skipped, raised by the L2 gas
- * the post-quantum `__validate__` costs. Without it the estimate misses 30–51M
- * L2 gas (measured on Sepolia) and the node refuses the transaction. Prices
- * are kept; only the amount the transaction may burn grows, and review and
+ * the post-quantum `__validate__` costs. Without it the estimate misses about
+ * 31M L2 gas (47M to 51M for Falcon on the original Sepolia class) and the
+ * node refuses the transaction. `legacyClass` is true where the account may be
+ * on that original class, which keeps the higher Falcon floor. Prices are
+ * kept; only the amount the transaction may burn grows, and review and
  * submission both apply it, so the reviewed fee and the signed bounds agree.
  */
-export const withPqValidationGas = (bounds: PqBounds, scheme: PqScheme) => ({
-  l1_data_gas: resource(bounds.l1_data_gas, amount(bounds.l1_data_gas.max_amount)),
-  l1_gas: resource(bounds.l1_gas, amount(bounds.l1_gas.max_amount)),
-  l2_gas: resource(bounds.l2_gas, amount(bounds.l2_gas.max_amount) + PQ_VALIDATION_L2_GAS[scheme]),
-});
+export const withPqValidationGas = (bounds: PqBounds, scheme: PqScheme, legacyClass: boolean) => {
+  const validation =
+    legacyClass && scheme === PQ_SCHEME_FALCON
+      ? LEGACY_SEPOLIA_FALCON_VALIDATION_L2_GAS
+      : PQ_VALIDATION_L2_GAS[scheme];
+  return {
+    l1_data_gas: resource(bounds.l1_data_gas, amount(bounds.l1_data_gas.max_amount)),
+    l1_gas: resource(bounds.l1_gas, amount(bounds.l1_gas.max_amount)),
+    l2_gas: resource(bounds.l2_gas, amount(bounds.l2_gas.max_amount) + validation),
+  };
+};
 
 /**
  * Deploy bounds for a new protected account: the validation gas above (its
@@ -245,8 +255,12 @@ export const withPqValidationGas = (bounds: PqBounds, scheme: PqScheme) => ({
  * floor, since a Falcon constructor writes a 29-felt key (~3,520 measured)
  * and a bound below that fails on chain.
  */
-export const withPqDeployBounds = (bounds: PqBounds, scheme: PqScheme) => {
-  const raised = withPqValidationGas(bounds, scheme);
+export const withPqDeployBounds = (bounds: PqBounds, scheme: PqScheme, pqClassHash: string) => {
+  const raised = withPqValidationGas(
+    bounds,
+    scheme,
+    sameFelt(pqClassHash, LEGACY_SEPOLIA_PQ_CLASS),
+  );
   const floor = PQ_DEPLOY_MIN_L1_DATA_GAS[scheme];
   return {
     ...raised,

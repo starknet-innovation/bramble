@@ -173,10 +173,24 @@ describe("fees and recovery reads", () => {
       l1_gas: { max_amount: 0n, max_price_per_unit: 5n },
       l2_gas: { max_amount: 2_000_000n, max_price_per_unit: 3n },
     };
-    const raised = withPqValidationGas(bounds, PQ_SCHEME_SLH_DSA);
+    const raised = withPqValidationGas(bounds, PQ_SCHEME_SLH_DSA, false);
     expect(raised.l2_gas).toEqual({ max_amount: 34_000_000n, max_price_per_unit: 3n });
     expect(raised.l1_data_gas).toEqual(bounds.l1_data_gas);
-    expect(withPqValidationGas(bounds, PQ_SCHEME_FALCON).l2_gas.max_amount).toBe(56_000_000n);
+    expect(withPqValidationGas(bounds, PQ_SCHEME_FALCON, false).l2_gas.max_amount).toBe(
+      36_000_000n,
+    );
+  });
+
+  test("keeps the higher Falcon floor where the original Sepolia class may be in use", () => {
+    const bounds = {
+      l1_data_gas: { max_amount: 100n, max_price_per_unit: 7n },
+      l1_gas: { max_amount: 0n, max_price_per_unit: 5n },
+      l2_gas: { max_amount: 2_000_000n, max_price_per_unit: 3n },
+    };
+    expect(withPqValidationGas(bounds, PQ_SCHEME_FALCON, true).l2_gas.max_amount).toBe(56_000_000n);
+    expect(withPqValidationGas(bounds, PQ_SCHEME_SLH_DSA, true).l2_gas.max_amount).toBe(
+      34_000_000n,
+    );
   });
 
   test("reads a length-prefixed key and refuses a malformed one", async () => {

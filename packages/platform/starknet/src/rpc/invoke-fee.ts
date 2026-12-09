@@ -34,12 +34,17 @@ export const estimateExactInvokeFee = async (
   );
   // A protected account's validation is skipped above (it would need a real
   // post-quantum signer), so its known cost is added to the bounds here,
-  // where review and submission both read them.
+  // where review and submission both read them. A Sepolia account may still
+  // be on the original class, whose Falcon check costs more.
   return pqScheme === undefined
     ? estimate
     : {
         ...estimate,
-        resourceBounds: withPqValidationGas(estimate.resourceBounds, pqScheme),
+        resourceBounds: withPqValidationGas(
+          estimate.resourceBounds,
+          pqScheme,
+          account.networkId === "SN_SEPOLIA",
+        ),
       };
 };
 

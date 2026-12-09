@@ -61,7 +61,10 @@ const raisedEstimate = async (starknetAccount: Account, input: PqDeployableAccou
     skipValidate: true,
     tip: "0x0",
   });
-  return { ...estimate, resourceBounds: withPqDeployBounds(estimate.resourceBounds, input.scheme) };
+  return {
+    ...estimate,
+    resourceBounds: withPqDeployBounds(estimate.resourceBounds, input.scheme, input.pqClassHash),
+  };
 };
 
 /** The reviewed deployment fee of a new protected account. Signs nothing. */

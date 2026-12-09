@@ -44,8 +44,8 @@ const schemeFee = (scheme: QuantumScheme): string =>
   t(scheme === 1 ? "settings.quantum.feeSlh" : "settings.quantum.feeFalcon");
 
 /**
- * The protection-type choice and its per-transaction fee, shared by Settings
- * and the Add account sheet so the fee copy lives in one place. Each segment
+ * The protection-type choice and the STRK to keep for its fee, shared by
+ * Settings and the Add account sheet so the fee copy lives in one place. Each segment
  * carries `data-quantum-scheme`; the caller binds the clicks.
  */
 export const schemeChoice = (selected: QuantumScheme, disabled: boolean): string =>

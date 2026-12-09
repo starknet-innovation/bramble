@@ -341,7 +341,7 @@ export const ledgerOnboardingScenario: WalletScenario = {
       id: "method-quantum-on",
       label: "Choose account method (Quantum protection on)",
       narrative:
-        "On, only a new protected account can be created: the protection type, its fee per transaction, and one control.",
+        "On, only a new protected account can be created: the protection type, the STRK to keep for its fee, and one control.",
       state: { choices: 0, quantum: "on", scheme: "SLH-DSA" },
     },
     {

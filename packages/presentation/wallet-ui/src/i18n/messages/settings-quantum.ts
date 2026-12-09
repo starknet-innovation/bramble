@@ -1,8 +1,10 @@
 /**
  * Settings > Quantum protection (issue 1140): turning protection on for this
  * wallet's own accounts, the scheme choice, and the refusal for imported
- * Argent and Braavos accounts. Fees are estimates at recent gas prices and
- * say so; the reviewed fee on the approval card is the binding one.
+ * Argent and Braavos accounts. The fee hint is the STRK to keep for the
+ * maximum fee Starknet checks the balance against (the post-quantum validation
+ * gas at 1.5x a recent high mainnet gas price, rounded up), not the average
+ * charge; the reviewed fee on the approval card is the binding one.
  */
 import type { Catalog } from "@bramble/core/i18n";
 
@@ -11,8 +13,8 @@ const en = {
   "settings.quantum.confirm": "Turn on",
   "settings.quantum.create": "Create protected account",
   "settings.quantum.created": "Protected account created",
-  "settings.quantum.feeFalcon": "About 1.5 STRK per transaction",
-  "settings.quantum.feeSlh": "About 0.9 STRK per transaction",
+  "settings.quantum.feeFalcon": "Leave at least 2 STRK for the network fee",
+  "settings.quantum.feeSlh": "Leave at least 2 STRK for the network fee",
   "settings.quantum.hashBased": "Hash-based (SLH-DSA)",
   "settings.quantum.hint":
     "Every transaction from this account will also need a post-quantum key. Same address; balances, positions and approvals stay.",
@@ -41,8 +43,8 @@ export const settingsQuantumMessages = {
     "settings.quantum.confirm": "开启",
     "settings.quantum.create": "创建受保护账户",
     "settings.quantum.created": "已创建受保护账户",
-    "settings.quantum.feeFalcon": "每笔交易约 1.5 STRK",
-    "settings.quantum.feeSlh": "每笔交易约 0.9 STRK",
+    "settings.quantum.feeFalcon": "至少留出 2 STRK 支付网络费",
+    "settings.quantum.feeSlh": "至少留出 2 STRK 支付网络费",
     "settings.quantum.hashBased": "基于哈希（SLH-DSA）",
     "settings.quantum.hint":
       "此账户的每笔交易还将需要一个抗量子密钥。地址不变；余额、仓位和授权都会保留。",
