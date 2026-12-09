@@ -61,6 +61,7 @@ export const systemClock = (): number => Date.now();
 /** A row as a caller records it; the log sets status, time and outcomes. */
 export type NewActivityEntry = Omit<
   ActivityEntry,
+  | "chargedFeeRead"
   | "failureNotice"
   | "feePaid"
   | "finalizedOnL1"
@@ -203,6 +204,13 @@ const chargedFee = (
     : {};
 };
 
+// Once a gasless row's receipt has been read for its charge, it stays read.
+const chargedFeeRead = (
+  entry: ActivityEntry,
+  outcome: ActivityOutcome,
+): Pick<ActivityEntry, "chargedFeeRead"> =>
+  entry.chargedFeeRead === true || outcome.chargedFeeRead === true ? { chargedFeeRead: true } : {};
+
 // Merges one reconciled outcome into a stored entry. Absent optional fields are
 // dropped rather than written as `undefined`, so the persisted record stays
 // JSON-clean and revalidates; a merge that would not revalidate is discarded.
@@ -218,6 +226,7 @@ const applyOutcome = (entry: ActivityEntry, outcome: ActivityOutcome): ActivityE
     entry.seenOnChain === true ? true : (outcome.seenOnChain ?? entry.seenOnChain);
   const next: ActivityEntry = {
     ...entry,
+    ...chargedFeeRead(entry, outcome),
     ...(failureNotice === undefined ? {} : { failureNotice }),
     ...recordedFee(entry, outcome),
     ...(finalizedOnL1 === undefined ? {} : { finalizedOnL1 }),

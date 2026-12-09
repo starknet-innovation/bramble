@@ -5,9 +5,10 @@
  * paymaster's forwarder returns what the real fee did not use, in the same
  * transaction (seen on mainnet: the account sends the forwarder the cap, the
  * forwarder pays its fee recipient and refunds the account the rest). Once the
- * row is first seen accepted, reconciliation reads its receipt and records
- * the charge in `userFee.amount` and the summary together. Anything the
- * receipt does not prove keeps the signed amount.
+ * row is seen accepted, reconciliation reads its receipt and records the
+ * charge in `userFee.amount` and the summary together. Anything the receipt
+ * does not prove keeps the signed amount; a failed or missing read is retried
+ * on a later pass until a receipt is found.
  */
 import { describe, expect, test } from "bun:test";
 import type { WalletPreferences } from "@bramble/settings/preferences";
@@ -157,7 +158,8 @@ const plainRow = (): ActivityEntry => {
 
 type EventsAnswer = Readonly<Record<string, readonly ReceiptEvent[]>> | "throws" | "absent";
 
-const harness = async (seed: ActivityEntry, answer: EventsAnswer) => {
+const harness = async (seed: ActivityEntry, first: EventsAnswer) => {
+  let answer = first;
   const activity = memoryActivityLog();
   await activity.replaceScope?.([seed], SCOPE);
   const reads: string[][] = [];
@@ -176,7 +178,7 @@ const harness = async (seed: ActivityEntry, answer: EventsAnswer) => {
       feeReads.push([...hashes]);
       return {};
     },
-    ...(answer === "absent"
+    ...(first === "absent"
       ? {}
       : {
           async getTransactionEvents({ hashes }: { readonly hashes: readonly string[] }) {
@@ -191,7 +193,10 @@ const harness = async (seed: ActivityEntry, answer: EventsAnswer) => {
     preferencesStore: { read: async () => preferences },
     runtimeRpc,
   };
-  return { activity, deps, feeReads, reads };
+  const answerWith = (next: EventsAnswer) => {
+    answer = next;
+  };
+  return { activity, answerWith, deps, feeReads, reads };
 };
 
 describe("reconciliation", () => {
@@ -233,6 +238,51 @@ describe("reconciliation", () => {
       expect(row?.userFee?.amount).toBe(CAP.toString());
       expect(row?.summary).toBe(gaslessFeeSummary(BASE, SIGNED));
     }
+  });
+
+  test("reads again after a failed or missing read, and stops once a receipt is found", async () => {
+    for (const miss of [{}, "throws"] as const) {
+      const { activity, answerWith, deps, reads } = await harness(gaslessRow(), miss);
+      await reconcileScope(deps, SCOPE, NOW, true);
+      expect((await activity.list())[0]?.chargedFeeRead).toBeUndefined();
+
+      answerWith({ "0xabc": REAL_EVENTS });
+      await reconcileScope(deps, SCOPE, NOW, true);
+      const row = (await activity.list())[0];
+      expect(row?.userFee?.amount).toBe(CHARGED.toString());
+      expect(row?.summary).toBe(`${BASE} (network fee 1.68 STRK)`);
+      expect(row?.chargedFeeRead).toBe(true);
+
+      await reconcileScope(deps, SCOPE, NOW, true);
+      expect(reads).toEqual([["0xabc"], ["0xabc"]]);
+    }
+  });
+
+  test("a receipt that proves no charge is read once and keeps the signed cap", async () => {
+    const { activity, deps, reads } = await harness(gaslessRow(), {
+      "0xabc": [transfer(ADDRESS, FORWARDER, CHARGED)],
+    });
+    await reconcileScope(deps, SCOPE, NOW, true);
+    await reconcileScope(deps, SCOPE, NOW, true);
+    const row = (await activity.list())[0];
+    expect(row?.userFee?.amount).toBe(CAP.toString());
+    expect(row?.chargedFeeRead).toBe(true);
+    expect(reads).toEqual([["0xabc"]]);
+  });
+
+  test("backfills the charge of a row no longer under observation", async () => {
+    const settled = gaslessRow({ finalizedOnL1: true, status: "accepted" });
+    const { activity, deps, reads } = await harness(settled, { "0xabc": REAL_EVENTS });
+    // The fast pass leaves a settled row alone; the slow pass backfills it.
+    await reconcileScope(deps, SCOPE, NOW, false);
+    expect(reads).toEqual([]);
+    await reconcileScope(deps, SCOPE, NOW, true);
+    const row = (await activity.list())[0];
+    expect(row?.userFee?.amount).toBe(CHARGED.toString());
+    expect(row?.chargedFeeRead).toBe(true);
+    expect(row?.finalizedOnL1).toBe(true);
+    await reconcileScope(deps, SCOPE, NOW, true);
+    expect(reads).toEqual([["0xabc"]]);
   });
 
   test("reads nothing for a row without a signed fee or one it did not submit", async () => {
