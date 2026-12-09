@@ -237,7 +237,11 @@ class Robot(
         typeSecret("Vault passphrase", PublicWallet.PASSPHRASE)
         typeSecret("Confirm passphrase", PublicWallet.PASSPHRASE)
         snapshot("passphrase")
-        tap(cta)
+        // The native fields can move the footer as the keyboard settles. Invoke the enabled
+        // Compose action directly so a coordinate tap cannot miss the submit button.
+        val submit = hasText(cta) and hasClickAction()
+        waitFor(submit)
+        rule.onNode(submit).assertIsEnabled().performSemanticsAction(SemanticsActions.OnClick)
     }
 
     fun reviewAndAdd(expectingShort: String?) {
@@ -253,7 +257,8 @@ class Robot(
      * selected automatically), and restores. No acknowledgement: the selection alone gates it.
      */
     fun findAndRestore(expectingShort: String) {
-        waitForText("Find your accounts", 20_000)
+        // The passphrase submit button has the same label as the discovery heading.
+        waitFor(hasText("Find your accounts") and !hasClickAction(), 120_000)
         waitFor(hasText("Search complete", substring = true), 120_000)
         snapshot("find-accounts")
         val row = hasText(expectingShort) and isToggleable()
