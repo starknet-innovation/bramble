@@ -67,6 +67,7 @@ export const handlerOver = async (store: KeyValueStore, options: Options) => {
     ...createWallet({ hasVault: !options.firstRun }),
     importSeedAccounts: service.importSeedAccounts,
     previewAccount: service.previewAccount,
+    previewPqAccount: service.previewPqAccount,
     previewStrk20ViewingPublicKey: service.previewStrk20ViewingPublicKey,
     readVault: service.readVault,
     recoverAccounts: service.recoverAccounts,
@@ -90,6 +91,8 @@ export const handlerOver = async (store: KeyValueStore, options: Options) => {
   };
   const handler = createMessageHandler(wallet, testExtension, {
     preferencesStore: createPreferencesStore({ store: createMemoryStore() }),
+    // This parity world contains ordinary accounts with no in-place PQ upgrades.
+    pqChain: async () => ({ status: "unprotected" }),
     runtimeRpc,
     session,
   });
