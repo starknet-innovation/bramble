@@ -148,9 +148,9 @@ const wallet = (signed: string[], protection: HarnessProtection) => ({
   async readPqState() {
     return pqState(protection);
   },
-  async recordPqSigner() {
-    return false;
-  },
+  // No recordPqSigner: the signing guard's background reconcile then stops before reading the
+  // chain. It would otherwise reach the blocked fetch and cool the mainnet endpoints down, so a
+  // later gasless read finds none available, depending on which ran first.
   async signAccountHash(input: { messageHash: string }) {
     signed.push(`pq:${input.messageHash}`);
     return ["0x1", "0x1", "0x1", "0x2"];
