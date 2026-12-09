@@ -112,10 +112,9 @@ export const startWalletUi = async (
   const cache: RenderData = emptyRenderCache();
   const heroWait = createHeroTotalWait({ paint: () => paint() });
   let privacy: ReturnType<typeof createPrivacyController>;
-  const ledgerSignMount = hiddenOverlayMount("ledger-sign-overlay");
   const ledgerSign = createLedgerSignRuntime({
     connector: ledgerConnector,
-    mount: ledgerSignMount,
+    mount: hiddenOverlayMount("ledger-sign-overlay"),
     onSignatureReported: transfer.markTransferLedgerAuthorized,
     status: () => cache.status,
     switchToSidePanel: () => wallet.setDisplay({ approvalSurface: "side-panel" }),
