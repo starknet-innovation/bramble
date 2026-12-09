@@ -193,7 +193,7 @@ export const createLedgerOnboardRuntime = (
     bindSelection();
     bindChooser();
     bindDevices();
-    deps.quantum?.bind(mount, () => controller.showChooser());
+    deps.quantum?.bind(mount, repaintChooser);
   };
 
   const bodyFor = (view: LedgerOnboardView): string => {
@@ -225,6 +225,12 @@ export const createLedgerOnboardRuntime = (
   };
 
   let current: LedgerOnboardView | null = null;
+  // Redraws the chooser only while it is the open view: a quantum creation that
+  // ends after the user moved to another route, or closed the sheet, must not
+  // bring the chooser back.
+  const repaintChooser = (): void => {
+    if (current?.kind === "chooser" && !mount.hidden) controller.showChooser();
+  };
   const render = (view: LedgerOnboardView | null): void => {
     current = view;
     if (!view) {
@@ -263,9 +269,7 @@ export const createLedgerOnboardRuntime = (
         ?.querySelector<HTMLButtonElement>("[data-connect-ledger]")
         ?.addEventListener("click", () => controller.start());
     },
-    repaintChooser() {
-      if (current?.kind === "chooser") controller.showChooser();
-    },
+    repaintChooser,
     start() {
       controller.start();
     },

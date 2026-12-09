@@ -138,9 +138,12 @@ export const createLedgerOnboardEntry = (deps: {
     networkId: () => ledgerSetup?.networkId ?? cache.status.networkId,
     // Dismissing the overlay drops the captured first-run passphrase so a
     // cancelled setup never leaves it sitting in memory (add-account has no
-    // stash, so this is a harmless no-op there).
+    // stash, so this is a harmless no-op there). It also ends the quantum
+    // switch's opening, so a protected-account creation still in flight can
+    // neither reopen the sheet nor open Deploy after the user closed it.
     onCancel: () => {
       ledgerSetup = null;
+      quantum.reset();
     },
     openImport,
     openImportSeed,

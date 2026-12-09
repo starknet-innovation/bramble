@@ -396,4 +396,27 @@ describe("Ledger onboarding runtime (DOM)", () => {
     h.runtime.repaintChooser();
     expect(h.mount.querySelector("[data-ledger-onboard-connect]")).not.toBeNull();
   });
+
+  test("the quantum switch's repaint never reopens a chooser the user left", () => {
+    let repaint: () => void = () => undefined;
+    const h = mountRuntime({
+      quantum: {
+        bind: (_mount, next) => {
+          repaint = next;
+        },
+        loadFlag: async () => false,
+        reset: () => undefined,
+        view: () => undefined,
+      },
+    });
+    h.runtime.startAddAccount();
+    const fromChooser = repaint;
+    click(h.mount, '[data-add-kind="ledger"]');
+    fromChooser();
+    expect(h.mount.querySelector("[data-ledger-onboard-connect]")).not.toBeNull();
+    expect(h.mount.querySelector("[data-add-kind]")).toBeNull();
+    click(h.mount, "[data-ledger-onboard-cancel]");
+    fromChooser();
+    expect(h.mount.hidden).toBe(true);
+  });
 });
