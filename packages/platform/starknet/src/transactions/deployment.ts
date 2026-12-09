@@ -46,7 +46,12 @@ import { BRAAVOS_DEPLOYMENT_UNSUPPORTED, refuseUndeployedBraavos } from "./braav
 
 export { UNDEPLOYED_BRAAVOS_REFUSAL } from "@bramble/wallet-model/account-families";
 export { requireLiveAuthorizableClass } from "./account-compatibility";
-export { refuseUndeployedBraavos, UndeployedBraavosError } from "./braavos-deployment-gate";
+export {
+  isDeployFirstAccount,
+  refuseUndeployedBraavos,
+  UndeployedBraavosError,
+  UndeployedPqAccountError,
+} from "./braavos-deployment-gate";
 export { isCompatibleAccountDeployed };
 
 /**

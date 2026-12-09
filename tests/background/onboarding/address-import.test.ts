@@ -328,13 +328,13 @@ describe("writing an account picked by its address", () => {
     }
   });
 
-  test("picks without an address skip the chain entirely", async () => {
+  test("plain Argent picks without an address skip the chain entirely", async () => {
     const { handler, seen } = harness(new Error("never read"));
     await expect(
       handler(
         {
           networkId: "SN_MAIN",
-          selections: [{ accountContractType: "openzeppelin", accountIndex: 0 }],
+          selections: [{ accountContractType: "argent", accountIndex: 0 }],
           type: "wallet.importOwnAccounts",
         },
         sender,

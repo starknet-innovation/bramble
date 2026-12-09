@@ -97,3 +97,29 @@ export const fakeKms = (validMnemonic = true) => ({
     });
   },
 });
+
+const PQ_LENGTHS = { 1: { key: 2, signature: 491 }, 2: { key: 29, signature: 60 } } as const;
+
+/**
+ * {@link fakeKms} plus post-quantum signers (issue 1140). Keys are distinct
+ * per scheme and ladder index; a signature's first felt is the signed hash, so
+ * a test can see what was signed. Not cryptography: shapes only.
+ */
+export const fakePqKms = (validMnemonic = true) => ({
+  ...fakeKms(validMnemonic),
+  async derivePqPublicKey(_mnemonic: string, scheme: 1 | 2, ladderIndex: number) {
+    return Array.from(
+      { length: PQ_LENGTHS[scheme].key },
+      (_, felt) => `0x${scheme}${ladderIndex.toString(16)}${(felt + 1).toString(16)}`,
+    );
+  },
+  async signPqHash(_mnemonic: string, scheme: 1 | 2, ladderIndex: number, messageHash: string) {
+    return [
+      messageHash,
+      ...Array.from(
+        { length: PQ_LENGTHS[scheme].signature - 1 },
+        (_, felt) => `0x5${scheme}${ladderIndex.toString(16)}${(felt + 1).toString(16)}`,
+      ),
+    ];
+  },
+});

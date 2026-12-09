@@ -32,7 +32,8 @@ import type { PaymasterHttp } from "../routing/paymaster-http";
 import { accountSignsGaslessV2, type GaslessAccountClass } from "./gasless-account";
 import { gaslessFeeCeiling } from "./gasless-ceiling";
 import { type GaslessRoute, gaslessRouteReady } from "./gasless-config";
-import { GaslessRefusal } from "./gasless-errors";
+import { GaslessRefusal, gaslessTypedDataRefusal } from "./gasless-errors";
+import { gaslessCapRaise, validateGaslessQuote } from "./gasless-pq-cap";
 import {
   type GaslessFeeOffer,
   gaslessBuildParams,
@@ -47,7 +48,7 @@ import {
   readGaslessTransactionHash,
 } from "./gasless-request";
 import { postGasless } from "./gasless-rpc";
-import { gaslessAuthorizationWindow, validateGaslessTypedData } from "./gasless-typed-data";
+import { gaslessAuthorizationWindow } from "./gasless-typed-data";
 
 /**
  * Seconds the execution window must still have when the signature is sent.
@@ -113,6 +114,7 @@ const heldOffer = async (input: {
   readonly http: PaymasterHttp;
   readonly kind: "deploy_and_invoke" | "invoke";
   readonly nowSeconds: number;
+  readonly postQuantum?: boolean;
   readonly spent: bigint;
   readonly url: string;
   readonly userAddress: string;
@@ -133,7 +135,8 @@ const heldOffer = async (input: {
   if (quote === null) {
     return null;
   }
-  const validated = validateGaslessTypedData({
+  const validated = validateGaslessQuote({
+    ...gaslessCapRaise(input.postQuantum, input.ceiling),
     accountAddress: input.userAddress,
     calls: input.calls,
     ceiling: input.ceiling,
@@ -170,7 +173,7 @@ const heldOffer = async (input: {
 };
 
 const collectOffers = async (input: {
-  readonly account: { readonly address: string };
+  readonly account: { readonly address: string; readonly postQuantum?: boolean };
   readonly calls: readonly Call[];
   readonly deployment: ReturnType<typeof gaslessDeploymentBody>;
   readonly http: PaymasterHttp;
@@ -234,6 +237,7 @@ const offerForListed = async (
     http: input.http,
     kind: input.kind,
     nowSeconds: input.nowSeconds,
+    ...(input.account.postQuantum === true ? { postQuantum: true } : {}),
     spent,
     url: input.route.url,
     userAddress: input.account.address,
@@ -296,33 +300,14 @@ export type GaslessSubmission = {
   };
 };
 
-const signedFelts = (
-  accountContractType: string,
-  signature: Awaited<ReturnType<StarkHashSigner>>,
-): readonly string[] => {
-  const serialized = serializeAccountSignature(
-    accountContractType as "argent" | "braavos" | "openzeppelin",
-    signature,
-  );
-  return serialized.map((part) => {
+const canonicalFelts = (felts: readonly string[]): readonly string[] =>
+  felts.map((part) => {
     const canonical = canonicalFelt(part);
     if (canonical === null || !isStarkFieldElement(canonical)) {
       throw new GaslessRefusal("unavailable");
     }
     return canonical;
   });
-};
-
-const refusalFor = (
-  reason: "calls" | "ceiling" | "forwarder" | "shape" | "window",
-): GaslessRefusal =>
-  new GaslessRefusal(
-    reason === "ceiling"
-      ? "above_ceiling"
-      : reason === "window"
-        ? "invalid_screening_transaction"
-        : "invalid_gasless_request",
-  );
 
 const prepareSubmission = async (
   input: Parameters<typeof submitReviewedGaslessInvoke>[0],
@@ -330,7 +315,7 @@ const prepareSubmission = async (
   readonly deployment: ReturnType<typeof gaslessDeploymentBody>;
   readonly params: ReturnType<typeof gaslessBuildParams>;
   readonly route: GaslessRoute & { readonly forwarder: string };
-  readonly validated: Extract<ReturnType<typeof validateGaslessTypedData>, { readonly ok: true }>;
+  readonly validated: Extract<ReturnType<typeof validateGaslessQuote>, { readonly ok: true }>;
 }> => {
   if (!gaslessRouteReady(input.route)) {
     throw new GaslessRefusal("unavailable");
@@ -374,10 +359,12 @@ const prepareSubmission = async (
   if (quote === null) {
     throw new GaslessRefusal("invalid_gasless_request");
   }
-  const validated = validateGaslessTypedData({
+  const ceiling = gaslessFeeCeiling(reference);
+  const validated = validateGaslessQuote({
+    ...gaslessCapRaise(input.account.postQuantum, ceiling, input.reviewed.amount),
     accountAddress: input.account.address,
     calls: input.calls,
-    ceiling: gaslessFeeCeiling(reference),
+    ceiling,
     chainId: input.route.chainId,
     forwarder: input.route.forwarder,
     gasToken: input.reviewed.tokenAddress,
@@ -387,7 +374,7 @@ const prepareSubmission = async (
     value: quote.typedData,
   });
   if (!validated.ok) {
-    throw refusalFor(validated.reason);
+    throw gaslessTypedDataRefusal(validated.reason);
   }
   if (validated.feeAmount > BigInt(input.reviewed.amount)) {
     throw new WalletError(REVIEWED_FEE_EXCEEDED);
@@ -421,6 +408,8 @@ export const submitReviewedGaslessInvoke = async (input: {
   readonly reviewed: GaslessFeeOffer;
   readonly route: GaslessRoute | null;
   readonly signHash: StarkHashSigner;
+  /** A protected account's full signer (issue 1140), used instead of `signHash`. */
+  readonly signAccountHash?: (messageHash: string) => Promise<readonly string[]>;
   /**
    * Runs after the window check and before execute. Used to persist the
    * outside-execution nonce. A throw here means execute was not posted.
@@ -440,10 +429,14 @@ export const submitReviewedGaslessInvoke = async (input: {
     validated.typedData as Parameters<typeof typedData.getMessageHash>[0],
     input.account.address,
   );
-  const signature = signedFelts(
-    input.account.accountContractType,
-    await input.signHash(messageHash),
-  );
+  const signature = input.signAccountHash
+    ? canonicalFelts(await input.signAccountHash(messageHash))
+    : canonicalFelts(
+        serializeAccountSignature(
+          input.account.accountContractType as "argent" | "braavos" | "openzeppelin",
+          await input.signHash(messageHash),
+        ),
+      );
   if (!input.isAuthorized()) {
     throw new WalletError("wallet locked");
   }

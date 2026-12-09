@@ -11,6 +11,7 @@ import { activeAccountContext } from "../runtime/runtime-state";
 import type { RuntimeResponse } from "../runtime/runtime-types";
 import { captureSessionAuthorization, type UnlockSession } from "../runtime/session";
 import { submitReviewedAccountDeployment } from "./deployment-ops";
+import { createdPqSigner, type PqDeploymentRpc, submitReviewedPqDeployment } from "./pq-deploy-ops";
 import {
   deploySponsorship,
   type SponsoredDeploymentDeps,
@@ -21,6 +22,7 @@ import type { WalletStatusReader } from "./wallet-reader";
 /** What the deploy handlers read; `WalletOpsDeps` satisfies it. */
 export type DeployAccountDeps = SponsoredDeploymentDeps & {
   readonly ledgerSignQueue?: LedgerSignQueue;
+  readonly pqDeploymentRpc?: PqDeploymentRpc;
   readonly session: UnlockSession;
   readonly wallet: WalletStatusReader;
 };
@@ -37,6 +39,16 @@ export const handleDeployAccount: DeployHandler = async (deps, message) => {
   const context = await activeAccountContext(deps.wallet, deps.session, deps.preferencesStore);
   if (context.error !== undefined) return { error: context.error };
   const authorized = captureSessionAuthorization(deps.session);
+  const pqSigner = await createdPqSigner(deps.wallet, context.account.id, context.vaultPassphrase);
+  if (pqSigner) {
+    return submitReviewedPqDeployment(deps, {
+      account: context.account,
+      isAuthorized: authorized.isCurrent,
+      ...(input.reviewedFee ? { reviewedFee: input.reviewedFee } : {}),
+      signer: pqSigner,
+      vaultPassphrase: context.vaultPassphrase,
+    });
+  }
   return submitReviewedAccountDeployment(deps, {
     account: context.account,
     isAuthorized: authorized.isCurrent,

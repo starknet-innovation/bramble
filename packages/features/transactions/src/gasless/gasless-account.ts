@@ -26,13 +26,30 @@ export type GaslessAccountClass = {
   readonly deployed: boolean;
   /** Live implementation class. Required for a deployed Braavos account. */
   readonly liveClassHash?: string;
+  /**
+   * The account signs post-quantum (issue 1140): its signing policy said so.
+   * Eligible whatever its stored class, and only on the path that raises the
+   * fee cap (`gasless-pq-cap`).
+   */
+  readonly postQuantum?: boolean;
 };
 
 /**
+ * How an account signs a gasless transaction, from its signing policy (issue
+ * 1140): "pq" raises the fee cap and uses the full signer, "blocked" offers
+ * no gasless fee, "stark" is the ordinary path.
+ */
+export type GaslessSigning = "blocked" | "pq" | "stark";
+
+/**
  * Whether this account may be offered a gasless fee. False for multisig,
- * read-only, unknown classes, Argent 0.3.x, and every Braavos account.
+ * read-only, unknown classes, Argent 0.3.x, and every Braavos account. A
+ * post-quantum account is judged by its family, not its stored class.
  */
 export const accountSignsGaslessV2 = (account: GaslessAccountClass): boolean => {
+  if (account.postQuantum === true) {
+    return account.accountContractType === "openzeppelin";
+  }
   if (
     account.accountContractType === "argent-multisig" ||
     account.accountContractType === "braavos"

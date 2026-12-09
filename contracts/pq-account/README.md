@@ -3,7 +3,7 @@
 > [!WARNING]
 > **Not for mainnet funds yet.** SLH-DSA with BLAKE2s is a non-standard instantiation that has
 > had no cryptographic review, and neither the account nor the verifiers have been audited.
-> Sepolia only until both are done (#1141).
+> The mainnet declaration is enabled in the wallet configuration. Review and audit are tracked in #1141.
 
 A Starknet account class whose transactions need a post-quantum signature, either together with
 the Stark ECDSA signature (hybrid, the default) or on its own (post-quantum only).
@@ -40,11 +40,12 @@ L2 gas for one `__validate__`, against the 100M cap (`test_gas`):
 
 | | Hybrid | Post-quantum only |
 |---|---:|---:|
-| SLH-DSA-BLAKE2s-128s (costliest of 300 sampled signatures) | 31,692,497 | 31,661,512 |
-| Falcon-512 (two keys measured) | 47,030,501–51,377,143 | 46,999,516–51,346,158 |
+| SLH-DSA-BLAKE2s-128s (costliest of 300 sampled signatures) | 31,693,197 | 31,662,212 |
+| OZ SHAKE Falcon-512 (reference fixture) | 31,318,200 | 31,287,215 |
 
-Falcon-512's cost varies with the key and signature; on Sepolia a Falcon-signed transfer
-validated at 51.3M.
+Krusty WASM 4.1.0 produced a second Falcon key and signature. Hybrid validation used
+31,313,510 L2 gas for that sample in Foundry. These measurements cover the validation call.
+The combined Bramble class is declared on [mainnet](https://voyager.online/class/0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754) and [Sepolia](https://sepolia.voyager.online/class/0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754).
 
 ## Security notes
 
@@ -82,6 +83,7 @@ Compiling the account tests needs about 7 GB of memory.
 
 - `crates/account` — the account contract and its tests.
 - `crates/slh_dsa_blake2s_128s` — the SLH-DSA-BLAKE2s-128s verifier (see its README).
-- `vendor/cairo-pq-verifiers` — OpenZeppelin's Falcon-512 verifier, pinned (see its README).
+- `vendor/oz-shake-verifier` — pinned OpenZeppelin Cairo Contracts SHAKE verifier used by the account.
+- `vendor/cairo-pq-verifiers` — benchmark sources and reference fixture generation.
 - `scripts/` — the Python SLH-DSA reference and the fixture generators. The two `fixtures.cairo`
   files are generated; regenerate rather than edit them.

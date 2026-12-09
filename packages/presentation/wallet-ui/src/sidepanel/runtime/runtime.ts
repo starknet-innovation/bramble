@@ -37,6 +37,7 @@ import { createPrivacyRuntimeClient } from "../journeys/privacy/privacy-runtime"
 import { createPrivacyUnlockClient } from "../journeys/privacy/privacy-unlock-runtime";
 import { createShadowAccountsRuntimeClient } from "../journeys/privacy/shadow-accounts-runtime";
 import { createExperimentalFeaturesClient } from "../journeys/settings/experimental-features-runtime";
+import { createQuantumProtectionClient } from "../journeys/settings/quantum-protection-runtime";
 import { createStakingRuntimeClient } from "../journeys/staking/staking-client";
 import { createStakingDirectoryRuntimeClient } from "../journeys/staking/staking-directory-client";
 import { createStakingPositionsRuntimeClient } from "../journeys/staking/staking-positions-client";
@@ -88,6 +89,7 @@ export const createSidepanelRuntime = (runtime?: RuntimeApi) => {
     ...createSidePanelNoticeClient(sendMessage),
     ...createShadowAccountsRuntimeClient(sendMessage),
     ...createExperimentalFeaturesClient(sendMessage),
+    ...createQuantumProtectionClient(sendMessage),
     ...createAccountRuntimeClient(sendMessage),
     ...createDeployRuntimeClient(sendMessage),
     ...createRecoveryRuntimeClient(sendMessage),

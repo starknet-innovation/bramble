@@ -11,8 +11,7 @@ openzeppelin_interfaces.workspace = true
 openzeppelin_introspection.workspace = true
 openzeppelin_upgrades.workspace = true
 openzeppelin_utils.workspace = true
-pqbench_interface.workspace = true
-pqbench_falcon_512 = { path = "../../vendor/cairo-pq-verifiers/crates/falcon_512" }
+oz_falcon = { path = "../../vendor/oz-shake-verifier" }
 bramble_slh_dsa_blake2s_128s = { path = "../slh_dsa_blake2s_128s" }
 
 [dev-dependencies]

@@ -70,7 +70,7 @@ const wallet = {
       importedSeeds: [],
       mnemonic: null,
       originGrants: [{ accountIds: [account.id], origin: ORIGIN }],
-      schemaVersion: 14 as const,
+      schemaVersion: 15 as const,
       multisigStrk20KeyConflicts: [],
       multisigStrk20ViewingKeys: [],
       shadowAccountScopes: [],

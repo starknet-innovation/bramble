@@ -89,6 +89,17 @@ export const reviewedCeiling = (approval: {
     : {}),
 });
 
+// A protected account's full signer, as the gasless lane takes it; nothing
+// for an ordinary account. Throws while its turn-on is pending.
+const protectedSignerField = async (context: {
+  readonly protectedSigner?: () => Promise<
+    ((messageHash: string) => Promise<readonly string[]>) | null
+  >;
+}): Promise<{ readonly signAccountHash?: (messageHash: string) => Promise<readonly string[]> }> => {
+  const signAccountHash = (await context.protectedSigner?.()) ?? null;
+  return signAccountHash === null ? {} : { signAccountHash };
+};
+
 /**
  * Submits the held calls on the lane the approval selected.
  */
@@ -104,7 +115,13 @@ export const submitHeldInvoke = async (input: {
     readonly reviewedDeploymentFee?: FeeEstimate;
     readonly reviewedFee?: FeeEstimate;
   };
-  readonly context: { readonly signHash: StarkHashSigner };
+  readonly context: {
+    /** A protected account's full signer, or null; see `strk20AccountContext`. */
+    readonly protectedSigner?: () => Promise<
+      ((messageHash: string) => Promise<readonly string[]>) | null
+    >;
+    readonly signHash: StarkHashSigner;
+  };
   readonly deps: InvokeExecuteDeps;
   readonly poolProof: ApprovalPayload["proof"];
   /** Site the outside-execution row is attributed to. Wallet sends use Bramble. */
@@ -149,6 +166,7 @@ export const submitHeldInvoke = async (input: {
   if (gaslessFee && prices) {
     return executeReviewedGasless({
       account: input.account,
+      ...(await protectedSignerField(input.context)),
       beforeExecute: async (signed) => {
         await recordRequiredRelaySignature(input.deps.relaySignatures, {
           account: {

@@ -13,6 +13,7 @@ export * from "./sidepanel/journeys/approvals/approval-cards";
 export * from "./sidepanel/journeys/collectibles/nft-send-view";
 export * from "./sidepanel/journeys/collectibles/nft-ui";
 export * from "./sidepanel/journeys/collectibles/nft-views";
+export { addAccountQuantumMarkup } from "./sidepanel/journeys/ledger/add-account-quantum";
 export * from "./sidepanel/journeys/ledger/onboard-views";
 export * from "./sidepanel/journeys/ledger/sign-session";
 export * from "./sidepanel/journeys/ledger/sign-views";
@@ -38,6 +39,8 @@ export * from "./sidepanel/journeys/send/send-views";
 export * from "./sidepanel/journeys/send/transfer-ui";
 /** Settings > Experimental features state, for the UI Lab checkpoint. */
 export type { ExperimentalFeaturesState } from "./sidepanel/journeys/settings/experimental-features-runtime";
+/** Quantum protection screen state, for UI Lab checkpoints (issue 1140). */
+export type { QuantumProtectionState } from "./sidepanel/journeys/settings/quantum-protection-ui";
 /** Staking screen state and bindings, for the UI Lab checkpoints. */
 export type { StakingState } from "./sidepanel/journeys/staking/staking-directory-client";
 /** Binds the staking list (paste, open, sort, more) against fixture state. */

@@ -12,6 +12,7 @@ import { readFile } from "node:fs/promises";
 import { migrateVault } from "@bramble/vault/migrations";
 import { CURRENT_SCHEMA_VERSION, isVaultV13, isVaultV14 } from "@bramble/vault/schema";
 import {
+  asV14,
   computeImportedVaultParity,
   computeVaultParity,
   VAULT_IMPORTED_FIXTURE_PATH,
@@ -33,8 +34,9 @@ describe("mobile vault parity", () => {
   test("the committed v13 vault is what the extension writes today", async () => {
     const fixture = await read<VaultParity>(VAULT_PARITY_FIXTURE_PATH);
     expect(fixture).toEqual(plain(await computeVaultParity(fixture.sealed)));
-    // The extension writes v14; wallet-core still reads v13, so this fixture stays at 13.
-    expect(CURRENT_SCHEMA_VERSION).toBe(14);
+    // The extension writes v15 (v14 plus post-quantum signers, which mobile does not read);
+    // wallet-core still reads v13, so this fixture stays at 13.
+    expect(CURRENT_SCHEMA_VERSION).toBe(15);
     expect(isVaultV13(fixture.payload)).toBe(true);
   });
 
@@ -75,7 +77,7 @@ describe("mobile vault parity", () => {
     const fixture = await read<VaultMigrationParity>(VAULT_FULL_FIXTURE_PATHS.migration);
     expect(fixture).toEqual(plain(await computeVaultMigrationParity(fixture)));
     expect(isVaultV13(fixture.input.payload)).toBe(true);
-    expect(migrateVault(fixture.input.payload)).toEqual(fixture.output.payload as never);
+    expect(asV14(migrateVault(fixture.input.payload))).toEqual(fixture.output.payload as never);
     expect(fixture.output.payload).not.toHaveProperty("accountProvenance");
   });
 });

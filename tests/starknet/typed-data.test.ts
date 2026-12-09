@@ -155,6 +155,29 @@ describe("provider bridge typed data", () => {
   });
 });
 
+test("maps a protected account's post-quantum signature at its exact length (issue 1140)", () => {
+  const pq = (count: number): string[] =>
+    Array.from({ length: count }, (_, i) => `0x${i.toString(16)}`);
+  const hybrid = ["1", "1", "0x1a", "0x2b", ...pq(491)];
+  const pqOnly = ["1", "2", ...pq(60)];
+  for (const signature of [hybrid, pqOnly]) {
+    expect(toProviderPayload({ ok: true, signature }, "wallet_signTypedData")).toEqual({
+      result: signature,
+    });
+  }
+  for (const signature of [
+    hybrid.slice(0, -1),
+    ["1", "3", ...pq(60)],
+    ["1", "2", "0x01", ...pq(59)],
+    ["1", "1", "0x0", "0x2b", ...pq(491)],
+    ["1", "1", "0x1a", "0x0", ...pq(491)],
+  ]) {
+    expect(toProviderPayload({ ok: true, signature }, "wallet_signTypedData")).toEqual({
+      error: unknownError(),
+    });
+  }
+});
+
 describe("wallet.signTypedData handler", () => {
   const contentSender: RuntimeSender = { id: "extension-id", url: "https://dapp.example/swap" };
   const vault = { accounts: [account], activeAccountId: account.id } as unknown as Vault;

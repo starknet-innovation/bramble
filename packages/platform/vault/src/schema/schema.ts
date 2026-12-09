@@ -24,20 +24,37 @@ import {
   hasValidShadowAccountScopes,
   type ShadowAccountScopeRef,
 } from "../accounts/shadow-account-scopes";
+import { type PqPendingActivations, type PqSigners, validPqState } from "./schema-pq";
 import { type AccountProvenance, validAccountProvenance } from "./schema-provenance";
 import { hasValidSeedBindings, type ImportedSeedRef } from "./schema-seeds";
-import type { OriginGrant, SigningKeyRef, VaultV1, VaultV2, VaultV3 } from "./schema-types";
+import type {
+  OriginGrant,
+  SigningKeyRef,
+  VaultV1,
+  VaultV2,
+  VaultV3,
+  VaultV4,
+  VaultV5,
+  VaultV6,
+  VaultV7,
+} from "./schema-types";
 
 /** Re-exports the imported-seed record type from its size-budget split. */
 export type { ImportedSeedRef } from "./schema-seeds";
 /** Re-exports the legacy type surface from its size-budget split. */
-export type { OriginGrant, SigningKeyRef, VaultV1, VaultV2, VaultV3 } from "./schema-types";
+export type {
+  OriginGrant,
+  SigningKeyRef,
+  VaultV1,
+  VaultV2,
+  VaultV3,
+  VaultV4,
+  VaultV5,
+  VaultV6,
+  VaultV7,
+} from "./schema-types";
 
-import {
-  type AccountSecretRef,
-  hasValidAccountSecretBindings,
-  isAccountSecretRef,
-} from "../accounts/account-secrets";
+import { hasValidAccountSecretBindings, isAccountSecretRef } from "../accounts/account-secrets";
 import {
   hasValidMultisigStrk20VaultData,
   type MultisigStrk20KeyConflict,
@@ -47,44 +64,7 @@ import {
  * Current schema. Version 14 records explicit origins; migration leaves older
  * accounts unknown. Earlier versions retain their pinned validators below.
  */
-export const CURRENT_SCHEMA_VERSION = 14;
-/**
- * Current encrypted vault schema. Optional account secrets are deliberately
- * separate from {@link AccountRef}: account metadata is safe to project to the
- * UI and granted origins, while this collection never leaves the privileged
- * encrypted-vault boundary. An account has no record until it retains an
- * optional secret.
- */
-export type VaultV4 = {
-  readonly accounts: readonly LegacyAccountRef[];
-  readonly accountSecrets: readonly AccountSecretRef[];
-  readonly activeAccountId: string | null;
-  readonly mnemonic: string | null;
-  readonly originGrants: readonly OriginGrant[];
-  readonly schemaVersion: 4;
-  readonly signingKeys: readonly SigningKeyRef[];
-};
-/**
- * Current encrypted vault schema. Version 5 makes every account identity and
- * public-key felt canonical so aliases cannot survive as distinct records.
- */
-export type VaultV5 = Omit<VaultV4, "schemaVersion"> & { readonly schemaVersion: 5 };
-/**
- * Current encrypted vault schema. Every account carries explicit contract
- * semantics; historical accounts migrate deterministically to OpenZeppelin.
- */
-export type VaultV6 = Omit<VaultV4, "accounts" | "schemaVersion"> & {
-  readonly accounts: readonly LegacyV6AccountRef[];
-  readonly schemaVersion: 6;
-};
-/**
- * Current encrypted vault schema. Argent accounts retain the exact deployment
- * salt so externally created accounts remain deployable at their real address.
- */
-export type VaultV7 = Omit<VaultV4, "accounts" | "schemaVersion"> & {
-  readonly accounts: readonly AccountRef[];
-  readonly schemaVersion: 7;
-};
+export const CURRENT_SCHEMA_VERSION = 15;
 /**
  * Legacy encrypted vault schema. Version 8 retains imported seeds so accounts
  * recovered from another wallet's phrase stay re-derivable and revealable; its
@@ -132,12 +112,19 @@ export type VaultV13 = Omit<VaultV12, "schemaVersion"> & {
   readonly schemaVersion: 13;
 };
 /** Alias for the latest supported vault schema. */
-export type Vault = VaultV14;
+export type Vault = VaultV15;
 
-/** Current vault; historical accounts retain missing (unknown) provenance. */
+/** Schema-v14 vault: historical accounts retain missing (unknown) provenance. */
 export type VaultV14 = Omit<VaultV13, "schemaVersion"> & {
   readonly schemaVersion: 14;
   readonly accountProvenance?: Readonly<Record<string, AccountProvenance>>;
+};
+
+/** Current vault: v14 plus post-quantum signers and pending turn-ons. */
+export type VaultV15 = Omit<VaultV14, "schemaVersion"> & {
+  readonly pqPending?: PqPendingActivations;
+  readonly pqSigners?: PqSigners;
+  readonly schemaVersion: 15;
 };
 
 const isStoredAccountId = (value: unknown, canonical: boolean): value is string =>
@@ -491,9 +478,17 @@ export const isVaultV13 = (value: unknown): value is VaultV13 => {
 };
 
 /** Validates the current schema without guessing origins for historical accounts. */
-export const isVaultV14 = (value: unknown): value is Vault => {
+export const isVaultV14 = (value: unknown): value is VaultV14 => {
   if (!isRecord(value) || value["schemaVersion"] !== 14) return false;
   const { accountProvenance, ...rest } = value;
   const previous = { ...rest, schemaVersion: 13 };
   return isVaultV13(previous) && validAccountProvenance(accountProvenance, previous.accounts);
+};
+
+/** Validates the current schema: v14 plus signers and pending turn-ons on protectable accounts. */
+export const isVaultV15 = (value: unknown): value is Vault => {
+  if (!isRecord(value) || value["schemaVersion"] !== 15) return false;
+  const { pqPending, pqSigners, ...rest } = value;
+  const previous = { ...rest, schemaVersion: 14 };
+  return isVaultV14(previous) && validPqState(pqSigners, pqPending, previous.accounts);
 };

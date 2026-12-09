@@ -83,7 +83,8 @@ test("fetches the signed flag document privately and fails closed on a foreign k
 
   const page = await extension.openExtensionPage("popup.html");
   expect(await sendRuntimeMessage(page, { type: "wallet.featureFlags" })).toEqual({
-    flags: { "swap.enabled": true },
+    // Every bundled flag is reported, quantum protection (issue 1140) bundled off.
+    flags: { "pq.accounts": false, "swap.enabled": true },
     killed: [],
     ok: true,
     overridable: [],

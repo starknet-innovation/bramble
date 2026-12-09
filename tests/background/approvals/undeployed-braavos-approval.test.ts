@@ -43,6 +43,7 @@ const estimate = (rpc: RuntimeRpc, account: AccountRef, signers: string[] = []) 
       account,
       calls: [CALL],
       preferences: defaultWalletPreferences(),
+      gaslessSigning: async () => "stark",
       signer: () => {
         signers.push("built");
         return async () => ({ publicKey: account.publicKeyX, r: "0x1", s: "0x2" });
