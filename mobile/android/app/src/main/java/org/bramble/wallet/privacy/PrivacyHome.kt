@@ -47,6 +47,7 @@ val WalletStore.privacyStatusText: String?
             PrivacyStatus.CURRENT -> null
             PrivacyStatus.REFRESHING -> PrivacyCopy.statusRefreshing
             PrivacyStatus.UNAVAILABLE -> PrivacyCopy.statusUnavailable
+            PrivacyStatus.OTHER_WALLET -> PrivacyCopy.otherWallet
         }
 
 /** `.hero-stale`: "Includes shielded balances" under the total, when the total counts any. */

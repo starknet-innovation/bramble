@@ -30,6 +30,7 @@ func mainnetAccountId(_ core: WalletCore) throws -> String {
 final class ScriptedPrivacyService: PrivacyTransport, RpcTransport, @unchecked Sendable {
     /// The status a POST gets once its script has run out: outside every real HTTP status class.
     private static let exhaustedStatus = 599
+    private static let getPublicKey = "0x1a35984e05126dbecb7c3bb9929e7dd9106d460c59b1633739a5c733a5fb13b"
 
     private let lock = NSLock()
     private var preflight: [(Int, Data)]
@@ -66,6 +67,11 @@ final class ScriptedPrivacyService: PrivacyTransport, RpcTransport, @unchecked S
         let id = request["id"] as? UInt64 ?? 0
         if request["method"] as? String == "starknet_chainId" {
             return #"{"jsonrpc":"2.0","id":\#(id),"result":"0x534e5f4d41494e"}"#
+        }
+        // The pool's `get_public_key` (wallet-core v0.15.0, audit A5): zero, so no other wallet
+        // registered and the read goes on to discovery.
+        if body.contains(Self.getPublicKey) {
+            return #"{"jsonrpc":"2.0","id":\#(id),"result":["0x0"]}"#
         }
         let fee = lock.withLock { fees.isEmpty ? "" : fees.removeFirst() }
         return fee.replacingOccurrences(of: "\"id\":0", with: "\"id\":\(id)")

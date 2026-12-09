@@ -5,6 +5,7 @@ import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import org.bramble.core.ActivityBook
 import org.bramble.core.ActivityEntry
+import org.bramble.core.ActivityMerge
 import org.bramble.core.ActivityView
 import org.bramble.core.BalanceOutcome
 import org.bramble.core.HistoryScan
@@ -16,6 +17,7 @@ import org.bramble.core.NetworkInfo
 import org.bramble.core.RpcLimits
 import org.bramble.core.RpcReply
 import org.bramble.core.RpcRequest
+import org.bramble.core.RpcResponse
 import org.bramble.core.ScanStep
 import org.bramble.core.TokenConfig
 import org.bramble.core.balanceJudge
@@ -95,11 +97,30 @@ internal class PortfolioReads(
                 val outcome = transport.perform(it)
                 val elapsedMs = (System.nanoTime() - started) / NANOS_PER_MS
                 if (!current()) return null
-                book.starkscanApply(target.accountId, net, target.tokens, outcome, target.now).also { view ->
-                    ReliabilityDiagnostics.recordExplorer(outcome, applied = view != null, elapsedMs = elapsedMs)
+                book.starkscanApply(target.accountId, net, target.tokens, outcome, target.now).also { merge ->
+                    ReliabilityDiagnostics.recordExplorer(outcome, applied = merge != null, elapsedMs = elapsedMs)
                 }
             }
-        return lane ?: scanHistory(book, target)
+        return lane?.let { finish(it, target.network) } ?: scanHistory(book, target)
+    }
+
+    /**
+     * A merge's status reads for new outgoing legs ([ActivityMerge.requests]), on the first verified
+     * endpoint; a failed POST is left out, and with no endpoint the rows merge without them.
+     */
+    private suspend fun finish(
+        merge: ActivityMerge,
+        network: NetworkInfo,
+    ): ActivityView {
+        val requests = merge.requests()
+        if (requests.isEmpty()) return merge.finish(emptyList())
+        val responses =
+            firstAnswer(network) { url ->
+                sendAll(requests, url).mapNotNull { reply ->
+                    reply.body?.takeIf { reply.status == 200.toUShort() }?.let { RpcResponse(reply.id, it) }
+                }
+            }
+        return merge.finish(responses.orEmpty())
     }
 
     /** The RPC history scan; an unavailable scan or no answering endpoint marks history unavailable. */
@@ -112,7 +133,7 @@ internal class PortfolioReads(
         val scan = runCatching { HistoryScan(target.accountId, net, target.tokens) }.getOrNull()
         val rows = scan?.let { firstAnswer(target.network) { url -> scanAt(it, url) } }
         return if (rows != null) {
-            book.scanApply(target.accountId, net, rows, target.now)
+            finish(book.scanApply(target.accountId, net, rows, target.now), target.network)
         } else {
             book.markUnavailable(target.accountId, net, target.now)
         }

@@ -13,7 +13,9 @@ import org.bramble.core.Strk20ProofException
 import org.bramble.core.Strk20ProofStep
 import org.bramble.core.WalletCore
 import org.bramble.core.supportedNetworks
+import org.bramble.wallet.privacy.PrivacyCopy
 import org.bramble.wallet.privacy.Strk20ProofDriver
+import org.bramble.wallet.privacy.strk20Message
 import org.bramble.wallet.security.DeviceClock
 import org.bramble.wallet.send.RpcEndpoint
 import org.bramble.wallet.send.SendDriver
@@ -78,6 +80,20 @@ class Strk20ProofDriverTest {
             fail("a registered account cannot register again")
         } catch (expected: Strk20ProofException.AlreadyRegistered) {
             assertTrue(node.posts.none { it.endsWith("/prover") })
+        }
+    }
+
+    @Test
+    fun anotherWalletsRegistrationIsRefused() {
+        val (core, account) = core()
+        // An owner other than this account: the pool answers its key with someone else's.
+        val node = Strk20Node(FixtureNode(deployed = true, funded = true), owner = "0x1")
+        try {
+            runBlocking { driver(node).prepare(core.prepareStrk20Registration(account)) }
+            fail("another wallet's registration is refused")
+        } catch (expected: Strk20ProofException.OtherWallet) {
+            assertTrue(node.posts.isEmpty())
+            assertEquals(PrivacyCopy.otherWalletAction, strk20Message(expected))
         }
     }
 }

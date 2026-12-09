@@ -146,6 +146,12 @@ private class DappInvokeFlow(
                 bridge.deliver(bridge.sink.decisions.invokeRefused(start))
             }
 
+            // ponytail: mobile never presents a multisig to a site (`setSelectedMultisig` is unset),
+            // so these are unreachable; refused until the dapp multisig lane gets its screens.
+            is DappInvokeStart.MultisigRead, is DappInvokeStart.MultisigProposal -> {
+                bridge.deliver(bridge.sink.deny(card))
+            }
+
             is DappInvokeStart.Plan -> {
                 store.plans += start.plan
                 driver =

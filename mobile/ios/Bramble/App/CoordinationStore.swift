@@ -143,7 +143,7 @@ final class CoordinationStore {
         case .networkUnavailable, nil:
             throw Refusal(message: Self.authorityUnverified)
         }
-        let record = try await work { try walletCore.addMultisig(read: read) }
+        let record = try await work { try walletCore.addMultisig(read: read, signers: nil) }
         await refresh()
         if read.status() == .undeployed { return "Undeployed multisig added · complete setup to deploy" }
         let matched = record.localSignerAccountIds.count

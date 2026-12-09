@@ -9,6 +9,14 @@ enum SendFailureText {
     /// for its code.
     static func message(_ failure: SendFailure) -> String {
         if failure.code == .deviceRefused { return FriendlyError.message(failure.detail ?? "signature-verify-failed") }
+        // The core words these from the failure's closed `detail` code; anything else is the default.
+        if failure.code == .gatewayRefused || failure.code == .recoveryRefused {
+            let detail = failure.detail ?? ""
+            let sentence = failure.code == .gatewayRefused
+                ? gatewayRefusalMessage(code: detail)
+                : recoveryRefusalMessage(reason: detail)
+            return sentence.map { SendCopy.failurePrefix + $0 } ?? SendCopy.failureDefault
+        }
         guard let reason = reason(failure.code) else { return SendCopy.failureDefault }
         return SendCopy.failurePrefix + reason
             .replacingOccurrences(of: "{hash}", with: failure.hash ?? "")
@@ -80,6 +88,23 @@ enum SendFailureText {
         case .accountGuardianUnsupported:
             SendCopy.failureAccountGuardianUnsupported
 
+        case .braavosDeployFirst, .braavosNotDeployable, .braavosClassUnrecognised, .braavosOwnerMismatch,
+            .braavosSignerListMalformed, .braavosStrongSigner:
+            braavosReason(code)
+
+        case .deploymentInProgress:
+            SendCopy.failureDeploymentInProgress
+
+        case .multisigAuthorityChanged:
+            SendCopy.failureMultisigAuthorityChanged
+
+        case .boundsOutOfRange, .nodeError, .locked, .signingFailed, .deviceRefused, .gatewayRefused, .recoveryRefused:
+            nil
+        }
+    }
+
+    private static func braavosReason(_ code: SendFailureCode) -> String? {
+        switch code {
         case .braavosDeployFirst:
             SendCopy.failureBraavosDeployFirst
 
@@ -98,7 +123,7 @@ enum SendFailureText {
         case .braavosStrongSigner:
             SendCopy.failureBraavosStrongSigner
 
-        case .boundsOutOfRange, .nodeError, .locked, .signingFailed, .deviceRefused:
+        default:
             nil
         }
     }

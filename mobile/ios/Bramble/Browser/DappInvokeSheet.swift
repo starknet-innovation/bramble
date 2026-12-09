@@ -20,7 +20,7 @@ struct DappInvokeSheet: View {
 
     var body: some View {
         DappApprovalSheet(card: card, title: DappCopy.invokeTitle) {
-            if case let .invoke(accountId, address, network, calls, flags) = card.kind {
+            if case let .invoke(accountId, address, network, calls, flags, _) = card.kind {
                 StatusLine(text: networkName(network))
                 Text(address).brambleText(BrambleTypeScale.mono, mono: true).textSelection(.enabled)
                 ForEach(Array(calls.enumerated()), id: \.offset) { _, call in StatusLine(text: call) }
@@ -86,6 +86,11 @@ struct DappInvokeSheet: View {
         switch bridge.sink.invoke(card, feeBalance: feeBalance) {
         case let .settled(replies):
             bridge.deliver(bridge.sink.finish(replies))
+
+        case .multisigRead, .multisigProposal:
+            // ponytail: mobile never presents a multisig to a site (`setSelectedMultisig` is unset),
+            // so these are unreachable; refused until the dapp multisig lane gets its screens.
+            bridge.deny(card)
 
         case let .plan(plan):
             store.plans.append(plan)

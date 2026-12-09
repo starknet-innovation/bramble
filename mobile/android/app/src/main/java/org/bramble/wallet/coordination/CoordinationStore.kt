@@ -190,7 +190,7 @@ class CoordinationStore(
             runCatching { readAuthority(raw.trim().lowercase(), info, chainPost) }
                 .getOrElse { throw Refusal("Enter a valid non-zero Starknet account address.") }
         authorityRefusal(read.status())?.let { throw it }
-        val record = work { core.addMultisig(read) }
+        val record = work { core.addMultisig(read, null) }
         refresh()
         return addedStatus(read.status(), record)
     }

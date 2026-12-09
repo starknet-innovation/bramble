@@ -227,7 +227,7 @@ final class DappRequestSink {
                 endpoint = bound
                 // No purpose comes with the read, so the endpoint proves the chain with its own probe.
                 let reply = await bound.exchange(id: id, body: body, purpose: .accountSigner, write: false)
-                guard case let .rpc(_, text, _) = reply else {
+                guard case let .rpc(_, text, _, _, _) = reply else {
                     step = session.answerSignRead(approvalId: card.id, id: id, body: "")
                     continue
                 }

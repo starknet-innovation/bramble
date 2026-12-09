@@ -20,18 +20,22 @@ extension PortfolioStore {
         let tokens = preferences.tracked(network: net).map(\.token)
         if tokens.isEmpty {
             activityView = activity.scanApply(accountId: scope.accountId, network: net, rows: [], nowMs: now)
+                .finish(responses: [])
         } else if let view = await starkscan(scope: scope, tokens: tokens, now: now, generation: generation) {
             activityView = view
         } else {
             guard generation == self.generation else { return }
             let scanned = await scan(scope: scope, tokens: tokens)
             guard generation == self.generation else { return }
-            activityView = switch scanned {
+            switch scanned {
             case let .answered(rows):
-                activity.scanApply(accountId: scope.accountId, network: net, rows: rows, nowMs: now)
+                let merge = activity.scanApply(accountId: scope.accountId, network: net, rows: rows, nowMs: now)
+                let view = await finish(merge, on: scope.network)
+                guard generation == self.generation else { return }
+                activityView = view
 
             case .unanswered:
-                activity.markUnavailable(accountId: scope.accountId, network: net, nowMs: now)
+                activityView = activity.markUnavailable(accountId: scope.accountId, network: net, nowMs: now)
             }
         }
         guard generation == self.generation else { return }
@@ -110,15 +114,31 @@ extension PortfolioStore {
         let outcome = await transport.perform(request)
         let elapsed = started.duration(to: .now)
         guard generation == self.generation else { return nil }
-        let view = activity.starkscanApply(
+        let merge = activity.starkscanApply(
             accountId: scope.accountId,
             network: net,
             tracked: tokens,
             outcome: outcome,
             nowMs: now
         )
-        ReliabilityDiagnostics.shared.recordExplorer(outcome, applied: view != nil, elapsed: elapsed)
-        return view
+        ReliabilityDiagnostics.shared.recordExplorer(outcome, applied: merge != nil, elapsed: elapsed)
+        guard let merge else { return nil }
+        return await finish(merge, on: scope.network)
+    }
+
+    // A merge's status reads for new outgoing legs (`ActivityMerge.requests`), on the first verified
+    // endpoint; a failed POST is left out, and with no endpoint the rows merge without them.
+    private func finish(_ merge: ActivityMerge, on network: NetworkInfo) async -> ActivityView {
+        let requests = merge.requests()
+        guard !requests.isEmpty else { return merge.finish(responses: []) }
+        let endpoints = endpoints
+        let responses = await endpoints.firstAnswer(on: network) { url in
+            await endpoints.send(requests, to: url).compactMap { reply -> RpcResponse? in
+                guard reply.status == PortfolioEndpoints.httpOK, let body = reply.body else { return nil }
+                return RpcResponse(id: reply.id, body: body)
+            }
+        } ?? []
+        return merge.finish(responses: responses)
     }
 
     // The RPC scan, replayed from the start on the next verified endpoint after a transport

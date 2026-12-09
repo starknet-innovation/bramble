@@ -15,6 +15,9 @@ import org.bramble.core.HttpOutcome
 import org.bramble.core.NetworkId
 import org.bramble.core.PrivacyReply
 import org.bramble.core.RecoverySelection
+import org.bramble.core.Strk20CallSetPreparation
+import org.bramble.core.Strk20Progress
+import org.bramble.core.Strk20SpendException
 import org.bramble.core.Strk20SpendKind
 import org.bramble.core.Strk20SpendReview
 import org.bramble.core.Strk20SpendSessionInterface
@@ -248,6 +251,10 @@ private class HandedOff(
             ULong.MAX_VALUE,
             1_024uL,
         )
+
+    override fun progress(): Strk20Progress? = null
+
+    override fun confirmMultisig(): Strk20CallSetPreparation = throw Strk20SpendException.ReviewChanged()
 
     override fun cancel(): Boolean {
         cancelled = true
