@@ -112,10 +112,12 @@ const scanPqScheme = async (
 
 /**
  * The created protected accounts at one index that the chain shows deployed
- * or funded. Bounded: two previews and at most two chain reads per scheme.
- * A deployed address the post-quantum class no longer runs is not listed,
- * since the wallet could not sign for it. Empty where the network has no
- * post-quantum class or Krusty no post-quantum signer.
+ * or funded. Bounded: one preview and at most two chain reads per address,
+ * two addresses (four on Sepolia, with the previous class), read concurrently
+ * and listed in a fixed order. A deployed address the post-quantum class no
+ * longer runs is not listed, since the wallet could not sign for it. Empty
+ * where the network has no post-quantum class or Krusty no post-quantum
+ * signer.
  */
 export const scanPqRecoveryIndex = async (
   deps: PqDiscoveryDeps,
@@ -127,30 +129,17 @@ export const scanPqRecoveryIndex = async (
   const pqClass = pqAccountClassHash(input.networkId);
   const preview = deps.wallet.previewPqAccount;
   if (pqClass === null || preview === undefined) return [];
-  const found: RecoveryAccountCandidate[] = [];
-  for (const addressScheme of PQ_CREATION_SCHEMES) {
-    const scan = { pqClass, preview, rpcUrls };
-    const candidate = await scanPqScheme(
-      deps,
-      scan,
-      { ...input, accountIndex },
-      addressScheme,
-      tokens,
-    );
-    if (candidate) found.push(candidate);
-    if (input.networkId === "SN_SEPOLIA") {
-      const legacy = await scanPqScheme(
-        deps,
-        scan,
-        { ...input, accountIndex },
-        addressScheme,
-        tokens,
-        true,
-      );
-      if (legacy) found.push(legacy);
-    }
-  }
-  return found;
+  const scan = { pqClass, preview, rpcUrls };
+  const coordinate = { ...input, accountIndex };
+  const found = await Promise.all(
+    PQ_CREATION_SCHEMES.flatMap((addressScheme) => [
+      scanPqScheme(deps, scan, coordinate, addressScheme, tokens),
+      ...(input.networkId === "SN_SEPOLIA"
+        ? [scanPqScheme(deps, scan, coordinate, addressScheme, tokens, true)]
+        : []),
+    ]),
+  );
+  return found.filter((candidate) => candidate !== null);
 };
 
 // "Undeployed" accepts a pick at its creation signer with no chain signer to

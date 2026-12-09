@@ -122,13 +122,21 @@ describe("scanning for created protected accounts", () => {
     expect(await scanPqRecoveryIndex(deps({ deployed: [slh] }, calls), input, 2, [], [])).toEqual(
       [],
     );
-    expect(calls).toEqual([
-      "preview:1:2",
-      `chain:${slh}`,
-      "preview:1:2:legacy",
-      "preview:2:2",
-      "preview:2:2:legacy",
-    ]);
+    // The addresses are read concurrently, so only the set of reads is fixed.
+    expect([...calls].sort()).toEqual(
+      [
+        "preview:1:2",
+        `chain:${slh}`,
+        "preview:1:2:legacy",
+        "preview:2:2",
+        "preview:2:2:legacy",
+      ].sort(),
+    );
+  });
+
+  test("lists what it finds in scheme order", async () => {
+    const found = await scanPqRecoveryIndex(deps({ funded: [falcon, slh] }), input, 2, [], []);
+    expect(found.map((entry) => entry.account.address)).toEqual([slh, falcon]);
   });
 
   test("scans both mainnet schemes and skips the historical Sepolia class", async () => {
