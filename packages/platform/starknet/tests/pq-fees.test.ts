@@ -6,6 +6,7 @@
 import { describe, expect, test } from "bun:test";
 import { pqAccountDeployment, withPqDeployBounds } from "@bramble/starknet/post-quantum-account";
 import { submitPqDeployment } from "@bramble/starknet/pq-deployment";
+import { IndeterminateRpcWriteError } from "@bramble/starknet/provider";
 import type { Account, RpcProvider } from "starknet";
 import { estimateExactInvokeFee } from "../src/rpc/invoke-fee";
 
@@ -82,5 +83,81 @@ describe("protected account deployment", () => {
           }) as unknown as RpcProvider,
       ),
     ).rejects.toThrow();
+  });
+
+  // A node that estimates and accepts the deploy, replying `reply(signed)`.
+  const acceptingNode = (seen: { signed?: string }, reply: (signed?: string) => unknown) => {
+    const implementations = {
+      async deployAccount() {
+        return {
+          contract_address: deployment.contractAddress,
+          transaction_hash: reply(seen.signed),
+        };
+      },
+      async getEstimateFee() {
+        return [
+          {
+            l1_data_gas_consumed: "0xa",
+            l1_data_gas_price: "0x2",
+            l1_gas_consumed: "0x0",
+            l1_gas_price: "0x2",
+            l2_gas_consumed: "0x3e8",
+            l2_gas_price: "0x1",
+            overall_fee: "0x3fc",
+            unit: "FRI",
+          },
+        ];
+      },
+    };
+    const responses: Readonly<Record<string, unknown>> = {
+      getChainId: "0x534e5f5345504f4c4941",
+      getNonceForAddress: "0x0",
+      specVersion: "0.8.1",
+    };
+    const channel = new Proxy(implementations, {
+      get(target, property, receiver) {
+        if (Reflect.has(target, property)) return Reflect.get(target, property, receiver);
+        if (typeof property === "symbol") return undefined;
+        return async () => responses[String(property)];
+      },
+    });
+    return () =>
+      ({
+        channel,
+        getChainId: async () => "0x534e5f5345504f4c4941",
+      }) as unknown as RpcProvider;
+  };
+  const signing = (seen: { signed?: string }) => {
+    const record = seen;
+    return {
+      ...input,
+      reviewedFee: { overallFee: "999999999999999999", unit: "FRI" },
+      signAccountHash: async (messageHash: string) => {
+        record.signed = messageHash;
+        return ["1", "1", "0x1", "0x2"];
+      },
+    };
+  };
+
+  test("returns the hash it signed when the node names it", async () => {
+    const seen: { signed?: string } = {};
+    const hash = await submitPqDeployment(
+      signing(seen),
+      ["http://node"],
+      acceptingNode(seen, (signed) => signed),
+    );
+    expect(seen.signed).toBeDefined();
+    expect(hash).toBe(seen.signed as string);
+  });
+
+  test("a reply naming another hash is indeterminate, never this deployment", async () => {
+    const seen: { signed?: string } = {};
+    await expect(
+      submitPqDeployment(
+        signing(seen),
+        ["http://node"],
+        acceptingNode(seen, () => "0x777"),
+      ),
+    ).rejects.toBeInstanceOf(IndeterminateRpcWriteError);
   });
 });

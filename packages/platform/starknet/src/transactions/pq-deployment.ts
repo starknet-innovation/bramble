@@ -25,7 +25,7 @@ import {
   type FeeEstimate,
   reviewedSpendFor,
 } from "../rpc/fee-bounds";
-import { acceptedRpcWriteHash, withRpcFallback, withRpcWrite } from "../rpc/provider";
+import { matchingAcceptedRpcWriteHash, withRpcFallback, withRpcWrite } from "../rpc/provider";
 import { REVIEWED_DEPLOYMENT_FEE_EXCEEDED, REVIEWED_DEPLOYMENT_FEE_REQUIRED } from "./deployment";
 
 /** A new protected account: its record, class and post-quantum signer. */
@@ -91,7 +91,8 @@ export const estimatePqDeploymentFee = (
 
 /**
  * Deploys a new protected account within `reviewedFee`. Returns the accepted
- * transaction hash; refuses before signing when the fee was not reviewed, has
+ * transaction hash, which must be the hash the vault signed (any other reply
+ * is indeterminate, never recorded as this deployment); refuses before signing when the fee was not reviewed, has
  * outrun the review, or `isAuthorized` (the session that reviewed it) no
  * longer holds right before signing and sending. The signer is expected to
  * recheck it once signing finishes, since that takes seconds.
@@ -112,11 +113,18 @@ export const submitPqDeployment = (
       if (!input.reviewedFee) {
         throw new WalletError(REVIEWED_DEPLOYMENT_FEE_REQUIRED);
       }
+      // The hash the vault signed: the node's reply must name it, as the
+      // ordinary deploy's must, or the outcome is indeterminate.
+      let signedHash: string | undefined;
       const starknetAccount = pqStarknetAccount(
         provider,
         input.account.address,
         input.account.publicKeyX,
-        input.signAccountHash,
+        async (messageHash) => {
+          const signed = await input.signAccountHash(messageHash);
+          signedHash = messageHash;
+          return signed;
+        },
       );
       const estimate = await raisedEstimate(starknetAccount, input);
       const authorized = authorizedSpendFor(estimate, "standard");
@@ -130,7 +138,7 @@ export const submitPqDeployment = (
         resourceBounds: estimate.resourceBounds,
         tip: "0x0",
       } as Parameters<Account["deployAccount"]>[1]);
-      return acceptedRpcWriteHash(submitted.transaction_hash);
+      return matchingAcceptedRpcWriteHash(submitted.transaction_hash, signedHash);
     },
     makeProvider,
   );
