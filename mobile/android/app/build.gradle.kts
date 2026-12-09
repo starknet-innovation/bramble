@@ -19,7 +19,7 @@ val multisigFixture: File = rootDir.resolve("../core/tests/fixtures/extension-mu
 val ledgerFixture: File = rootDir.resolve("../core/tests/fixtures/extension-ledger.jsonl")
 // Argent Multisig 0.2's CASM as Argent publishes it (sha256 ca265846…), cut to the three fields the
 // core hashes against the pin; FixtureNode answers starknet_getCompiledCasm with it.
-val multisigCasm: File = rootDir.resolve("../core/tests/fixtures/argent-multisig-0.2.0-casm.json")
+val multisigCasm: File = rootDir.resolve("../core/tests/fixtures/argent-multisig-0.2.0.casm")
 val brambleRes = layout.buildDirectory.dir("generated/bramble-res")
 val brambleAssets = layout.buildDirectory.dir("generated/bramble-assets")
 val brambleTestAssets = layout.buildDirectory.dir("generated/bramble-test-assets")

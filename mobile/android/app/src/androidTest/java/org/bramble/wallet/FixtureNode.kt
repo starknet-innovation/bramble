@@ -148,7 +148,7 @@ class FixtureNode(
             InstrumentationRegistry
                 .getInstrumentation()
                 .context.assets
-                .open("argent-multisig-0.2.0-casm.json")
+                .open("argent-multisig-0.2.0.casm")
                 .bufferedReader()
                 .use { it.readText() }
         }
