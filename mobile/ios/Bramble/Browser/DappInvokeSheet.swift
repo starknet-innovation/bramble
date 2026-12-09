@@ -88,9 +88,8 @@ struct DappInvokeSheet: View {
             bridge.deliver(bridge.sink.finish(replies))
 
         case .multisigRead, .multisigProposal:
-            // ponytail: mobile never presents a multisig to a site (`setSelectedMultisig` is unset),
-            // so these are unreachable; refused until the dapp multisig lane gets its screens.
-            bridge.deny(card)
+            // Only for a presented multisig's card, which the sink declines on arrival.
+            break
 
         case let .plan(plan):
             store.plans.append(plan)

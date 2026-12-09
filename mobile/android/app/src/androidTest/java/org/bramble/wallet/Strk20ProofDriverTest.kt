@@ -84,7 +84,7 @@ class Strk20ProofDriverTest {
     }
 
     @Test
-    fun anotherWalletsRegistrationIsRefused() {
+    fun otherWalletRegistrationRefused() {
         val (core, account) = core()
         // An owner other than this account: the pool answers its key with someone else's.
         val node = Strk20Node(FixtureNode(deployed = true, funded = true), owner = "0x1")

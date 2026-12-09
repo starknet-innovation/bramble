@@ -48,6 +48,23 @@ final class PrivacyModelTests: XCTestCase {
         XCTAssertNil(model.state)
     }
 
+    func testAnotherWalletsPoolKeyEndsTheReadAsOtherWalletBeforeDiscovery() async throws {
+        let service = ScriptedPrivacyService(script: try script("one-token"), poolKey: "0x7")
+        let model = PrivacyModel()
+        let core = try unlockedCore()
+        try await model.refresh(
+            core: core,
+            network: mainnet(),
+            accountId: mainnetAccountId(core),
+            rpc: service,
+            transports: (service, service)
+        )
+        XCTAssertEqual(model.reading, .otherWallet)
+        XCTAssertNil(model.state)
+        XCTAssertTrue(service.bodies.isEmpty, "no request carries the viewing key")
+        XCTAssertEqual(privacyStatus(network: .mainnet, reading: model.reading), .otherWallet)
+    }
+
     func testALockedCoreNeverStartsARead() async throws {
         let core = try unlockedCore()
         let accountId = try mainnetAccountId(core)

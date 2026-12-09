@@ -89,6 +89,10 @@ final class PrivacyModel {
         if case let .finished(state) = step {
             self.state = state
             reading = .settled(registration: state.registration)
+        } else if case .failed(.otherWallet) = step {
+            // Another wallet registered the account: a final answer, recorded even on a quiet read.
+            self.state = nil
+            reading = .otherWallet
         } else if !quiet {
             reading = .failed
         }

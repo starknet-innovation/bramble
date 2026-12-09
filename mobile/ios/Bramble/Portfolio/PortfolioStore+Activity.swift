@@ -30,8 +30,7 @@ extension PortfolioStore {
             switch scanned {
             case let .answered(rows):
                 let merge = activity.scanApply(accountId: scope.accountId, network: net, rows: rows, nowMs: now)
-                let view = await finish(merge, on: scope.network)
-                guard generation == self.generation else { return }
+                guard let view = await finish(merge, on: scope.network, generation: generation) else { return }
                 activityView = view
 
             case .unanswered:
@@ -123,12 +122,13 @@ extension PortfolioStore {
         )
         ReliabilityDiagnostics.shared.recordExplorer(outcome, applied: merge != nil, elapsed: elapsed)
         guard let merge else { return nil }
-        return await finish(merge, on: scope.network)
+        return await finish(merge, on: scope.network, generation: generation)
     }
 
     // A merge's status reads for new outgoing legs (`ActivityMerge.requests`), on the first verified
-    // endpoint; a failed POST is left out, and with no endpoint the rows merge without them.
-    private func finish(_ merge: ActivityMerge, on network: NetworkInfo) async -> ActivityView {
+    // endpoint; a failed POST is left out, and with no endpoint the rows merge without them. `nil`,
+    // with nothing written, when a lock or scope change overtook the reads.
+    private func finish(_ merge: ActivityMerge, on network: NetworkInfo, generation: Int) async -> ActivityView? {
         let requests = merge.requests()
         guard !requests.isEmpty else { return merge.finish(responses: []) }
         let endpoints = endpoints
@@ -138,6 +138,7 @@ extension PortfolioStore {
                 return RpcResponse(id: reply.id, body: body)
             }
         } ?? []
+        guard generation == self.generation else { return nil }
         return merge.finish(responses: responses)
     }
 

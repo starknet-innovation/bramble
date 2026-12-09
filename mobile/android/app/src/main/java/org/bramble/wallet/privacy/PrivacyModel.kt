@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Job
 import org.bramble.core.NetworkInfo
+import org.bramble.core.PrivacyFailure
 import org.bramble.core.PrivacyReading
 import org.bramble.core.PrivacyState
 import org.bramble.core.PrivacyStep
@@ -104,6 +105,10 @@ class PrivacyModel {
         if (step is PrivacyStep.Finished) {
             state = step.state
             reading = PrivacyReading.Settled(step.state.registration)
+        } else if ((step as? PrivacyStep.Failed)?.failure == PrivacyFailure.OTHER_WALLET) {
+            // Another wallet registered the account: a final answer, recorded even on a quiet read.
+            state = null
+            reading = PrivacyReading.OtherWallet
         } else if (!quiet) {
             reading = PrivacyReading.Failed
         }

@@ -73,7 +73,7 @@ internal class PortfolioReads(
 
     /**
      * The scope's activity: Starkscan when the core permits and it answers, else the RPC scan with
-     * failover. Null only when [current] reports a lock overtook the Starkscan read; nothing is
+     * failover. Null when [current] reports a lock overtook a read; nothing is
      * applied to [book] then.
      */
     suspend fun activityView(
@@ -101,39 +101,45 @@ internal class PortfolioReads(
                     ReliabilityDiagnostics.recordExplorer(outcome, applied = merge != null, elapsedMs = elapsedMs)
                 }
             }
-        return lane?.let { finish(it, target.network) } ?: scanHistory(book, target)
+        return if (lane != null) finish(lane, target.network, current) else scanHistory(book, target, current)
     }
 
     /**
      * A merge's status reads for new outgoing legs ([ActivityMerge.requests]), on the first verified
-     * endpoint; a failed POST is left out, and with no endpoint the rows merge without them.
+     * endpoint; a failed POST is left out, and with no endpoint the rows merge without them. Null,
+     * with nothing written, when [current] reports a lock overtook the reads.
      */
     private suspend fun finish(
         merge: ActivityMerge,
         network: NetworkInfo,
-    ): ActivityView {
+        current: () -> Boolean,
+    ): ActivityView? {
         val requests = merge.requests()
-        if (requests.isEmpty()) return merge.finish(emptyList())
         val responses =
-            firstAnswer(network) { url ->
-                sendAll(requests, url).mapNotNull { reply ->
-                    reply.body?.takeIf { reply.status == 200.toUShort() }?.let { RpcResponse(reply.id, it) }
-                }
+            if (requests.isEmpty()) {
+                emptyList()
+            } else {
+                firstAnswer(network) { url ->
+                    sendAll(requests, url).mapNotNull { reply ->
+                        reply.body?.takeIf { reply.status == 200.toUShort() }?.let { RpcResponse(reply.id, it) }
+                    }
+                }.orEmpty()
             }
-        return merge.finish(responses.orEmpty())
+        return if (current()) merge.finish(responses) else null
     }
 
     /** The RPC history scan; an unavailable scan or no answering endpoint marks history unavailable. */
     private suspend fun scanHistory(
         book: ActivityBook,
         target: ActivityTarget,
-    ): ActivityView {
+        current: () -> Boolean,
+    ): ActivityView? {
         val net = target.network.network
         // CoreException from the constructor or `finish()` marks history unavailable (iOS `try?`).
         val scan = runCatching { HistoryScan(target.accountId, net, target.tokens) }.getOrNull()
         val rows = scan?.let { firstAnswer(target.network) { url -> scanAt(it, url) } }
         return if (rows != null) {
-            finish(book.scanApply(target.accountId, net, rows, target.now), target.network)
+            finish(book.scanApply(target.accountId, net, rows, target.now), target.network, current)
         } else {
             book.markUnavailable(target.accountId, net, target.now)
         }
