@@ -52,29 +52,34 @@ final class PrivacyModel {
     }
 
     /// Reads registration, private totals and the pool fee for one account record. An unrouted network
-    /// (Sepolia, or any OHTTP network) settles as `unconfigured` without creating a plan.
+    /// (Sepolia, or any OHTTP network) settles as `unconfigured` without creating a plan. The read
+    /// covers `preferences`' tracked tokens and the curated untracked ones, and tracks a curated
+    /// token held privately (`trackPrivatelyHeldTokens`). True when it finished, so the caller
+    /// saves the preferences.
+    @discardableResult
     func refresh(
         core: WalletCore,
         network: NetworkInfo,
         accountId: String,
+        preferences: TokenPreferences,
         rpc: RpcTransport,
         transports: (privacy: PrivacyTransport, rpc: RpcTransport)? = nil,
         quiet: Bool = false
-    ) async {
+    ) async -> Bool {
         // A quiet re-read (the settle poll) keeps the reading on screen and applies only a success,
         // as the extension's settle poll does. It skips while an ordinary read is loading, which
         // it would otherwise discard and leave the reading at loading.
-        if quiet, reading == .loading { return }
+        if quiet, reading == .loading { return false }
         if quiet { cancelRead() } else { clear() }
         let started = generation
         scope = (network.network, accountId)
         guard privacyConfigured(network: network.network) else {
             reading = .unconfigured
-            return
+            return false
         }
-        guard let prepared = try? core.preparePrivacyRead(accountId: accountId) else {
+        guard let prepared = try? core.preparePrivacyRead(accountId: accountId, preferences: preferences) else {
             if !quiet { reading = .failed }
-            return
+            return false
         }
         plan = prepared
         if !quiet { reading = .loading }
@@ -83,18 +88,21 @@ final class PrivacyModel {
         let work = Task { try? await driver.run() }
         task = work
         let step = await work.value
-        guard started == generation else { return }
+        guard started == generation else { return false }
         self.plan = nil
         task = nil
         if case let .finished(state) = step {
             self.state = state
             reading = .settled(registration: state.registration)
-        } else if case .failed(.otherWallet) = step {
+            return true
+        }
+        if case .failed(.otherWallet) = step {
             // Another wallet registered the account: a final answer, recorded even on a quiet read.
             self.state = nil
             reading = .otherWallet
         } else if !quiet {
             reading = .failed
         }
+        return false
     }
 }

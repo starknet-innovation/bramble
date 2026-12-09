@@ -39,6 +39,7 @@ import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.TaskList
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.portfolio.tokensChanged
 import org.bramble.wallet.refreshBalances
 import org.bramble.wallet.send.RpcEndpoint
 import org.bramble.wallet.strkFunded
@@ -144,7 +145,9 @@ suspend fun WalletStore.refreshPrivacy(quiet: Boolean = false) {
         privacy.reset()
     } else {
         privacy.retain(network, account.id)
-        privacy.refresh(walletCore, networkInfo, account.id, quiet)
+        val finished = privacy.refresh(walletCore, networkInfo, account.id, portfolio.preferences, quiet)
+        // A finished read may have tracked a privately held curated token: save and redraw Home.
+        if (finished) portfolio.tokensChanged()
     }
     portfolio.setPrivacy(privacy.reading, privacy.state)
 }
