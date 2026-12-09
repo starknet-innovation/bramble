@@ -2,10 +2,12 @@
  * Issue 1135: a browser that never answers `getDevices()` left the side panel
  * on "Finding your Ledger" with nothing sent to the device. The granted-device
  * lookup is bounded, and no answer reads as no granted device, so the panel
- * offers Connect instead of waiting forever.
+ * offers Connect instead of waiting forever. A browser that stays silent is
+ * waited for once, not once per lookup, and any answer ends that.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { ledgerConnector } from "@bramble/ledger-browser/connector";
+import { ledgerUSBVendorId } from "@ledgerhq/devices";
 
 const nav = navigator as unknown as Record<string, unknown>;
 const scope = globalThis as { window?: unknown };
@@ -15,15 +17,25 @@ const setNav = (key: "usb" | "hid", value: unknown): void => {
   Object.defineProperty(nav, key, { configurable: true, value, writable: true });
 };
 
-const unanswered = () => ({
+const deviceApi = (getDevices: () => Promise<readonly unknown[]>) => ({
   addEventListener() {
     return undefined;
   },
-  getDevices: () => new Promise<never>(() => undefined),
+  getDevices,
   removeEventListener() {
     return undefined;
   },
 });
+
+const unanswered = () => deviceApi(() => new Promise<never>(() => undefined));
+const answering = (...devices: readonly unknown[]) => deviceApi(async () => devices);
+
+const ledger = { productName: "Nano S Plus", vendorId: ledgerUSBVendorId };
+
+const list = (): Promise<readonly { readonly label: string }[]> =>
+  ledgerConnector.listConnected?.() ?? Promise.resolve([]);
+
+const nextTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 
 const timed = async <T>(run: () => Promise<T>): Promise<{ ms: number; value: T }> => {
   const started = performance.now();
@@ -31,7 +43,14 @@ const timed = async <T>(run: () => Promise<T>): Promise<{ ms: number; value: T }
   return { ms: performance.now() - started, value };
 };
 
-afterEach(() => {
+afterEach(async () => {
+  // The transport remembers a family that went unanswered until that family
+  // answers. One answered lookup each leaves nothing behind for the next test
+  // or test file, including for a budget that has yet to run out.
+  setNav("usb", answering());
+  setNav("hid", answering());
+  await list();
+  await nextTask();
   delete nav["usb"];
   delete nav["hid"];
   scope.window = previousWindow;
@@ -43,9 +62,7 @@ describe("a browser that never answers the granted-device lookup", () => {
     setNav("usb", unanswered());
     setNav("hid", unanswered());
 
-    const { ms, value } = await timed(
-      () => ledgerConnector.listConnected?.() ?? Promise.resolve([]),
-    );
+    const { ms, value } = await timed(list);
 
     expect(value).toEqual([]);
     // One 2 s budget, not one per family.
@@ -58,5 +75,45 @@ describe("a browser that never answers the granted-device lookup", () => {
     setNav("hid", unanswered());
 
     expect(await ledgerConnector.openConnected()).toBeNull();
+  }, 10_000);
+
+  test("is waited for once, not again by the next lookup", async () => {
+    scope.window = globalThis;
+    setNav("usb", unanswered());
+    setNav("hid", unanswered());
+    await list();
+
+    // Discovery is followed by the silent reconnect, then by Connect.
+    const { ms, value } = await timed(() => ledgerConnector.openConnected());
+
+    expect(value).toBeNull();
+    expect(ms).toBeLessThan(1_000);
+  }, 10_000);
+
+  test("is waited for again once it answers", async () => {
+    scope.window = globalThis;
+    setNav("usb", unanswered());
+    setNav("hid", unanswered());
+    await list();
+
+    setNav("usb", answering(ledger));
+    // Not waited for, but asked: the answer is what ends the silence.
+    expect(await list()).toEqual([]);
+    await nextTask();
+
+    expect((await list()).map((device) => device.label)).toEqual(["Nano S Plus"]);
+  }, 10_000);
+});
+
+describe("a Ledger listed over WebUSB", () => {
+  test("is not kept waiting for a WebHID lookup that never answers", async () => {
+    scope.window = globalThis;
+    setNav("usb", answering(ledger));
+    setNav("hid", unanswered());
+
+    const { ms, value } = await timed(list);
+
+    expect(value.map((device) => device.label)).toEqual(["Nano S Plus"]);
+    expect(ms).toBeLessThan(1_000);
   }, 10_000);
 });
