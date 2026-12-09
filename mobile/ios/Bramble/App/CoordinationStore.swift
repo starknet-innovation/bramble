@@ -161,10 +161,12 @@ final class CoordinationStore {
     ) async throws -> MultisigRecord {
         let walletCore = core, network = wallet.network
         let config = ArgentMultisigConfig(threshold: threshold, signerPublicKeys: signerKeys)
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let record = try await work {
+            // Trimmed, a blank one sent as none, as the extension's form: the core refuses untrimmed.
             try walletCore.saveMultisigSetup(
                 network: network,
-                name: name,
+                name: trimmed.isEmpty ? nil : trimmed,
                 config: config,
                 salt: salt,
                 deployerAccountId: deployer

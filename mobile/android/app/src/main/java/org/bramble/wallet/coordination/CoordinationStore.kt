@@ -155,7 +155,10 @@ class CoordinationStore(
         refresh()
     }
 
-    /** [deployer] is the account record id that signs and pays for deployment. */
+    /**
+     * [deployer] is the account record id that signs and pays for deployment. [name] is trimmed and
+     * a blank one sent as none, as the extension's form does: the core refuses an untrimmed name.
+     */
     suspend fun saveSetup(
         name: String,
         keys: List<String>,
@@ -167,7 +170,7 @@ class CoordinationStore(
             work {
                 core.saveMultisigSetup(
                     network().network,
-                    name,
+                    name.trim().ifEmpty { null },
                     ArgentMultisigConfig(threshold, keys),
                     salt,
                     deployer,
