@@ -1,6 +1,5 @@
 @testable import Bramble
 import BrambleCore
-import Foundation
 import XCTest
 
 /// A self-paid shield against the offline fixture: the real core proves it, the shield plan's

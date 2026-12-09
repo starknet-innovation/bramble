@@ -175,4 +175,45 @@ describe("Ledger OS preflight transport transition", () => {
       { cla: 0x5a, data: [], ins: 0x00 },
     ]);
   });
+
+  // Issue 1135: a browser that never answers the device lookup must not hold
+  // a mid-sign reconnect for good. The unanswered lookup ends at its budget
+  // and the next attempt reopens the exact device.
+  test("a reconnect whose device lookup never answers tries again", async () => {
+    const rawTransport = (responses: Uint8Array[]): LedgerRawTransport => ({
+      close: async () => undefined,
+      send: async () => {
+        const response = responses.shift();
+        if (!response) {
+          throw new Error("unexpected APDU");
+        }
+        return response;
+      },
+    });
+    const selectedDevice = { id: "selected-ledger" };
+    let lookups = 0;
+    const transport = bindLedgerTransportRaw(
+      rawTransport([
+        ledgerAppStateResponse("BOLOS", "1.0.0"),
+        ledgerNanoXOsResponse(),
+        Buffer.from([0x90, 0x00]),
+      ]),
+      {
+        listDevices: () => {
+          lookups += 1;
+          return lookups === 1
+            ? new Promise<never>(() => undefined)
+            : Promise.resolve([selectedDevice]);
+        },
+        openDevice: async () => rawTransport([ledgerAppStateResponse("Starknet")]),
+        selectedDevice,
+      },
+    );
+
+    // A plain await, not `expect(...).resolves`: Bun spins on a promise that
+    // never settles there, which would hang the run instead of timing out.
+    const os = await newStarknetClient(transport).getOsVersion();
+    expect(os).toEqual({ targetId: 0x33000004, version: "2.2.3" });
+    expect(lookups).toBe(2);
+  }, 10_000);
 });

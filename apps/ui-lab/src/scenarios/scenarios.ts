@@ -31,6 +31,7 @@ import { multisigScenario } from "./scenarios-multisig";
 import { nftHomeScenario } from "./scenarios-nft-home";
 import { ledgerOnboardingScenario, onboardingScenario } from "./scenarios-onboarding";
 import { privacyScenario } from "./scenarios-privacy";
+import { quantumScenario } from "./scenarios-quantum";
 import { settingsScenario } from "./scenarios-settings";
 import { ledgerScenario, sendScenario } from "./scenarios-signing";
 import { swapScenario } from "./scenarios-swap";
@@ -435,6 +436,7 @@ export const walletScenarios: readonly WalletScenario[] = [
   nftHomeScenario,
   multisigScenario,
   settingsScenario,
+  quantumScenario,
 ];
 
 export const walletScenario = (id: string): WalletScenario =>

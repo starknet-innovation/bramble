@@ -32,18 +32,24 @@ type RpcReply = {
   readonly error?: { readonly code: number; readonly message: string };
   readonly id: unknown;
   readonly jsonrpc: "2.0";
-  readonly result?: readonly string[];
+  readonly result?:
+    | string
+    | readonly string[]
+    | { readonly block_hash: string; readonly block_number: number };
 };
 
 const isRpcCall = (value: unknown): value is RpcCall =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-// Class hash and balance are the reads recovery needs: contract-not-found and a
-// zero uint256. Every other method gets a JSON-RPC error. Aborting the
-// connection instead would fail import on an incidental method the scan does
-// not use.
+// Recovery reads the chain ID, pins an accepted block, and looks up class hashes and balances.
 const reply = (call: RpcCall): RpcReply => {
   const id = call.id ?? null;
+  if (call.method === "starknet_chainId") {
+    return { id, jsonrpc: "2.0", result: "0x534e5f4d41494e" };
+  }
+  if (call.method === "starknet_blockHashAndNumber") {
+    return { id, jsonrpc: "2.0", result: { block_hash: "0xabc", block_number: 1 } };
+  }
   if (call.method === "starknet_getClassHashAt") {
     return { error: { code: 20, message: "Contract not found" }, id, jsonrpc: "2.0" };
   }

@@ -100,6 +100,8 @@ export const candidateState = (candidate: RecoveryAccountCandidate, duplicate: b
 export const candidateName = (candidate: RecoveryAccountCandidate): string => {
   const { account } = candidate;
   const title = t("onboarding.picker.accountName", { index: String(recoveryLadderIndex(account)) });
+  // A created protected account shares its index with the plain account there.
+  if (candidate.pq) return t("onboarding.picker.quantumProtected", { title });
   if (
     account.accountContractType !== "argent" ||
     sameFelt(account.classHash, ARGENT_ACCOUNT_CLASS_HASH)

@@ -1,5 +1,3 @@
-import Foundation
-
 /// When `WalletStore.settlePrivacy` re-reads, as the extension's settle poll schedules it: the burst
 /// (`SETTLE_BURST_DELAYS_MS`, 0.5 s and 1.5 s after the write), then 3 s after each read finishes
 /// (`SETTLE_POLL_INTERVAL_MS`), until two minutes from the write (`SETTLE_WINDOW_MS`).

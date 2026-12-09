@@ -135,6 +135,7 @@ export const startWalletUi = async (
     openImportSeed: () => navigate("import-phrase"),
     openFindAccounts: () => navigate("find-accounts"),
     openMultisig: () => navigate("multisig-add"),
+    openDeploy: () => navigate("deploy-account"),
     refresh: async () => render(await wallet.loadStatus()),
     wallet,
   });

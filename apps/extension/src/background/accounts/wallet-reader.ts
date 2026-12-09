@@ -56,7 +56,21 @@ import type { StarkSignature } from "@bramble/wallet-model/signing";
 /**
  * Narrow wallet service surface consumed by background message dispatch.
  */
-export type WalletStatusReader = {
+export type WalletStatusReader = Partial<
+  Pick<
+    WalletVaultService,
+    | "createPqAccount"
+    | "preparePqSigner"
+    | "previewPqAccount"
+    | "clearPqPending"
+    | "markPqPending"
+    | "readPqPending"
+    | "readPqSigners"
+    | "readPqState"
+    | "recordPqSigner"
+    | "signAccountHash"
+  >
+> & {
   readonly addDerivedAccount: (input: AddDerivedAccountInput) => Promise<AccountRef>;
   /** Stores a co-owner's multisig viewing key. Optional only for partial test stubs. */
   readonly acceptMultisigStrk20Key?: (
@@ -219,6 +233,38 @@ export const createWalletReader = (
     },
     async createMultisigStrk20Key(input) {
       return (await required()).createMultisigStrk20Key(input);
+    },
+    // Post-quantum methods (issue 1140): forwarded like every other method,
+    // so the background's quantum paths reach the vault in the built extension.
+    async createPqAccount(input) {
+      return (await required()).createPqAccount(input);
+    },
+    async preparePqSigner(input) {
+      return (await required()).preparePqSigner(input);
+    },
+    async previewPqAccount(input) {
+      return (await required()).previewPqAccount(input);
+    },
+    async readPqSigners(vaultPassphrase) {
+      return (await required()).readPqSigners(vaultPassphrase);
+    },
+    async readPqPending(vaultPassphrase) {
+      return (await required()).readPqPending(vaultPassphrase);
+    },
+    async readPqState(input) {
+      return (await required()).readPqState(input);
+    },
+    async markPqPending(input) {
+      return (await required()).markPqPending(input);
+    },
+    async clearPqPending(input) {
+      return (await required()).clearPqPending(input);
+    },
+    async recordPqSigner(input) {
+      return (await required()).recordPqSigner(input);
+    },
+    async signAccountHash(input) {
+      return (await required()).signAccountHash(input);
     },
     async forgetMultisigStrk20Key(input) {
       return (await required()).forgetMultisigStrk20Key(input);

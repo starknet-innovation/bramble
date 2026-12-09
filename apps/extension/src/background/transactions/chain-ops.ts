@@ -16,7 +16,9 @@ import type { ActivityLog } from "@bramble/transactions/activity";
 import type { AllowanceStore } from "@bramble/transactions/allowance-store";
 import type { RelaySignatureLog } from "@bramble/transactions/relay-signatures";
 import { networkIdForChainId, STARKNET_NETWORKS } from "@bramble/wallet-model/networks";
+import type { StarkSignature } from "@bramble/wallet-model/signing";
 import type { RpcProvider } from "starknet";
+import { protectedAccountSigner } from "../accounts/post-quantum-signing";
 import type { WalletStatusReader } from "../accounts/wallet-reader";
 import { type ApprovalContext, createApprovalContext } from "../approvals/approval-context";
 import { withApprovalReservation } from "../approvals/approval-limits";
@@ -109,7 +111,10 @@ export const executeSignApproval = async (
     | "session"
     | "wallet"
   > & {
-    readonly runtimeRpc?: Pick<RuntimeRpc, "getClassHashAt" | "multisig">;
+    readonly runtimeRpc?: Pick<
+      RuntimeRpc,
+      "getClassHashAt" | "getDeploymentStatus" | "getTransactionStatuses" | "multisig"
+    >;
     /** Signed OutsideExecution messages, recorded for Activity (issue 299). */
     readonly relaySignatures?: Pick<RelaySignatureLog, "record">;
     /** Overrides endpoint construction. Unset, each endpoint builds its own client. */
@@ -175,7 +180,16 @@ export const executeSignApproval = async (
         deps.rpcProviderFor,
       );
     }
-    const signature = await accountHashSigner(deps, account, passphrase)(messageHash);
+    // A protected account signs with its full post-quantum signer (issue 1140).
+    const protectedSigner = await protectedAccountSigner(
+      deps,
+      account,
+      passphrase,
+      authorized.isCurrent,
+    );
+    const signature = protectedSigner
+      ? await protectedSigner(messageHash)
+      : await accountHashSigner(deps, account, passphrase)(messageHash);
     // A relay authorization the site can submit later is listed in Activity as
     // signed, never as a transaction. Recording can neither fail nor delay the
     // signature: it never rejects, and the reply does not wait for the write.
@@ -187,7 +201,9 @@ export const executeSignApproval = async (
     });
     return {
       ok: true,
-      signature: serializeAccountSignature(account.accountContractType, signature),
+      signature: Array.isArray(signature)
+        ? [...signature]
+        : serializeAccountSignature(account.accountContractType, signature as StarkSignature),
     };
   } catch (error) {
     return { error: walletErrorMessage(error, "sign typed data request failed") };

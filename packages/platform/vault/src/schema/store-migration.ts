@@ -8,7 +8,7 @@ import { WalletError } from "@bramble/core/errors";
 import { isRecord } from "@bramble/core/json";
 import type { EncryptedStore } from "../encrypted-store";
 import { migrateVault } from "./migrations";
-import { isVaultV14, type Vault } from "./schema";
+import { isVaultV15, type Vault } from "./schema";
 
 /**
  * Browser storage key for the primary encrypted wallet vault.
@@ -37,7 +37,7 @@ const readVerified = async (
   expected: Vault,
 ): Promise<Vault> => {
   const candidate = await store.read(vaultPassphrase);
-  if (!isVaultV14(candidate) || !sameVault(candidate, expected)) {
+  if (!isVaultV15(candidate) || !sameVault(candidate, expected)) {
     throw new WalletError("Vault migration verification failed");
   }
   return candidate;
@@ -125,7 +125,7 @@ export const readMigratedVault = async (
   if (stored === undefined) {
     return vault;
   }
-  if (isVaultV14(stored)) {
+  if (isVaultV15(stored)) {
     if (await stores.staging.exists()) {
       await removeVerified(stores.staging);
     }

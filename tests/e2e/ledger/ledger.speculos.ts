@@ -14,7 +14,7 @@
  * the dashboard itself (canned replies, pinned in `dashboard.test.ts`).
  */
 import { ledgerMessage } from "@bramble/ledger-protocol/errors";
-import { expect, test } from "@playwright/test";
+import { expect, type Page, test } from "@playwright/test";
 import { type LoadedExtension, launchExtension } from "../extension-fixture";
 import { startTestDapp } from "../test-dapp-server";
 import { resolveConnectionApproval, resolvePendingApproval } from "../wallet-helpers";
@@ -252,6 +252,64 @@ test("a sign approved in the popup is named there and finished in the side panel
       const overlay = sidepanel.locator(".ledger-sign-overlay");
       const connect = overlay.locator("[data-ledger-connect]");
       if (await connect.isVisible({ timeout: 5_000 }).catch(() => false)) {
+        await connect.click();
+      }
+      const check = overlay.locator("section.ledger-hash-check");
+      await expect(check).toBeVisible({ timeout: 60_000 });
+      const hash = (await check.locator("[data-copy]").getAttribute("data-copy")) ?? "";
+      const deviceScreens = await approveHashReview(rig.screen, rig.speculos.model);
+      expect(comparableScreen(deviceScreens)).toContain(comparableHash(hash));
+      await expect(dapp.getByTestId("sign-result")).toContainText('"status":"resolved"', {
+        timeout: 60_000,
+      });
+    } finally {
+      await server.close();
+    }
+  });
+});
+
+// Makes this page's granted-device lookup never answer, the leading
+// explanation for issue 1135 (Brave on Windows). Only this page: the grant tab
+// the extension opens later keeps the working lookup.
+const leaveDeviceLookupUnanswered = (page: Page): Promise<void> =>
+  page.evaluate(() => {
+    const nav = navigator as unknown as Record<string, object | undefined>;
+    for (const api of [nav["hid"], nav["usb"]]) {
+      if (api) {
+        Object.defineProperty(api, "getDevices", {
+          configurable: true,
+          value: () => new Promise<never>(() => undefined),
+        });
+      }
+    }
+  });
+
+test("an unanswered device lookup no longer holds the sign on Finding your Ledger (issue 1135)", async () => {
+  await withRig(async (rig) => {
+    const onboarding = await onboardToLedgerPicker(rig.extension);
+    await addLedgerAccount(onboarding, EXPECTED_LEDGER_ACCOUNTS.ledgerW);
+    const sidepanel = await openUnlockedPanel(rig.extension);
+    await leaveDeviceLookupUnanswered(sidepanel);
+    const server = await startTestDapp();
+    try {
+      const dapp = await rig.extension.context.newPage();
+      await dapp.goto(server.url);
+      await dapp.getByTestId("connect").click();
+      await resolveConnectionApproval(sidepanel, server.origin, "approve");
+      await expect(dapp.getByTestId("connect-result")).toContainText('"status":"resolved"');
+      await dapp.getByTestId("sign").click();
+      await expect(dapp.getByTestId("sign-result")).toHaveText("pending");
+      await resolvePendingApproval(sidepanel, "Sign request", server.origin, "approve");
+
+      // The issue's screenshot: the panel is looking for a granted Ledger.
+      const overlay = sidepanel.locator(".ledger-sign-overlay");
+      await expect(overlay).toContainText("Finding your Ledger");
+      // Before the fix it stayed there for good, with nothing sent to the
+      // device. Now it moves on: to Connect, or straight to a grant-tab
+      // session that is still open (onboarding leaves one here).
+      await expect(overlay).not.toContainText("Finding your Ledger", { timeout: 15_000 });
+      const connect = overlay.locator("[data-ledger-connect]");
+      if (await connect.isVisible().catch(() => false)) {
         await connect.click();
       }
       const check = overlay.locator("section.ledger-hash-check");

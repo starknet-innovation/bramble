@@ -68,8 +68,11 @@ There are no release branches: a release is a tag on a `main` commit. Sections
    `release.yml` ignores hyphenated tags, so an RC tag (`vX.Y.Z-rc.N`) builds
    nothing; validate the commit directly.
 5. **Merge** the bump PR (squash).
-6. **Tag.** A maintainer tags the bump's merge commit on `main` and pushes the
-   tag (section 3). The release build runs and creates the GitHub Release.
+6. **Tag.** Wait for the push-to-`main` CI run on the bump's merge commit to
+   finish green: the branch need not have been up to date, and the release build
+   does not run the full test suite. Then a maintainer tags that commit on
+   `main` and pushes the tag (section 3). The release build runs and creates
+   the GitHub Release.
 7. **Publish.** Confirm the GitHub Release; run the optional, gated Chrome Web
    Store publish via manual dispatch (sections 5–7) when a store account exists.
 8. **Close the `vX.Y.Z` milestone**, if there is one.

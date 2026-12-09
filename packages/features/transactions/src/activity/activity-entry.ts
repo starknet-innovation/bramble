@@ -132,6 +132,12 @@ export type ActivityEntry = {
    * window lapses.
    */
   readonly seenOnChain?: boolean;
+  /**
+   * Set once reconciliation has read a confirmed gasless row's receipt for
+   * what it charged (issue 1140), whether or not the receipt proved a charge.
+   * Until then a failed or missing read is retried on later passes.
+   */
+  readonly chargedFeeRead?: true;
   readonly status: ActivityStatus;
   readonly submittedAt: number;
   /**
@@ -177,6 +183,15 @@ export type SubmittedPrice = {
  * decided by the caller; this store only applies what it is handed.
  */
 export type ActivityOutcome = {
+  /**
+   * The fee a confirmed gasless row actually charged, with the summary that
+   * names it (issue 1140). Applied only to a row that has a `userFee`, and
+   * only when `amount` (decimal base units) is positive and no larger than the
+   * signed amount it replaces; both fields change together or not at all.
+   */
+  readonly chargedFee?: { readonly amount: string; readonly summary: string };
+  /** The receipt was read for the charged fee; see `ActivityEntry.chargedFeeRead`. */
+  readonly chargedFeeRead?: true;
   readonly failureNotice?: "pending";
   readonly feePaid?: TransactionFee;
   readonly finalizedOnL1?: boolean;
@@ -300,6 +315,7 @@ export const isActivityEntry = (value: unknown): value is ActivityEntry =>
   hasOnlyKnownKeys(value, [
     "accountId",
     "amount",
+    "chargedFeeRead",
     "counterparty",
     "direction",
     "failureNotice",
@@ -347,6 +363,7 @@ export const isActivityEntry = (value: unknown): value is ActivityEntry =>
   isSubmittedPrice(value["submittedPrice"]) &&
   (value["finalizedOnL1"] === undefined || typeof value["finalizedOnL1"] === "boolean") &&
   (value["seenOnChain"] === undefined || typeof value["seenOnChain"] === "boolean") &&
+  (value["chargedFeeRead"] === undefined || value["chargedFeeRead"] === true) &&
   isNotFoundCount(value["notFoundCount"]) &&
   (value["origin"] === undefined || value["origin"] === "wallet");
 

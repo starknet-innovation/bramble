@@ -1,0 +1,31 @@
+[workspace]
+members = [
+    "vendor/oz-shake-verifier",
+    "vendor/cairo-pq-verifiers/crates/bench_interface",
+    "vendor/cairo-pq-verifiers/crates/ntt",
+    "vendor/cairo-pq-verifiers/crates/falcon_512",
+    "crates/slh_dsa_blake2s_128s",
+    "crates/account",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024_07"
+cairo-version = "2.22.0"
+license = "MIT"
+
+[workspace.dependencies]
+starknet = "2.22.0"
+snforge_std = "0.64.1"
+assert_macros = "2.22.0"
+openzeppelin_account = "3.0.0"
+openzeppelin_interfaces = "2.2.0"
+openzeppelin_introspection = "3.0.0"
+openzeppelin_upgrades = "3.0.0"
+openzeppelin_presets = "3.0.0"
+openzeppelin_utils = "2.2.0"
+openzeppelin_token = "3.0.0"
+pqbench_interface = { path = "vendor/cairo-pq-verifiers/crates/bench_interface" }
+
+[workspace.tool.scarb]
+allow-prebuilt-plugins = ["snforge_std"]

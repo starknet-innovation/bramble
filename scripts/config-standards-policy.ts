@@ -65,7 +65,7 @@ export const EXPECTED_DEPENDENCIES: Readonly<Record<string, string>> = {
   "@bramble/wallet-ui": "workspace:*",
   "@bramble/wallet-model": "workspace:*",
   "@bramble/wallet-protocol": "workspace:*",
-  "@starknetfoundation/krusty-kms-wasm": "3.1.0",
+  "@starknetfoundation/krusty-kms-wasm": "4.1.0",
   starknet: "10.8.0",
 };
 
@@ -111,6 +111,8 @@ export const EXPECTED_BIOME_INCLUDES = [
   "!apps/ui-lab",
   "!apps/website",
   "!bun.lock",
+  "!contracts/pq-account/.snfoundry_cache",
+  "!contracts/pq-account/target",
   "!dist",
   "!dist-firefox",
   "!mobile/.tools",

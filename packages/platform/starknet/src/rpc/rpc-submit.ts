@@ -5,8 +5,10 @@
 import { WalletError } from "@bramble/core/errors";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
 import { STARKNET_NETWORKS } from "@bramble/wallet-model/networks";
+import type { PqScheme } from "@bramble/wallet-model/post-quantum";
 import type { Strk20Proof } from "@bramble/wallet-protocol/strk20";
 import { type Account, type Call, num, type RpcProvider } from "starknet";
+import { type PqAccountHashSigner, pqStarknetAccount } from "../accounts/post-quantum-account";
 import {
   ensureAccountDeployed,
   isCompatibleAccountDeployed,
@@ -63,6 +65,16 @@ export type InvokeInput = {
   readonly reviewedDeploymentFee?: FeeEstimate;
   readonly rpcUrls: readonly string[];
   readonly signHash: StarkHashSigner;
+  /**
+   * A protected account's post-quantum signer (issue 1140). When present the
+   * transaction is signed by `signAccountHash` (the full
+   * `[1, scheme, (r, s)?, ...pq]` array, never `signHash`) and its fee
+   * includes the post-quantum validation gas.
+   */
+  readonly pq?: {
+    readonly scheme: PqScheme;
+    readonly signAccountHash: PqAccountHashSigner;
+  };
   readonly speed?: FeeSpeed;
   /**
    * Journal hook for callers that must be able to resolve a send whose answer
@@ -143,6 +155,7 @@ const settledResourceBounds = async (
   speed: FeeSpeed,
   reviewedFee: FeeEstimate | undefined,
   skipValidate: boolean,
+  pqScheme?: PqScheme,
 ): Promise<unknown> => {
   if (!reviewedFee) {
     throw new WalletError(REVIEWED_FEE_REQUIRED);
@@ -154,6 +167,7 @@ const settledResourceBounds = async (
     proof,
     deployed,
     skipValidate,
+    pqScheme,
   );
   const authorized = authorizedSpendFor(estimate, speed);
   if (!authorized || exceedsReviewedFee(reviewedFee, authorized)) {
@@ -261,6 +275,29 @@ export const postDeploymentFailure = (deploymentHash: string, error: unknown): W
   return markDeploymentFailure(failure, deploymentHash);
 };
 
+// The account that signs this invoke: the vault's full post-quantum signer for
+// a protected account, the Stark signer otherwise. `onSigned` runs once each
+// hash is signed, before anything is sent.
+const signingAccount = (
+  provider: RpcProvider,
+  account: AccountRef,
+  pq: InvokeInput["pq"],
+  signHash: StarkHashSigner,
+  onSigned: (messageHash: string) => Promise<void>,
+): Account => {
+  const after = async <T>(messageHash: string, signed: T): Promise<T> => {
+    await onSigned(messageHash);
+    return signed;
+  };
+  return pq
+    ? pqStarknetAccount(provider, account.address, account.publicKeyX, async (messageHash) =>
+        after(messageHash, await pq.signAccountHash(messageHash)),
+      )
+    : krustyAccount(provider, account, async (messageHash) =>
+        after(messageHash, await signHash(messageHash)),
+      );
+};
+
 /**
  * Signs and submits generic Starknet invoke calls exactly once after selecting
  * a chain-matching RPC endpoint. Once submission starts, transport ambiguity
@@ -294,6 +331,7 @@ export const submitInvokeTransaction = async (
     signHash,
     speed = "standard",
     onSigned,
+    pq,
   }: InvokeInput,
   makeProvider?: (nodeUrl: string) => RpcProvider,
 ): Promise<InvokeSubmission> => {
@@ -309,12 +347,16 @@ export const submitInvokeTransaction = async (
     async (provider) => {
       const capturedTransactionHashes: string[] = [];
       const journal = invokeJournal(onSigned, account.address);
-      const starknetAccount = krustyAccount(provider, account, async (messageHash) => {
-        const approvalProof = await signHash(messageHash);
-        capturedTransactionHashes.push(messageHash);
-        await journal.record(messageHash);
-        return approvalProof;
-      });
+      const starknetAccount = signingAccount(
+        provider,
+        account,
+        pq,
+        signHash,
+        async (messageHash) => {
+          capturedTransactionHashes.push(messageHash);
+          await journal.record(messageHash);
+        },
+      );
       const estimating = invokeEstimatingAccount(provider, account, starknetAccount);
       const deployed = await isCompatibleAccountDeployed(provider, account);
       refuseUndeployedBraavos(account, deployed);
@@ -327,6 +369,7 @@ export const submitInvokeTransaction = async (
         speed,
         reviewedFee,
         estimating.skipValidate,
+        pq?.scheme,
       );
       const deployment = deployed
         ? null

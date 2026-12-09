@@ -22,6 +22,16 @@ export const ChooseMethod = checkpointStory(
   "ledger-onboarding",
   "method",
 );
+export const ChooseMethodQuantumOff = checkpointStory(
+  "Add account · choose method (Quantum protection off)",
+  "ledger-onboarding",
+  "method-quantum-off",
+);
+export const ChooseMethodQuantumOn = checkpointStory(
+  "Add account · choose method (Quantum protection on)",
+  "ledger-onboarding",
+  "method-quantum-on",
+);
 export const ChooseMethodNoLedger = checkpointStory(
   "Add account · choose method (no Ledger transport)",
   "ledger-onboarding",

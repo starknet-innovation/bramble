@@ -12,6 +12,7 @@
 import type { AccountContractType, LedgerAccountRef } from "@bramble/wallet-model/accounts";
 import type { SidepanelWallet } from "../../runtime/runtime";
 import { buttonBusy, renderFragment } from "../../shared/dom";
+import type { AddAccountQuantum } from "./add-account-quantum";
 import {
   createLedgerOnboardController,
   enumerateLedgerPubKeys,
@@ -57,6 +58,8 @@ export type LedgerOnboardRuntimeDeps = {
   readonly mount: HTMLElement;
   readonly networkId: () => string;
   readonly onCancel: () => void;
+  /** The Add account sheet's Quantum protection switch (`pq.accounts` flag). */
+  readonly quantum?: AddAccountQuantum;
   readonly openImport: () => void;
   readonly openImportSeed: () => void;
   readonly openFindAccounts: () => void;
@@ -72,6 +75,8 @@ export type LedgerOnboardRuntimeDeps = {
  */
 export type LedgerOnboardRuntime = {
   readonly bindTriggers: (app: Element | null) => void;
+  /** Repaints the add-account chooser, but only while it is the open view. */
+  readonly repaintChooser: () => void;
   readonly start: () => void;
   readonly startAddAccount: () => void;
 };
@@ -188,11 +193,12 @@ export const createLedgerOnboardRuntime = (
     bindSelection();
     bindChooser();
     bindDevices();
+    deps.quantum?.bind(mount, repaintChooser);
   };
 
   const bodyFor = (view: LedgerOnboardView): string => {
     if (view.kind === "chooser") {
-      return addAccountChooser(ledgerAvailable);
+      return addAccountChooser(ledgerAvailable, deps.quantum?.view());
     }
     if (view.kind === "import-chooser") {
       return importAccountChooser(ledgerAvailable, view.phraselessNote);
@@ -218,7 +224,15 @@ export const createLedgerOnboardRuntime = (
     return ledgerOnboardError(view.message, view.supportCode);
   };
 
+  let current: LedgerOnboardView | null = null;
+  // Redraws the chooser only while it is the open view: a quantum creation that
+  // ends after the user moved to another route, or closed the sheet, must not
+  // bring the chooser back.
+  const repaintChooser = (): void => {
+    if (current?.kind === "chooser" && !mount.hidden) controller.showChooser();
+  };
   const render = (view: LedgerOnboardView | null): void => {
+    current = view;
     if (!view) {
       mount.replaceChildren();
       mount.hidden = true;
@@ -255,6 +269,7 @@ export const createLedgerOnboardRuntime = (
         ?.querySelector<HTMLButtonElement>("[data-connect-ledger]")
         ?.addEventListener("click", () => controller.start());
     },
+    repaintChooser,
     start() {
       controller.start();
     },

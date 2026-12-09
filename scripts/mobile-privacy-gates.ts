@@ -209,6 +209,7 @@ const poolNotice = (reading: Reading, deployment: Deployment, strk: Strk): strin
       deployment: DEPLOYMENTS[deployment],
       expandedGroupId: null,
       experimentalFeatures: "loading",
+      quantumProtection: { kind: "unavailable" },
       preferences,
       prices: {},
       privacy: disclosureFor(reading),

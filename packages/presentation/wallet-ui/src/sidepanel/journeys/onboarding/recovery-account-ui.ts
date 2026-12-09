@@ -90,6 +90,9 @@ const selectionFor = (candidate: RecoveryAccountCandidate): RecoveryAccountSelec
   // An account found by its address keeps it: no derivation reproduces it, and
   // the background re-proves the owner key before writing it (issue 398).
   ...(candidate.byAddress ? { address: candidate.account.address } : {}),
+  // A created protected account (issue 1140) is its own coordinate: the vault
+  // re-derives its address and restores it with the signer the chain reports.
+  ...(candidate.pq ? { pq: candidate.pq } : {}),
 });
 
 /** Binds and runs the recovery account picker without retaining the phrase. */
