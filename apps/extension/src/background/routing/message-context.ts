@@ -50,6 +50,7 @@ import {
   createArgentMultisigDeploymentReviews,
 } from "../multisig/multisig-deployment-reviews";
 import type { NostrRelayTransport } from "../multisig/nostr-relay";
+import type { PqDiscoveryDeps } from "../onboarding/pq-discovery";
 import {
   createRecoveryDiscoveryCache,
   type RecoveryDiscoveryCache,
@@ -93,6 +94,7 @@ import type { ExtensionIdentity } from "./senders";
  * Everything the runtime router hands to a sub-handler.
  */
 export type RouterContext = {
+  readonly pqChain?: PqDiscoveryDeps["pqChain"];
   readonly activeStateCoordinator: ActiveStateCoordinator;
   readonly activity: ActivityLog;
   readonly allowanceStore: AllowanceStore;
@@ -137,6 +139,7 @@ export type RouterContext = {
  * Named optional collaborators for {@link createMessageHandler}.
  */
 export type MessageHandlerOptions = {
+  readonly pqChain?: PqDiscoveryDeps["pqChain"];
   readonly activeStateCoordinator?: ActiveStateCoordinator;
   readonly activity?: ActivityLog;
   readonly allowanceStore?: AllowanceStore;
@@ -359,6 +362,7 @@ export const routerContext = (
     prices: options.prices ?? unavailablePriceService,
     recoveryDiscovery: recoveryDiscoveryFor(options.recoveryDiscovery),
     relaySignatures: relaySignaturesFor(options.relaySignatures),
+    pqChain: options.pqChain,
     runtimeRpc,
     session,
     staking: stakingRoutingFor(options.stakingNetworks),

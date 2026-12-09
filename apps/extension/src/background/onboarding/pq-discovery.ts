@@ -69,7 +69,7 @@ const readPqChain: PqChainRead = (rpcUrls, address, pqClassHash) =>
 
 /** Collaborators of the post-quantum scan; `pqChain` defaults to the chain. */
 export type PqDiscoveryDeps = {
-  readonly pqChain?: PqChainRead;
+  readonly pqChain?: PqChainRead | undefined;
   readonly runtimeRpc: Pick<RuntimeRpc, "getDeploymentStatus" | "getTokenBalances">;
   readonly wallet: Pick<WalletStatusReader, "previewPqAccount">;
 };
