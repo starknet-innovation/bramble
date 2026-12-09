@@ -43,6 +43,7 @@ import {
 } from "../rpc/provider";
 import { isCompatibleAccountDeployed } from "./account-compatibility";
 import { BRAAVOS_DEPLOYMENT_UNSUPPORTED, refuseUndeployedBraavos } from "./braavos-deployment-gate";
+import { type DeployJournal, journaledDeployProvider } from "./deploy-journal";
 
 export { UNDEPLOYED_BRAAVOS_REFUSAL } from "@bramble/wallet-model/account-families";
 export { requireLiveAuthorizableClass } from "./account-compatibility";
@@ -354,6 +355,8 @@ export type DeployAccountInput = {
   readonly account: DeployableAccount;
   /** Live authorization captured by the privileged caller. */
   readonly isAuthorized?: () => boolean;
+  /** Journal hook, awaited with the signed hash before the deployment is sent. */
+  readonly onSigned?: DeployJournal;
   /**
    * The deployment fee a user reviewed. It is mandatory at every deployment
    * submit boundary and absent only on read-only estimate inputs.
@@ -436,7 +439,7 @@ export const estimateAccountDeploymentFee = async (
  * account the user explicitly asked to deploy.
  */
 export const submitAccountDeployment = async (
-  { account, isAuthorized, reviewedFee, rpcUrls, signHash }: DeployAccountInput,
+  { account, isAuthorized, onSigned, reviewedFee, rpcUrls, signHash }: DeployAccountInput,
   makeProvider?: (nodeUrl: string) => RpcProvider,
   makeAccount: typeof krustyAccount = krustyAccount,
 ): Promise<DeploySubmission> =>
@@ -457,7 +460,7 @@ export const submitAccountDeployment = async (
         return signature;
       };
       const starknetAccount = makeAccount(
-        provider,
+        journaledDeployProvider(provider, account.address, () => signedHash, onSigned),
         account,
         authorizedSigner,
         signerOptions(account),

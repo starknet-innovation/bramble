@@ -24,9 +24,12 @@ import {
 import { estimateExactInvokeFee } from "./invoke-fee";
 import {
   argentQueryAccount,
+  INVOKE_NOT_JOURNALED,
   IndeterminateRpcWriteError,
+  journalSigned,
   krustyAccount,
   matchingAcceptedRpcWriteHash,
+  type SignedInvoke,
   type StarkHashSigner,
   withRpcWrite,
 } from "./provider";
@@ -85,22 +88,19 @@ export type InvokeInput = {
    * can reach the network. A rejection here aborts the submission before
    * anything is sent: a `WalletError` surfaces unchanged, anything else as
    * {@link INVOKE_NOT_JOURNALED}, and neither puts the endpoint on cooldown.
-   * Deployment signatures are not journaled; only the invoke's are.
+   * Only the invoke's signature is reported, not that of an automatic
+   * deployment it sends first; an explicit deployment has its own hook.
    */
   readonly onSigned?: (signed: SignedInvoke) => Promise<void>;
 };
 
 /**
- * The public identity of a signed invoke, reported to
- * {@link InvokeInput.onSigned} before it is sent: enough to look the
- * transaction up later, and to prove it can no longer land once the sender's
- * nonce has moved past `nonce` without it. It carries only public identifiers.
+ * The public identity of a signed transaction, reported to
+ * {@link InvokeInput.onSigned} before it is sent. Defined in `./provider`, with
+ * the journal step deployments share, and re-exported here because this is the
+ * surface callers already import their submission types from.
  */
-export type SignedInvoke = {
-  readonly nonce: string;
-  readonly senderAddress: string;
-  readonly transactionHash: string;
-};
+export type { SignedInvoke };
 
 /**
  * Generic invoke submission result.
@@ -124,12 +124,7 @@ export type InvokeSubmission = {
 export const REVIEWED_FEE_EXCEEDED =
   "The network fee for this transaction rose above the amount you reviewed. Nothing was submitted — review it again.";
 
-/**
- * Determinate refusal when an invoke's journal could not record it before
- * sending. Nothing was sent, so the caller may release any state it holds.
- */
-export const INVOKE_NOT_JOURNALED =
-  "The transaction could not be recorded before sending. Nothing was submitted — try again.";
+export { INVOKE_NOT_JOURNALED };
 
 /**
  * Refusal shared by invoke callers missing an exact user-reviewed fee ceiling;
@@ -214,12 +209,7 @@ const invokeJournal = (onSigned: InvokeInput["onSigned"], senderAddress: string)
       if (!onSigned || armed === undefined) {
         return;
       }
-      await onSigned({ nonce: armed, senderAddress, transactionHash }).catch((error: unknown) => {
-        // A local journal failure is not the endpoint's fault: keep it
-        // determinate so it neither reads as transport ambiguity nor cools
-        // down a healthy RPC.
-        throw error instanceof WalletError ? error : new WalletError(INVOKE_NOT_JOURNALED);
-      });
+      await journalSigned(onSigned, { nonce: armed, senderAddress, transactionHash });
     },
   };
 };
