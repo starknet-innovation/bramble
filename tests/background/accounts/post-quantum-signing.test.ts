@@ -256,6 +256,54 @@ describe("an ordinary account", () => {
   });
 });
 
+describe("the runtime post-quantum signer", () => {
+  // A session whose unlock can be replaced: same phrase, new generation.
+  const replaceable = () => {
+    const state = { generation: 1, passphrase: PASS as string | null };
+    return {
+      session: {
+        generation: () => state.generation,
+        isUnlocked: () => state.passphrase !== null,
+        peekPassphrase: () => state.passphrase,
+      },
+      state,
+    };
+  };
+  const pqSignerOf = async (deps: PqSigningDeps, live: ReturnType<typeof replaceable>) => {
+    const seen: Record<string, unknown>[] = [];
+    const rpc = withPostQuantumSigning(
+      {
+        submitInvokeTransaction: async (value: Record<string, unknown>) => {
+          seen.push(value);
+          return { transactionHash: "0x9" };
+        },
+      } as unknown as RuntimeRpc,
+      deps,
+      live.session,
+    );
+    await rpc.submitInvokeTransaction(input(protectedId));
+    return (seen[0]?.["pq"] as InvokeInput["pq"])?.signAccountHash;
+  };
+
+  test("refuses once the unlock the call started under is replaced", async () => {
+    const live = replaceable();
+    const sign = await pqSignerOf(signingDeps(), live);
+    live.state.generation = 2;
+    await expect(sign?.("0x5") as Promise<unknown>).rejects.toThrow("wallet locked");
+  });
+
+  test("discards a signature when the wallet locks while the vault signs", async () => {
+    const live = replaceable();
+    const deps = signingDeps({
+      duringSign: () => {
+        live.state.passphrase = null;
+      },
+    });
+    const sign = await pqSignerOf(deps, live);
+    await expect(sign?.("0x5") as Promise<unknown>).rejects.toThrow("wallet locked");
+  });
+});
+
 describe("a turn-on in progress", () => {
   test("blocks every signing lane, while the turn-on's own signer goes through", async () => {
     const deps = signingDeps({ recorded: {} });
@@ -314,6 +362,22 @@ describe("protectedAccountSigner (SNIP-12 and SNIP-9)", () => {
       () => current,
     );
     await expect(signer?.("0x5")).rejects.toThrow("wallet locked");
+  });
+
+  test("an account upgraded elsewhere signs Stark now and is reconciled for the next signature", async () => {
+    const chainReads: string[] = [];
+    const deps = signingDeps({ chainProtected: true, chainReads, recorded: {} });
+    const account = accountFor("SN_SEPOLIA:0x71") as never;
+    // The off-chain signature is not delayed by the chain read.
+    expect(await protectedAccountSigner(deps, account, PASS)).toBeNull();
+    await Bun.sleep(0);
+    expect(chainReads).toEqual(["0x71"]);
+    expect(await (await protectedAccountSigner(deps, account, PASS))?.("0x5")).toEqual([
+      "1",
+      "1",
+      "0xr",
+      "0xs",
+    ]);
   });
 
   test("any other account keeps its Stark signer", async () => {

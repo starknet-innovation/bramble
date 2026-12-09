@@ -33,7 +33,11 @@ import type { AccountRef } from "@bramble/wallet-model/accounts";
 import { pqAccountClassHash } from "@bramble/wallet-model/post-quantum";
 import { type AccountHashSignerDeps, accountHashSigner } from "../ledger/account-hash-signer";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
-import type { PassiveUnlockSession } from "../runtime/session";
+import {
+  captureSessionAuthorization,
+  type PassiveUnlockSession,
+  type SessionAuthorization,
+} from "../runtime/session";
 import { assertOrdinarySigner, PQ_ACTIVATION_LOCKS, PqSigningRefusal } from "./pq-activation-lock";
 import {
   canBeProtected,
@@ -82,18 +86,26 @@ const isSigningInput = (value: unknown): value is SigningInput =>
   isRecord(value["account"]["derivation"]) &&
   typeof value["signHash"] === "function";
 
+// The full signer, bound to the unlock the call started under: a lock or a
+// re-unlock before or during the vault's signature refuses it, so a
+// signature from a replaced session is never handed on for broadcast.
 const fullSigner = (
   deps: PqSigningDeps,
   accountId: string,
-  session: PassiveUnlockSession,
+  authorization: SessionAuthorization,
+  vaultPassphrase: string,
 ): ((messageHash: string) => Promise<readonly string[]>) => {
   const signAccountHash = deps.wallet.signAccountHash;
   if (!signAccountHash)
     throw new WalletError("Quantum protection isn't available for this account");
-  return (messageHash) => {
-    const current = session.peekPassphrase();
-    if (current === null) throw new WalletError("wallet locked");
-    return signAccountHash({ accountId, messageHash, vaultPassphrase: current });
+  const requireCurrent = (): void => {
+    if (!authorization.isCurrent()) throw new WalletError("wallet locked");
+  };
+  return async (messageHash) => {
+    requireCurrent();
+    const signature = await signAccountHash({ accountId, messageHash, vaultPassphrase });
+    requireCurrent();
+    return signature;
   };
 };
 
@@ -139,6 +151,7 @@ const signedCall = async <T>(
   deps: PqSigningDeps,
   session: PassiveUnlockSession,
 ): Promise<T> => {
+  const authorization = captureSessionAuthorization(session);
   const vaultPassphrase = session.peekPassphrase();
   const locks = deps.locks ?? PQ_ACTIVATION_LOCKS;
   // Locked: the signer itself refuses. The turn-on holding the account's lock
@@ -153,7 +166,7 @@ const signedCall = async <T>(
       ...input,
       pq: {
         scheme: policy.signer.scheme,
-        signAccountHash: fullSigner(deps, input.account.id, session),
+        signAccountHash: fullSigner(deps, input.account.id, authorization, vaultPassphrase),
       },
     });
   }
@@ -207,6 +220,8 @@ export const withPostQuantumSigning = (
  * that signs Stark. Off-chain signatures a dapp or relayer checks against the
  * account (SNIP-12 typed data, SNIP-9 outside execution) use it in place of
  * the bare `[r, s]`. Throws the policy's refusal while a turn-on is pending.
+ * A null answer also starts the rate-limited background reconcile, so a
+ * signer recorded from the chain applies to the next signature.
  * With `isAuthorized` (the unlock session the caller captured), the signer
  * throws "wallet locked" before and after the vault signs once that session
  * is gone, so a lock mid-approval never hands a signature back.
@@ -218,7 +233,12 @@ export const protectedAccountSigner = async (
   isAuthorized: () => boolean = () => true,
 ): Promise<((messageHash: string) => Promise<readonly string[]>) | null> => {
   const policy = requireSignable(await signingPolicy(deps, account, vaultPassphrase));
-  if (policy.kind !== "pq") return null;
+  if (policy.kind !== "pq") {
+    // No refusal reaches an off-chain signature, so an account upgraded on
+    // another device is found here instead, without delaying this signature.
+    reconcileInBackground(deps, account, vaultPassphrase);
+    return null;
+  }
   const signAccountHash = deps.wallet.signAccountHash;
   if (!signAccountHash)
     throw new WalletError("Quantum protection isn't available for this account");
