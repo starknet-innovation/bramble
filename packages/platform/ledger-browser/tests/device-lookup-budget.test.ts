@@ -103,6 +103,21 @@ describe("a browser that never answers the granted-device lookup", () => {
 
     expect((await list()).map((device) => device.label)).toEqual(["Nano S Plus"]);
   }, 10_000);
+
+  test("does not go silent again when an older lookup runs out after a newer answer", async () => {
+    scope.window = globalThis;
+    setNav("usb", unanswered());
+    setNav("hid", answering());
+    const older = list();
+    await nextTask();
+
+    setNav("usb", answering(ledger));
+    expect(await list()).toHaveLength(1);
+    expect(await older).toEqual([]);
+
+    // Still waited for: a silent family would be asked and read as no device.
+    expect(await list()).toHaveLength(1);
+  }, 10_000);
 });
 
 describe("a Ledger listed over WebUSB", () => {
