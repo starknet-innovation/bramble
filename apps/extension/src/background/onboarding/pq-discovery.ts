@@ -206,6 +206,36 @@ const pqPickHolds = async (
   return samePqPublicKey(signer.key, expected.publicKey);
 };
 
+// Whether two reads agree on the signer: both protected by the same scheme,
+// mode and key, or neither protected. Unprotected and undeployed agree, since
+// either restores the account as it is.
+const sameSigner = (a: PqChainSigner, b: PqChainSigner): boolean =>
+  a.status === "protected" && b.status === "protected"
+    ? a.scheme === b.scheme && a.mode === b.mode && samePqPublicKey(a.key, b.key)
+    : a.status !== "protected" && b.status !== "protected";
+
+// An own pick read as unprotected restores with no signer, so the signer is
+// corroborated like "undeployed" above: the first two distinct endpoints are
+// read and must agree, and a disagreement (one node lagging an upgrade) is
+// null, refusing the restore rather than letting either node decide. With a
+// single endpoint its answer stands. RPC errors propagate.
+const corroboratedSigner = async (
+  deps: PqDiscoveryDeps,
+  scan: { readonly pqClass: string; readonly rpcUrls: readonly string[] },
+  address: string,
+): Promise<PqChainSigner | null> => {
+  const read = deps.pqChain ?? readPqChain;
+  const [primary, second] = [...new Set(scan.rpcUrls)];
+  if (primary === undefined || second === undefined) {
+    return read(scan.rpcUrls, address, scan.pqClass);
+  }
+  const [first, other] = await Promise.all([
+    read([primary], address, scan.pqClass),
+    read([second], address, scan.pqClass),
+  ]);
+  return sameSigner(first, other) ? first : null;
+};
+
 /** Refusal when an own account is protected by a key this phrase doesn't hold. */
 export const PQ_FOREIGN_KEY_REFUSAL =
   "This account is protected by a key this phrase doesn't hold, so it can't be restored here.";
@@ -215,7 +245,8 @@ export const PQ_FOREIGN_KEY_REFUSAL =
 // any owner-matched address), so what is checked is what is written. Protected
 // with this phrase's key → the signer the vault must record with it; protected
 // with any other key, or on a ladder this wallet cannot protect → refused;
-// unprotected or undeployed (contract not found) → restored as it is.
+// unprotected or undeployed (contract not found) → restored as it is; two
+// endpoints disagreeing about the signer → refused.
 const resolveUpgrade = async (
   deps: PqResolveDeps,
   scan: {
@@ -241,7 +272,8 @@ const resolveUpgrade = async (
     networkId: coordinate.networkId,
   });
   const address = selection.address ?? account.address;
-  const signer = await (deps.pqChain ?? readPqChain)(scan.rpcUrls, address, scan.pqClass);
+  const signer = await corroboratedSigner(deps, scan, address);
+  if (signer === null) return { error: PQ_RESTORE_REFUSAL };
   if (signer.status !== "protected") return plain;
   if (derivation !== "starknet-bip44") return { error: PQ_FOREIGN_KEY_REFUSAL };
   const expected = await scan.preview({

@@ -6,6 +6,7 @@
  * or this phrase's key, and Devnet scans nothing. A
  * plain own pick upgraded in place gains the signer the chain holds, or is
  * refused when that key is not this phrase's; a requested marker is ignored.
+ * Its signer is read at two endpoints, and a disagreement refuses the restore.
  */
 import { describe, expect, test } from "bun:test";
 import type { RecoverableAccountRef } from "@bramble/wallet-model/accounts";
@@ -292,7 +293,52 @@ describe("own accounts upgraded in place", () => {
         selections: [pick(undefined)],
       }),
     ).toEqual(ok([{ ...pick(undefined), pqUpgraded: { mode: 1, scheme: 2 } }]));
-    expect(calls).toEqual(["plain:2", `chain:${plainAddress}`, "preview:2:2"]);
+    // Read at two endpoints, which agree.
+    expect(calls).toEqual([
+      "plain:2",
+      `chain:${plainAddress}`,
+      `chain:${plainAddress}`,
+      "preview:2:2",
+    ]);
+  });
+
+  test("two endpoints disagreeing about the signer refuse the restore", async () => {
+    const protectedSigner = upgraded(KEYS[2] ?? []).signers?.[plainAddress];
+    for (const lagging of [
+      { status: "unprotected" },
+      { status: "undeployed" },
+      { key: ["0xff"], mode: 1, scheme: 2, status: "protected" },
+    ] as const) {
+      const endpoints: string[] = [];
+      const split = {
+        ...deps({}),
+        // The primary has seen the upgrade; the second node lags it.
+        pqChain: async (rpcUrls: readonly string[]): Promise<PqChainSigner> => {
+          endpoints.push(rpcUrls.join());
+          return endpoints.length === 1 && protectedSigner ? protectedSigner : lagging;
+        },
+      };
+      expect(await resolvePqSelections(split, { ...input, selections: [pick(undefined)] })).toEqual(
+        { error: PQ_RESTORE_REFUSAL },
+      );
+      expect(endpoints).toHaveLength(2);
+      expect(new Set(endpoints).size).toBe(2);
+      expect(endpoints.some((url) => url.includes("cartridge"))).toBe(false);
+    }
+  });
+
+  test("an unprotected answer from one endpoint and undeployed from the other restores as it is", async () => {
+    let reads = 0;
+    const mixed = {
+      ...deps({}),
+      pqChain: async (): Promise<PqChainSigner> => {
+        reads += 1;
+        return reads === 1 ? { status: "unprotected" } : { status: "undeployed" };
+      },
+    };
+    expect(await resolvePqSelections(mixed, { ...input, selections: [pick(undefined)] })).toEqual(
+      ok([pick(undefined)]),
+    );
   });
 
   test("a plain pick protected by another key is refused, never restored Stark-only", async () => {
