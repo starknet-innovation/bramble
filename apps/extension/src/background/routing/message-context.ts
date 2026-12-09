@@ -29,6 +29,7 @@ import {
   memoryPendingDeployments,
   type PendingDeployments,
 } from "../accounts/pending-deployments";
+import type { QuantumChainRead } from "../accounts/pq-guard";
 import { withPostQuantumSigning } from "../accounts/post-quantum-signing";
 import type { WalletStatusReader } from "../accounts/wallet-reader";
 import { notifyApprovalsChanged } from "../approvals/approval-notifier";
@@ -140,6 +141,8 @@ export type RouterContext = {
  */
 export type MessageHandlerOptions = {
   readonly pqChain?: PqDiscoveryDeps["pqChain"];
+  /** The signing policy's chain read (its reconcile); production read otherwise. */
+  readonly quantumChain?: QuantumChainRead;
   readonly activeStateCoordinator?: ActiveStateCoordinator;
   readonly activity?: ActivityLog;
   readonly allowanceStore?: AllowanceStore;
@@ -335,7 +338,12 @@ export const routerContext = (
   const preferencesStore = options.preferencesStore ?? unavailablePreferencesStore;
   const runtimeRpc = withPostQuantumSigning(
     guarded.runtimeRpc,
-    { now, preferencesStore, wallet },
+    {
+      now,
+      preferencesStore,
+      wallet,
+      ...(options.quantumChain ? { chain: options.quantumChain } : {}),
+    },
     session,
   );
   return {

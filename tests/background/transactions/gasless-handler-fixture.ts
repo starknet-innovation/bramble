@@ -234,6 +234,16 @@ export const openGaslessHarness = (protection: HarnessProtection = null): Gasles
   const handler = createMessageHandler(wallet(signed, protection), testExtension, {
     activity,
     prices: unitPrices(),
+    // The signing policy reads the chain to settle a turn-on and, in the background, on
+    // every own-account signature. Answer it here: with fetch blocked, a real read fails
+    // and puts the shared endpoints on cooldown before the gasless review's own read. A
+    // pending turn-on keeps an unreadable chain, so it stays unconfirmed.
+    quantumChain: async () => {
+      if (protection === "pending") throw new Error("network");
+      return protection === "signer"
+        ? { key: ["0x1", "0x2"], state: { mode: 1, scheme: 1, status: "protected" } }
+        : { key: [], state: { status: "unprotected" } };
+    },
     relaySignatures: relay,
     runtimeRpc: makeRuntimeRpc({
       async estimateInvokeFee() {
