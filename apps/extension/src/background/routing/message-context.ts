@@ -29,8 +29,8 @@ import {
   memoryPendingDeployments,
   type PendingDeployments,
 } from "../accounts/pending-deployments";
-import type { QuantumChainRead } from "../accounts/pq-guard";
 import { withPostQuantumSigning } from "../accounts/post-quantum-signing";
+import type { QuantumChainRead } from "../accounts/pq-guard";
 import type { WalletStatusReader } from "../accounts/wallet-reader";
 import { notifyApprovalsChanged } from "../approvals/approval-notifier";
 import { type ApprovalQueue, createApprovalQueue } from "../approvals/approvals";
@@ -311,6 +311,11 @@ const sidePanelLearningFor = (
 const relaySignaturesFor = (log: RelaySignatureLog | undefined): RelaySignatureLog =>
   log ?? memoryRelaySignatureLog();
 
+// The signing policy's chain read when a caller supplies one (tests); production otherwise.
+const quantumChainFor = (
+  chain: QuantumChainRead | undefined,
+): { readonly chain?: QuantumChainRead } => (chain ? { chain } : {});
+
 /**
  * Resolves every optional collaborator into the fully wired router context.
  * Absent collaborators fall back to in-memory or explicitly-unavailable
@@ -323,6 +328,7 @@ const relaySignaturesFor = (log: RelaySignatureLog | undefined): RelaySignatureL
  * The binding is applied to a caller-supplied queue too, so the entrypoint's
  * own queue is never left unbound.
  */
+
 export const routerContext = (
   wallet: WalletStatusReader,
   extension: ExtensionIdentity,
@@ -342,7 +348,7 @@ export const routerContext = (
       now,
       preferencesStore,
       wallet,
-      ...(options.quantumChain ? { chain: options.quantumChain } : {}),
+      ...quantumChainFor(options.quantumChain),
     },
     session,
   );
