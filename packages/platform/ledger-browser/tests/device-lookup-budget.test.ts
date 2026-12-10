@@ -2,8 +2,8 @@
  * Issue 1135: a browser that never answers `getDevices()` left the side panel
  * on "Finding your Ledger" with nothing sent to the device. The granted-device
  * lookup is bounded, and no answer reads as no granted device, so the panel
- * offers Connect instead of waiting forever. A browser that stays silent is
- * waited for once, not once per lookup, and any answer ends that.
+ * offers Connect instead of waiting forever. A browser that stays silent gets
+ * the full budget once and a short one after that, and any answer ends that.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 import { ledgerConnector } from "@bramble/ledger-browser/connector";
@@ -36,6 +36,10 @@ const list = (): Promise<readonly { readonly label: string }[]> =>
   ledgerConnector.listConnected?.() ?? Promise.resolve([]);
 
 const nextTask = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
+
+// The transport's full lookup budget. Elapsed-time bounds below sit well clear
+// of it on either side, so a stalled runner does not decide a result.
+const FULL_BUDGET_MS = 2_000;
 
 const timed = async <T>(run: () => Promise<T>): Promise<{ ms: number; value: T }> => {
   const started = performance.now();
@@ -77,7 +81,7 @@ describe("a browser that never answers the granted-device lookup", () => {
     expect(await ledgerConnector.openConnected()).toBeNull();
   }, 10_000);
 
-  test("is waited for once, not again by the next lookup", async () => {
+  test("gets the full budget once, not again on the next lookup", async () => {
     scope.window = globalThis;
     setNav("usb", unanswered());
     setNav("hid", unanswered());
@@ -87,21 +91,24 @@ describe("a browser that never answers the granted-device lookup", () => {
     const { ms, value } = await timed(() => ledgerConnector.openConnected());
 
     expect(value).toBeNull();
-    expect(ms).toBeLessThan(1_000);
+    expect(ms).toBeLessThan(FULL_BUDGET_MS - 500);
   }, 10_000);
 
-  test("is waited for again once it answers", async () => {
+  test("has its Ledger found by the first lookup after it answers again", async () => {
     scope.window = globalThis;
     setNav("usb", unanswered());
     setNav("hid", unanswered());
     await list();
 
-    setNav("usb", answering(ledger));
-    // Not waited for, but asked: the answer is what ends the silence.
-    expect(await list()).toEqual([]);
-    await nextTask();
+    // WebHID lists the same Ledger at once; the short wait is what lets
+    // WebUSB, silent until now, keep its place ahead of it.
+    const opened: string[] = [];
+    setNav("usb", answering({ ...ledger, open: async () => opened.push("usb") }));
+    setNav("hid", answering({ ...ledger, open: async () => opened.push("hid") }));
 
-    expect((await list()).map((device) => device.label)).toEqual(["Nano S Plus"]);
+    // The fake has nothing past `open`, so the session itself is not the point.
+    await ledgerConnector.openConnected().catch(() => undefined);
+    expect(opened[0]).toBe("usb");
   }, 10_000);
 
   test("does not go silent again when an older lookup runs out after a newer answer", async () => {
@@ -115,8 +122,10 @@ describe("a browser that never answers the granted-device lookup", () => {
     expect(await list()).toHaveLength(1);
     expect(await older).toEqual([]);
 
-    // Still waited for: a silent family would be asked and read as no device.
-    expect(await list()).toHaveLength(1);
+    // Still given the full budget: a silent family would get the short one.
+    setNav("usb", unanswered());
+    const { ms } = await timed(list);
+    expect(ms).toBeGreaterThan(FULL_BUDGET_MS - 500);
   }, 10_000);
 });
 
@@ -129,6 +138,6 @@ describe("a Ledger listed over WebUSB", () => {
     const { ms, value } = await timed(list);
 
     expect(value.map((device) => device.label)).toEqual(["Nano S Plus"]);
-    expect(ms).toBeLessThan(1_000);
+    expect(ms).toBeLessThan(FULL_BUDGET_MS - 500);
   }, 10_000);
 });

@@ -62,13 +62,18 @@ const closeQuietly = async (transport) => {
 // and a mid-sign reconnect tries again instead of waiting for good.
 const listBudgetMs = 2_000;
 
-const withinListBudget = (listing, onNoAnswer) => {
+// The budget once a family's lookup has gone unanswered: long enough for a
+// browser that answers at all, short enough that one that stays silent does
+// not cost the full budget on every lookup of a sign.
+const silentListBudgetMs = 250;
+
+const withinListBudget = (listing, budgetMs = listBudgetMs, onNoAnswer) => {
   let timer;
   const budget = new Promise((resolve) => {
     timer = setTimeout(() => {
       onNoAnswer?.();
       resolve([]);
-    }, listBudgetMs);
+    }, budgetMs);
   });
   return Promise.race([listing, budget]).finally(() => clearTimeout(timer));
 };
@@ -226,10 +231,12 @@ const isSupported = async (kind) => {
 
 // Whether a family's lookup ran out its budget with no answer since. One sign
 // asks several times (discovery, the silent reconnect, Connect), and a browser
-// that stays silent would otherwise cost a full budget each time.
+// that stays silent would otherwise cost the full budget each time. `asked`
+// and `answered` number the lookups, so one that runs out late is weighed
+// against what has been answered since it was asked.
 const lookups = {
-  hid: { answers: 0, silent: false },
-  usb: { answers: 0, silent: false },
+  hid: { answered: 0, asked: 0, silent: false },
+  usb: { answered: 0, asked: 0, silent: false },
 };
 
 const listedDevices = async (kind) => {
@@ -238,22 +245,22 @@ const listedDevices = async (kind) => {
   }
   try {
     const family = lookups[kind];
-    const answersBefore = family.answers;
+    family.asked += 1;
+    const ask = family.asked;
     const listing = transports[kind].list();
-    // A silent family is still asked, so that any answer makes the next lookup
-    // wait for it again; this lookup just does not wait a second time.
     const answered = () => {
-      family.answers += 1;
+      family.answered = Math.max(family.answered, ask);
       family.silent = false;
     };
     listing.then(answered, answered);
-    if (family.silent) {
-      return [];
-    }
-    const listed = await withinListBudget(listing, () => {
-      // An older lookup running out after a newer one was answered says
-      // nothing about the browser now.
-      if (family.answers === answersBefore) {
+    // A silent family still gets a short wait, so a browser that has started
+    // answering again is heard by this lookup: its device is found, and WebUSB
+    // keeps its place ahead of WebHID.
+    const budgetMs = family.silent ? silentListBudgetMs : listBudgetMs;
+    const listed = await withinListBudget(listing, budgetMs, () => {
+      // Silent only if nothing asked since has been answered either: a newer
+      // answer says the browser is answering now.
+      if (family.answered < ask) {
         family.silent = true;
       }
     });
