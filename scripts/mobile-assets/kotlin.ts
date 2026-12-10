@@ -18,6 +18,7 @@ import {
   WEIGHT,
 } from "@bramble/ui-kit/tokens";
 import { evaluateDerived, type parseDerivedColors } from "./colors";
+import { renderKotlinToast } from "./feedback";
 import { argbHex, bezier, camel, em, HEADER, hexRgba, px, shadow, sorted } from "./shared";
 import { kotlinIconEnum } from "./vectors";
 
@@ -49,8 +50,8 @@ const obj = (name: string, entries: string[]): string[] => [
   "",
 ];
 
-/** The Kotlin token file. */
-export const renderKotlin = (mixes: Mixes): string =>
+/** The Kotlin token file; `toastSource` is `shared/dom.ts`, read for the toast behaviour. */
+export const renderKotlin = (mixes: Mixes, toastSource: string): string =>
   `${[
     `// ${HEADER}`,
     "package org.bramble.wallet.design",
@@ -128,6 +129,7 @@ export const renderKotlin = (mixes: Mixes): string =>
         return `    val ${k} = BrambleShadowStyle(y = ${y}.dp, blur = ${blur}.dp, alpha = ${alpha}f)`;
       }),
     ),
+    ...renderKotlinToast(toastSource),
     kotlinIconEnum(),
   ]
     .join("\n")

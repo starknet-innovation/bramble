@@ -195,7 +195,7 @@ export const renderMobileAssets = (sources: readonly string[]): ReadonlyMap<stri
   return new Map([
     [SWIFT_TOKENS_PATH, renderSwift(mixes, rules)],
     [SWIFT_LAYOUT_PATH, renderSwiftLayout(rules, toastSource)],
-    [KOTLIN_TOKENS_PATH, renderKotlin(mixes)],
+    [KOTLIN_TOKENS_PATH, renderKotlin(mixes, toastSource)],
     [NETWORKS_JSON_PATH, renderNetworks()],
     [POLICY_JSON_PATH, renderPolicyJson()],
     [SWIFT_COPY_PATH, renderSwiftCopy()],
