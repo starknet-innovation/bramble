@@ -6,8 +6,8 @@
 import { describe, expect, test } from "bun:test";
 import { pqAccountDeployment, withPqDeployBounds } from "@bramble/starknet/post-quantum-account";
 import { submitPqDeployment } from "@bramble/starknet/pq-deployment";
-import { IndeterminateRpcWriteError } from "@bramble/starknet/provider";
-import type { Account, RpcProvider } from "starknet";
+import { INVOKE_NOT_JOURNALED, IndeterminateRpcWriteError } from "@bramble/starknet/provider";
+import { type Account, RpcProvider } from "starknet";
 import { estimateExactInvokeFee } from "../src/rpc/invoke-fee";
 
 const bounds = {
@@ -151,6 +151,67 @@ describe("protected account deployment", () => {
     );
     expect(seen.signed).toBeDefined();
     expect(hash).toBe(seen.signed as string);
+  });
+
+  test("journals the hash it signed before the node receives the deployment", async () => {
+    const seen: { signed?: string } = {};
+    const journaled: string[] = [];
+    let journaledWhenSent: readonly string[] = [];
+    const hash = await submitPqDeployment(
+      {
+        ...signing(seen),
+        onSigned: async (signed) => {
+          expect(signed.nonce).toBe("0x0");
+          expect(signed.senderAddress).toBe(input.account.address);
+          journaled.push(signed.transactionHash);
+        },
+      },
+      ["http://node"],
+      acceptingNode(seen, (signed) => {
+        journaledWhenSent = [...journaled];
+        return signed;
+      }),
+    );
+    expect(journaledWhenSent).toEqual([hash]);
+    expect(hash).toBe(seen.signed as string);
+  });
+
+  test("journals once when the node is an RpcProvider, as in production", async () => {
+    const seen: { signed?: string } = {};
+    const journaled: string[] = [];
+    const node = acceptingNode(seen, (signed) => signed);
+    const hash = await submitPqDeployment(
+      {
+        ...signing(seen),
+        onSigned: async (signed) => {
+          journaled.push(signed.transactionHash);
+        },
+      },
+      ["http://node"],
+      () => new RpcProvider({ channel: node().channel } as never),
+    );
+    expect(journaled).toEqual([hash]);
+  });
+
+  test("a journal that cannot record it sends nothing", async () => {
+    const seen: { signed?: string } = {};
+    let sent = false;
+    await expect(
+      submitPqDeployment(
+        {
+          ...signing(seen),
+          onSigned: async () => {
+            throw new Error("storage full");
+          },
+        },
+        ["http://node"],
+        acceptingNode(seen, (signed) => {
+          sent = true;
+          return signed;
+        }),
+      ),
+    ).rejects.toThrow(INVOKE_NOT_JOURNALED);
+    expect(sent).toBe(false);
   });
 
   test("a reply naming another hash is indeterminate, never this deployment", async () => {

@@ -26,6 +26,7 @@ import {
   reviewedSpendFor,
 } from "../rpc/fee-bounds";
 import { matchingAcceptedRpcWriteHash, withRpcFallback, withRpcWrite } from "../rpc/provider";
+import { type DeployJournal, journaledDeployProvider } from "./deploy-journal";
 import { REVIEWED_DEPLOYMENT_FEE_EXCEEDED, REVIEWED_DEPLOYMENT_FEE_REQUIRED } from "./deployment";
 
 /** A new protected account: its record, class and post-quantum signer. */
@@ -98,11 +99,13 @@ export const estimatePqDeploymentFee = (
  * is indeterminate, never recorded as this deployment); refuses before signing when the fee was not reviewed, has
  * outrun the review, or `isAuthorized` (the session that reviewed it) no
  * longer holds right before signing and sending. The signer is expected to
- * recheck it once signing finishes, since that takes seconds.
+ * recheck it once signing finishes, since that takes seconds. `onSigned` is
+ * awaited with the signed hash before anything is sent, as for an invoke.
  */
 export const submitPqDeployment = (
   input: PqDeployableAccount & {
     readonly isAuthorized?: () => boolean;
+    readonly onSigned?: DeployJournal;
     readonly reviewedFee: FeeEstimate | undefined;
     readonly signAccountHash: PqAccountHashSigner;
   },
@@ -120,7 +123,7 @@ export const submitPqDeployment = (
       // ordinary deploy's must, or the outcome is indeterminate.
       let signedHash: string | undefined;
       const starknetAccount = pqStarknetAccount(
-        provider,
+        journaledDeployProvider(provider, input.account.address, () => signedHash, input.onSigned),
         input.account.address,
         input.account.publicKeyX,
         async (messageHash) => {
