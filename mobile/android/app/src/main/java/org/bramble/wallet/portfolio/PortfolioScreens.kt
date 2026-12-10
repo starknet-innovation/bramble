@@ -131,11 +131,14 @@ fun PortfolioTokenList(
             store.unified.isEmpty() -> {
                 EmptyState("No tracked balances yet. Add or detect tokens to see them here.")
             }
-        }
-        // Public and private summed per token (`unifiedHomeBalances`, docs/privacy.md §2.2).
-        store.unified.forEachIndexed { offset, row ->
-            if (offset > 0) Box(Modifier.fillMaxWidth().height(BrambleLayout.hairline).background(skin.hairline))
-            PortfolioTokenRow(row.balance, prices) { open(row.balance.token.id) }
+
+            // Public and private summed per token (`unifiedHomeBalances`, docs/privacy.md §2.2).
+            else -> {
+                store.unified.forEachIndexed { offset, row ->
+                    if (offset > 0) TokenDivider(skin.hairline)
+                    PortfolioTokenRow(row.balance, prices) { open(row.balance.token.id) }
+                }
+            }
         }
         privacyRow()
         store.home
@@ -200,4 +203,9 @@ private fun PortfolioTokenRow(
             }
         }
     }
+}
+
+@Composable
+private fun TokenDivider(color: androidx.compose.ui.graphics.Color) {
+    Box(Modifier.fillMaxWidth().height(BrambleLayout.hairline).background(color))
 }
