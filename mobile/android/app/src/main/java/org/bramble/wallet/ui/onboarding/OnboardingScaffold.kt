@@ -7,7 +7,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -30,10 +29,12 @@ import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import org.bramble.wallet.R
 import org.bramble.wallet.design.BrambleIconName
 import org.bramble.wallet.design.BrambleLayout
@@ -91,37 +92,38 @@ fun OnboardingBackdrop() {
 
 /**
  * `.onboarding-wizard`: the solid card the steps live in, clear of system bars and the keyboard.
- * It measures the whole window for its [DeviceClass] and provides it to the steps: at phone width
- * (`max-width: 520px`) the card is full-bleed, with no margin, radius or shadow, as on iOS.
+ * It reads the window's [DeviceClass] and provides it to the steps: at phone width
+ * (`max-width: 520px`) the card is full-bleed, with no margin, radius or shadow, as on iOS. The
+ * class comes from the configuration, not `BoxWithConstraints`: subcomposing every step in layout
+ * left the CTA's bounds a frame stale, and a device test's tap on Continue missed it.
  */
 @Composable
 fun BoxScope.OnboardingCard(content: @Composable BoxScope.() -> Unit) {
     val skin = LocalSkin.current
-    BoxWithConstraints(Modifier.matchParentSize()) {
-        val device = DeviceClass.resolve(maxWidth, maxHeight)
-        val card =
-            if (device.phone) {
-                Modifier
-                    .fillMaxSize()
-                    .background(skin.panel)
-                    .safeDrawingPadding()
-                    .imePadding()
-                    .clipToBounds()
-            } else {
-                val shape = RoundedCornerShape(BrambleRadius.xl)
-                Modifier
-                    .align(Alignment.Center)
-                    .safeDrawingPadding()
-                    .imePadding()
-                    .padding(horizontal = BrambleSpace.md, vertical = BrambleSpace.sm)
-                    .widthIn(max = BrambleLayout.cardMaxWidth)
-                    .fillMaxSize()
-                    .brambleShadow(BrambleShadow.md, shape)
-                    .background(skin.panel, shape)
-                    .clip(shape)
-            }
-        CompositionLocalProvider(LocalDeviceClass provides device) { Box(card, content = content) }
-    }
+    val configuration = LocalConfiguration.current
+    val device = DeviceClass.resolve(configuration.screenWidthDp.dp, configuration.screenHeightDp.dp)
+    val card =
+        if (device.phone) {
+            Modifier
+                .matchParentSize()
+                .background(skin.panel)
+                .safeDrawingPadding()
+                .imePadding()
+                .clipToBounds()
+        } else {
+            val shape = RoundedCornerShape(BrambleRadius.xl)
+            Modifier
+                .align(Alignment.Center)
+                .safeDrawingPadding()
+                .imePadding()
+                .padding(horizontal = BrambleSpace.md, vertical = BrambleSpace.sm)
+                .widthIn(max = BrambleLayout.cardMaxWidth)
+                .fillMaxSize()
+                .brambleShadow(BrambleShadow.md, shape)
+                .background(skin.panel, shape)
+                .clip(shape)
+        }
+    CompositionLocalProvider(LocalDeviceClass provides device) { Box(card, content = content) }
 }
 
 /**

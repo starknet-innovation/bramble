@@ -17,9 +17,9 @@ object BrambleBreakpoint {
 }
 
 /**
- * Which breakpoints the window falls under (iOS `DeviceClass`), measured on the whole window,
- * system bars included, the way a CSS viewport is. A folding or multi-window resize can cross
- * either breakpoint while the activity stays alive, so it is measured, not read once.
+ * Which breakpoints the window falls under (iOS `DeviceClass`), from the window size the
+ * configuration reports. A folding or multi-window resize can cross either breakpoint while the
+ * activity stays alive; it arrives as a configuration change, so it is read again, not once.
  *
  * @property phone `max-width: 520px`: full-bleed onboarding, no card shadow or radius.
  * @property short `max-height: 760px`: the compact onboarding paddings.
@@ -45,5 +45,5 @@ data class DeviceClass(
     }
 }
 
-/** The window's [DeviceClass], provided by the onboarding card that measures it. */
+/** The window's [DeviceClass], provided by the onboarding card that reads it. */
 val LocalDeviceClass = staticCompositionLocalOf { DeviceClass.regularPhone }
