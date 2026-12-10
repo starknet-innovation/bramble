@@ -45,12 +45,13 @@ fun StatusDot(healthy: Boolean) {
     Box(Modifier.size(BrambleLayout.statusDot).background(if (healthy) skin.positive else skin.warning, CircleShape))
 }
 
-/** `.flow-header`: back control, title and subtitle, network pill. */
+/** `.flow-header`: back control (spoken as [backLabel]), title and subtitle, network pill. */
 @Composable
 fun FlowHeader(
     title: String,
     subtitle: String? = null,
     network: String? = null,
+    backLabel: String = "Back",
     back: () -> Unit,
 ) {
     val skin = LocalSkin.current
@@ -59,7 +60,7 @@ fun FlowHeader(
         horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        IconButton(BrambleIconName.CHEVRON_LEFT, "Back", tint = skin.muted, onClick = back)
+        IconButton(BrambleIconName.CHEVRON_LEFT, backLabel, tint = skin.muted, onClick = back)
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BrambleLayout.subtitleGap)) {
             Text(
                 title,

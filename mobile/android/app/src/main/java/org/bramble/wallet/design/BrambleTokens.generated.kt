@@ -245,6 +245,17 @@ object BrambleShadow {
     val xs = BrambleShadowStyle(y = 1.dp, blur = 2.dp, alpha = 0.12f)
 }
 
+/** Toast behaviour from the side panel's `shared/dom.ts`: tone lifetimes, swipe-dismiss thresholds. */
+object BrambleToast {
+    const val successMs = 3200L
+    const val errorMs = 8000L
+
+    /** Release speed, in dp per ms, past which a drag dismisses. */
+    const val swipeVelocity = 0.11f
+    val swipeDistance = 80.dp
+    val swipeFade = 220.dp
+}
+
 /** Every stroke icon in `ui-kit/src/components/icons.ts`, bound to its vector drawable. */
 enum class BrambleIconName(@DrawableRes val drawable: Int) {
     ACTIVITY(R.drawable.ic_activity),

@@ -113,8 +113,8 @@ transactions, accounts, nostr-multisig, portfolio-activity and privacy. iOS is b
 verified on each branch. Android was first compiled and run on 2026-09-25 (branch
 `mobile/todo-android`): `:app:assembleDebug` builds, 38 JVM unit tests and 36 instrumented tests
 pass on an API 35 emulator (the opt-in `LiveMainnetWalletTest` is skipped), and ktlint/detekt are
-clean. The per-workstream docs under `docs/` record their Android parts as written before that
-first build.
+clean. Android has since caught up with iOS feature by feature and is at near parity; the
+per-workstream docs under `docs/` describe its Android parts as built.
 
 **Phase 0 — prototype (done).** Create/import, backup, unlock/lock, mainnet/Sepolia, receive with
 QR, explorer, reveal phrase, delete wallet. Android matches the iOS screens one for one with
