@@ -30,14 +30,18 @@ func mainnetAccountId(_ core: WalletCore) throws -> String {
 final class ScriptedPrivacyService: PrivacyTransport, RpcTransport, @unchecked Sendable {
     /// The status a POST gets once its script has run out: outside every real HTTP status class.
     private static let exhaustedStatus = 599
+    private static let getPublicKey = "0x1a35984e05126dbecb7c3bb9929e7dd9106d460c59b1633739a5c733a5fb13b"
 
     private let lock = NSLock()
     private var preflight: [(Int, Data)]
     private var pages: [(Int, Data)]
     private var fees: [String]
     private var _bodies: [(URL, Data)] = []
+    /// The pool's `get_public_key` answer: zero (no wallet registered) unless a test names a key.
+    private let poolKey: String
 
-    init(script: [String: Any]) {
+    init(script: [String: Any], poolKey: String = "0x0") {
+        self.poolKey = poolKey
         func replies(_ key: String) -> [(Int, Data)] {
             (script[key] as? [[String: Any]] ?? []).map { reply in
                 (reply["status"] as? Int ?? 0, Data((reply["body"] as? String ?? "").utf8))
@@ -66,6 +70,10 @@ final class ScriptedPrivacyService: PrivacyTransport, RpcTransport, @unchecked S
         let id = request["id"] as? UInt64 ?? 0
         if request["method"] as? String == "starknet_chainId" {
             return #"{"jsonrpc":"2.0","id":\#(id),"result":"0x534e5f4d41494e"}"#
+        }
+        // The pool's `get_public_key` (wallet-core v0.15.0, audit A5), read before any discovery.
+        if body.contains(Self.getPublicKey) {
+            return #"{"jsonrpc":"2.0","id":\#(id),"result":["\#(poolKey)"]}"#
         }
         let fee = lock.withLock { fees.isEmpty ? "" : fees.removeFirst() }
         return fee.replacingOccurrences(of: "\"id\":0", with: "\"id\":\(id)")

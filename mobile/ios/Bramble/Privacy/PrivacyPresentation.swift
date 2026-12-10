@@ -21,6 +21,9 @@ extension ShieldTile {
 
         case .ready:
             (PrivacyCopy.tileShieldLabel, PrivacyCopy.tileReadyAria)
+
+        case .otherWallet:
+            (PrivacyCopy.tileShieldLabel, PrivacyCopy.otherWallet)
         }
     }
 }
@@ -41,6 +44,9 @@ extension PrivateLine {
 
         case .registerToStart:
             PrivacyCopy.registerToStart
+
+        case .otherWallet:
+            PrivacyCopy.otherWallet
 
         case let .amount(text):
             text
@@ -132,6 +138,9 @@ extension PrivacyBlocker {
 
         case .unsupported:
             PrivacyBlockedCopy(title: PrivacyCopy.unsupportedTitle, body: PrivacyCopy.unsupportedBody, action: "")
+
+        case .otherWallet:
+            PrivacyBlockedCopy(title: PrivacyCopy.otherWallet, body: PrivacyCopy.otherWalletNext, action: "")
         }
     }
 }

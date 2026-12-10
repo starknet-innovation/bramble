@@ -52,12 +52,14 @@ through it; the JVM `Strk20ProofDriverTest` covers the gateway rules and the wip
 
 
 **Activation** (`Strk20Activation.swift` / `.kt`, `ActivationView.swift`, `ActivationScreen.kt`).
-The core's `privacy_entry` folds both "activate" and "open the shield send" into `Unsupported`
-(no distinct variants through `v0.13.0`; wallet-core #260), so the journey tells them apart by the settled reading: an
-unregistered account, with `can_register` on, starts activation. The stages are the extension's
+While the core's `CAPABILITIES` are off, `privacy_entry` folds both "activate" and "open the
+shield send" into `Unsupported`, so the journey tells them apart by the settled reading: an
+unregistered account, with `can_register` on, starts activation. Once they are on, it answers
+`Activate` or `Shield` itself (since `v0.15.0`, wallet-core #260) and the journey opens that screen. The stages are the extension's
 (`privacy-views.ts`): proving (task list, liveness line "{phase} · {elapsed}", Back), the activate
 review (outcome, the public-registration panel, Cost: maximum network fee from the send plan's
-quote and "Public account transaction"; Technical details: network, pool, the plan's summary),
+quote, the pool fee the registration approves (`Review.pool_fee_fri`, since `v0.15.0`) and
+"Public account transaction"; Technical details: network, pool, the plan's summary),
 working, then Registered or a failure. Only an `ACCEPTED`/`PRECONFIRMED` chain answer is
 Registered, and it re-reads the private balances; a pending answer or a lost broadcast is "Status
 unknown" with View activity, never a retry.
@@ -79,10 +81,9 @@ refused broadcast, accepted registration and (iOS) leaving mid-proof against the
 `Strk20RefusalTest` (JVM) and `testRefusalsReadTheExtensionCopy` pin the refusal copy;
 `PrivacyFlowTests.testActivationReachesItsReview` drives the iOS UI to the review.
 
-Gaps the core owns: the registration `Review` does not carry the pool fee it approves. The core
-re-reads the fee before it approves, so the apps show no pool-fee row rather than the reading's
-earlier figure (the extension shows one, and the fee-dependent outcome sentence). There is no
-activation-specific activity row beyond the plan's summary ("Activated private balances").
+The outcome sentence is the extension's fee-dependent one (`outcomeWithPoolFee` when a pool fee
+is approved). There is no activation-specific activity row beyond the plan's summary
+("Activated private balances").
 
 **Shield, self-paid** (`Strk20Shield.swift` / `.kt`, `Strk20ShieldView.swift`, `Strk20ShieldScreen.kt`).
 Token detail's Shield (with the capability on) hands its token to the journey (`shieldToken` on the

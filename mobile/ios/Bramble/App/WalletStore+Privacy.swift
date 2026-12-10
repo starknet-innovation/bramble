@@ -25,13 +25,16 @@ extension WalletStore {
             portfolio.setPrivacy(reading: privacy.reading, state: privacy.state)
             return
         }
-        await privacy.refresh(
+        let finished = await privacy.refresh(
             core: core,
             network: networkInfo,
             accountId: account.id,
+            preferences: portfolio.preferences,
             rpc: rpc.transport,
             quiet: quiet
         )
+        // A finished read may have tracked a privately held curated token: save it.
+        if finished { portfolio.persist() }
         // Private balances feed the portfolio's Home model (`unifiedHomeBalances`): rows and hero.
         portfolio.setPrivacy(reading: privacy.reading, state: privacy.state)
     }

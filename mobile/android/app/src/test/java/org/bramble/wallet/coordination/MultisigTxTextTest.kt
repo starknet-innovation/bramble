@@ -43,6 +43,7 @@ class MultisigTxTextTest {
         `package` = "{}",
         change = null,
         nextConfig = null,
+        staleOutcome = null,
     )
 
     @Test

@@ -174,12 +174,13 @@ final class ActivityFeedTests: XCTestCase {
         let account = try mainnetAccount()
         let network = try XCTUnwrap(supportedNetworks().first { $0.network == .mainnet })
         await store.load(account: account, network: network)
-        store.activityView = store.activity.scanApply(
+        let merge = store.activity.scanApply(
             accountId: account.id,
             network: .mainnet,
             rows: rows(account.id),
             nowMs: 1_790_251_200_000
         )
+        store.activityView = merge.finish(responses: [])
         store.recomputeGroups()
         return store
     }

@@ -70,6 +70,11 @@ final class PrivacyJourney {
                 screen = .blocked(blocker, hint: Self.hint(blocker))
                 return
 
+            // The core's own answers once its `CAPABILITIES` allow the write (wallet-core v0.15.0).
+            case .shield, .activate:
+                await open(entry, store: store, token: token)
+                return
+
             case .checkDeployment:
                 deployment = await store.rpc.deploymentState(of: account.address, on: store.networkInfo)
                 if deployment == .unknown {
@@ -85,6 +90,20 @@ final class PrivacyJourney {
                 await store.refreshPrivacy()
                 afterRead = true
             }
+        }
+    }
+
+    /// Opens the screen the core named; Unsupported stands when it cannot be opened (locked).
+    private func open(_ entry: PrivacyEntry, store: WalletStore, token: String?) async {
+        if entry == .shield, let opened = store.makeShield(tokenAddress: token) {
+            shield = opened
+            screen = .shield
+        } else if entry == .activate, let started = store.makeActivation() {
+            activation = started
+            screen = .activate
+            await started.begin().value
+        } else {
+            screen = .blocked(.unsupported, hint: nil)
         }
     }
 
@@ -296,6 +315,9 @@ struct TokenPrivacySection: View {
 
         case .notOnThisNetwork:
             line(PrivacyCopy.blockedNetworkTitle, muted: true)
+
+        case .otherWallet:
+            line("\(PrivacyCopy.otherWallet) \(PrivacyCopy.otherWalletNext)", muted: true)
 
         case let .amount(text):
             line(text, muted: false)

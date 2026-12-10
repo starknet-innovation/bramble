@@ -43,6 +43,7 @@ fun ShieldTile.copy(): Pair<String, String> =
         ShieldTile.DEPLOY_FIRST -> PrivacyCopy.tileDeployLabel to PrivacyCopy.tileDeployAria
         ShieldTile.ACTIVATE -> PrivacyCopy.tileShieldLabel to PrivacyCopy.tileActivateAria
         ShieldTile.READY -> PrivacyCopy.tileShieldLabel to PrivacyCopy.tileReadyAria
+        ShieldTile.OTHER_WALLET -> PrivacyCopy.tileShieldLabel to PrivacyCopy.otherWallet
     }
 
 /** The value side of a row's "Private balance" line; `Shield` opens the privacy journey. */
@@ -52,6 +53,7 @@ fun PrivateLine.text(): String =
         is PrivateLine.Shield -> PrivacyCopy.detailShield
         is PrivateLine.Discovering -> PrivacyCopy.lineDiscovering
         is PrivateLine.RegisterToStart -> PrivacyCopy.registerToStart
+        is PrivateLine.OtherWallet -> PrivacyCopy.otherWallet
         is PrivateLine.Amount -> text
     }
 
@@ -92,6 +94,10 @@ fun PrivacyBlocker.copy(): Triple<String, String, String> =
 
         PrivacyBlocker.UNSUPPORTED -> {
             Triple(PrivacyCopy.unsupportedTitle, PrivacyCopy.unsupportedBody, "")
+        }
+
+        PrivacyBlocker.OTHER_WALLET -> {
+            Triple(PrivacyCopy.otherWallet, PrivacyCopy.otherWalletNext, "")
         }
     }
 

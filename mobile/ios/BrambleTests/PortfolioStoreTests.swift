@@ -297,12 +297,13 @@ final class PortfolioStoreTests: XCTestCase {
                 tokenAddress: address
             )
         }
-        store.activityView = store.activity.scanApply(
+        let merge = store.activity.scanApply(
             accountId: account.id,
             network: .mainnet,
             rows: [leg("STRK", strk, "1.5"), leg("ETH", eth, "0.1")],
             nowMs: 1_790_251_200_000
         )
+        store.activityView = merge.finish(responses: [])
         store.recomputeGroups()
 
         let rows = store.groups.flatMap(\.rows)

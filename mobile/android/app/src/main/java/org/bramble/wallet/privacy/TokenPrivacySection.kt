@@ -149,6 +149,10 @@ private fun DetailSummaryLine(
             PrivateBalanceLine(PrivacyCopy.blockedNetworkTitle, muted = true)
         }
 
+        is DetailSummary.OtherWallet -> {
+            PrivateBalanceLine("${PrivacyCopy.otherWallet} ${PrivacyCopy.otherWalletNext}", muted = true)
+        }
+
         is DetailSummary.Amount -> {
             PrivateBalanceLine(summary.text, muted = false)
         }

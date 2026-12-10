@@ -146,6 +146,9 @@ private class DappInvokeFlow(
                 bridge.deliver(bridge.sink.decisions.invokeRefused(start))
             }
 
+            // Only for a presented multisig's card, which the sink declines on arrival.
+            is DappInvokeStart.MultisigRead, is DappInvokeStart.MultisigProposal -> {}
+
             is DappInvokeStart.Plan -> {
                 store.plans += start.plan
                 driver =

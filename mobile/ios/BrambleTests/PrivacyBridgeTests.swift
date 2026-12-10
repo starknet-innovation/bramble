@@ -18,6 +18,7 @@ final class PrivacyBridgeTests: XCTestCase {
             core: core,
             network: mainnet(),
             accountId: mainnetAccountId(core),
+            preferences: TokenPreferences(persisted: nil),
             rpc: service,
             transports: (service, service)
         )
