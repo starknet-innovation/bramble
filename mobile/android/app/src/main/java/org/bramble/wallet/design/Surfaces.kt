@@ -215,7 +215,8 @@ private fun TokenBadge(
 
 /**
  * `details > summary` (the recovery families, "Wallet identity"): an elevated section whose header
- * row toggles [content]; [detail] sits after the title (a count), and the chevron shows the state.
+ * row toggles [content]; an optional [icon] leads, [detail] sits after the title (a count), and the
+ * chevron shows the state.
  */
 @Composable
 fun Disclosure(
@@ -223,6 +224,7 @@ fun Disclosure(
     open: Boolean,
     onToggle: () -> Unit,
     detail: String? = null,
+    icon: BrambleIconName? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val skin = LocalSkin.current
@@ -237,6 +239,7 @@ fun Disclosure(
             horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (icon != null) BrambleIcon(icon, skin.muted, BrambleLayout.menuIcon)
             Text(title, color = skin.text, style = textStyle(BrambleTypeScale.row, BrambleWeight.semibold))
             Text(
                 detail ?: "",
