@@ -14,10 +14,19 @@
  * (no unescaped dynamic text), inserted via a parsed fragment — the same trusted
  * string-HTML sink the rest of the panel uses.
  */
+
+import { t } from "../../../i18n/messages";
 import type { WalletStatus } from "../../../popup/responses/responses";
 import type { SidepanelWallet } from "../../runtime/runtime";
-import { bindCopyButtons, isPopupSurface, renderFragment } from "../../shared/dom";
+import {
+  bindCopyButtons,
+  errorDetails,
+  isPopupSurface,
+  renderFragment,
+  showToast,
+} from "../../shared/dom";
 import { createStagePacer, type StageTimers } from "../../shared/stage-pacer";
+import { ledgerSurfaceNotice, ledgerSurfaceSwitched } from "./onboard-views";
 import {
   createLedgerSignController,
   type LedgerConnector,
@@ -36,6 +45,13 @@ export type LedgerSignRuntimeDeps = {
   readonly mount: HTMLElement;
   readonly onSignatureReported?: () => void;
   readonly status: () => WalletStatus;
+  /**
+   * Makes the side panel the toolbar's surface, for the popup's notice that a
+   * parked Ledger sign can only be completed there (issue 1135). Required: the
+   * notice confirms the switch only after this resolves, and a rejection keeps
+   * the switch on screen behind an error toast so the user can try again.
+   */
+  readonly switchToSidePanel: () => Promise<void>;
   /** Timer seam for the takeover's stage pacing; platform timers when absent. */
   readonly timers?: StageTimers;
   readonly wallet: Pick<SidepanelWallet, "completeLedgerSign" | "loadLedgerSignPending">;
@@ -147,11 +163,64 @@ export const createLedgerSignRuntime = (deps: LedgerSignRuntimeDeps): LedgerSign
 
   let repollArmed = false;
 
+  // The popup never drives the device, but a parked request must not wait
+  // there unseen: the send screen reads "Waiting for your Ledger" while
+  // nothing reaches the device (issue 1135). The popup names the side panel
+  // and offers the switch, the same notice the Ledger onboarding entry shows.
+  // Cancel only hides it: the request stays parked for the side panel until
+  // the queue's own timeout settles it, so no rejection is reported for a
+  // decision the user never made on the device.
+  let popupNoticeFor: string | null = null;
+  const popupNoticeHidden = new Set<string>();
+  const hidePopupNotice = (): void => {
+    popupNoticeFor = null;
+    mount.replaceChildren();
+    mount.hidden = true;
+  };
+  const bindPopupCancel = (id: string): void => {
+    mount
+      .querySelector<HTMLButtonElement>("[data-ledger-onboard-cancel]")
+      ?.addEventListener("click", () => {
+        popupNoticeHidden.add(id);
+        hidePopupNotice();
+      });
+  };
+  const showPopupNotice = (pending: readonly LedgerSignView["request"][]): void => {
+    const first = pending.find((request) => !popupNoticeHidden.has(request.id));
+    if (!first) {
+      if (popupNoticeFor !== null) hidePopupNotice();
+      return;
+    }
+    // A repaint keeps the notice (and a switch already made) as it is.
+    if (popupNoticeFor === first.id) return;
+    popupNoticeFor = first.id;
+    renderFragment(mount, ledgerSurfaceNotice("sign"));
+    mount.hidden = false;
+    bindPopupCancel(first.id);
+    mount
+      .querySelector<HTMLButtonElement>("[data-ledger-surface-switch]")
+      ?.addEventListener("click", () => {
+        void deps.switchToSidePanel().then(
+          () => {
+            if (popupNoticeFor !== first.id) return;
+            renderFragment(mount, ledgerSurfaceSwitched("sign"));
+            bindPopupCancel(first.id);
+          },
+          (error: unknown) => {
+            showToast(errorDetails(error, t("ledger.surface.switchFailed")), "error", mount);
+          },
+        );
+      });
+  };
+
   const poll = async (): Promise<void> => {
     // A toolbar popup closes as soon as the device chooser's tab takes
     // focus, orphaning the grant tab with the device still claimed (Sherlock
-    // 227). The parked request stays queued for the side panel instead.
+    // 227). The parked request stays queued for the side panel instead, and
+    // the popup says so rather than leaving the user waiting on a device that
+    // was never asked (issue 1135).
     if (isPopupSurface(mount)) {
+      showPopupNotice(await wallet.loadLedgerSignPending());
       return;
     }
     const pending = await wallet.loadLedgerSignPending();
@@ -185,7 +254,10 @@ export const createLedgerSignRuntime = (deps: LedgerSignRuntimeDeps): LedgerSign
   };
 
   return {
-    dismiss: () => controller.dismiss(),
+    dismiss: () => {
+      if (popupNoticeFor !== null) hidePopupNotice();
+      controller.dismiss();
+    },
     poll,
   };
 };
