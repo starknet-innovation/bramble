@@ -27,10 +27,10 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import org.bramble.core.GaslessOffer
 import org.bramble.core.TransferReview
 import org.bramble.wallet.WalletStore
+import org.bramble.wallet.design.BrambleControl
 import org.bramble.wallet.design.BrambleIcon
 import org.bramble.wallet.design.BrambleIconName
 import org.bramble.wallet.design.BrambleLayout
@@ -128,7 +128,8 @@ private fun ReviewFactsList(
 }
 
 /**
- * One fact: its label on the left, its [value] (and any control) on the right, and under the row
+ * One fact: its label on the left, its [value] (and any control) on the right, or under the label
+ * when the two do not fit side by side ([SendLabelValue]), and under the row
  * the [reveal] disclosure (its summary line and the full address), which needs the panel's whole
  * width: a full address is wider than a phone, and inside the value column it would crowd out
  * the label.
@@ -142,13 +143,16 @@ private fun Fact(
 ) {
     val skin = LocalSkin.current
     Column(Modifier.fillMaxWidth().padding(vertical = BrambleSpace.sm)) {
-        Row(
+        SendLabelValue(
+            BrambleSpace.sm,
             Modifier.fillMaxWidth().heightIn(min = BrambleSize.rowCompact),
-            horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm),
-            verticalAlignment = Alignment.CenterVertically,
+            label = { Text(label, color = skin.muted, style = textStyle(BrambleTypeScale.label)) },
         ) {
-            Text(label, color = skin.muted, style = textStyle(BrambleTypeScale.label), modifier = Modifier.weight(1f))
-            value()
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm),
+                verticalAlignment = Alignment.CenterVertically,
+                content = value,
+            )
         }
         // An empty address has nothing to check character by character (iOS omits the disclosure).
         reveal?.takeIf { it.second.isNotEmpty() }?.let { (summary, address) -> AddressReveal(summary, address) }
@@ -188,8 +192,6 @@ private fun FactValue(
         Text(
             name,
             color = skin.text,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
             style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold),
         )
         address?.let { Text(it, color = skin.muted, style = textStyle(BrambleTypeScale.caption, mono = true)) }
@@ -213,15 +215,17 @@ private fun AddressReveal(
         horizontalAlignment = Alignment.End,
         verticalArrangement = Arrangement.spacedBy(BrambleLayout.rowTextGap),
     ) {
-        Text(
-            label,
-            color = skin.muted,
-            style = textStyle(BrambleTypeScale.caption),
-            modifier =
-                Modifier
-                    .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
-                    .toggleable(value = open, role = Role.Button, onValueChange = { open = it }),
-        )
+        // The whole row width and a full hit height toggle it, not just the caption's glyphs.
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = BrambleControl.hit)
+                .semantics { stateDescription = if (open) "Expanded" else "Collapsed" }
+                .toggleable(value = open, role = Role.Button, onValueChange = { open = it }),
+            contentAlignment = Alignment.CenterEnd,
+        ) {
+            Text(label, color = skin.muted, style = textStyle(BrambleTypeScale.caption))
+        }
         if (open) {
             // The full width of the panel, wrapping, so every character stays on screen.
             SelectionContainer(Modifier.fillMaxWidth()) {

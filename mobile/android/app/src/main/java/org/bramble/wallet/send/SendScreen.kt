@@ -1,5 +1,6 @@
 package org.bramble.wallet.send
 
+import android.view.inputmethod.InputMethodManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -26,10 +27,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleControl
@@ -105,8 +106,12 @@ fun SendScreen(
                 open()
             }
         }
+    val scroll = rememberScrollState()
+    // Review opens at its header, as iOS scrolls back to it: the amount card it replaces may have
+    // been scrolled up under the keyboard.
+    LaunchedEffect(model.stage) { if (model.stage == SendFlowModel.Stage.REVIEW) scroll.scrollTo(0) }
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
+        Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
         FlowHeader(model.title, network = store.networkLabel, back = { stepBack(model, back) })
@@ -126,6 +131,7 @@ private fun StageContent(
     manageTokens: (() -> Unit)? = null,
 ) {
     val scope = rememberCoroutineScope()
+    val view = LocalView.current
     when (model.stage) {
         SendFlowModel.Stage.RECIPIENT -> {
             RecipientStage(store, model, saveContact)
@@ -136,7 +142,14 @@ private fun StageContent(
         }
 
         SendFlowModel.Stage.DETAILS, SendFlowModel.Stage.REVIEWING -> {
-            DetailsStage(store, model) { scope.launch { model.reviewSend() } }
+            DetailsStage(store, model) {
+                // The amount field is a platform view: close its keyboard so Review is not covered.
+                view.context
+                    .getSystemService(InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(view.windowToken, 0)
+                view.clearFocus()
+                scope.launch { model.reviewSend() }
+            }
         }
 
         SendFlowModel.Stage.REVIEW -> {
@@ -204,25 +217,18 @@ internal fun Receipt(
     ) {
         rows.forEachIndexed { index, (label, value) ->
             if (index > 0) Box(Modifier.fillMaxWidth().height(BrambleLayout.hairline).background(skin.hairline))
-            Row(
+            SendLabelValue(
+                BrambleSpace.md,
                 Modifier.fillMaxWidth().heightIn(min = BrambleSize.rowCompact).semantics(mergeDescendants = true) {},
-                horizontalArrangement = Arrangement.spacedBy(BrambleSpace.md),
-                verticalAlignment = Alignment.CenterVertically,
+                label = { Text(label, color = skin.muted, style = textStyle(BrambleTypeScale.label)) },
             ) {
-                Text(
-                    label,
-                    color = skin.muted,
-                    style = textStyle(BrambleTypeScale.label),
-                    modifier = Modifier.weight(1f),
-                )
-                Text(
-                    value,
-                    color = skin.text,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold),
-                )
-                trailing?.invoke(index)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(BrambleSpace.md),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(value, color = skin.text, style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold))
+                    trailing?.invoke(index)
+                }
             }
         }
     }
@@ -288,18 +294,16 @@ private fun AmountCard(model: SendFlowModel) {
                 style = BrambleTypeScale.amount,
             )
         }
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm),
+        SendLabelValue(
+            BrambleSpace.sm,
+            Modifier.fillMaxWidth(),
+            stackedValueEnd = true,
+            label = { Text(model.balanceLine, color = skin.muted, style = textStyle(BrambleTypeScale.caption)) },
         ) {
-            Text(
-                model.balanceLine,
-                color = skin.muted,
-                style = textStyle(BrambleTypeScale.caption),
-                modifier = Modifier.weight(1f),
-            )
-            Shortcut(SendCopy.half, enabled = model.rawBalance != null) { model.fill(half = true) }
-            Shortcut(SendCopy.max, enabled = model.rawBalance != null) { model.fill(half = false) }
+            Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
+                Shortcut(SendCopy.half, enabled = model.rawBalance != null) { model.fill(half = true) }
+                Shortcut(SendCopy.max, enabled = model.rawBalance != null) { model.fill(half = false) }
+            }
         }
         Text(
             SendCopy.estimatedValueUnavailable,
