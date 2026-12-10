@@ -20,6 +20,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.bramble.core.Contact
 import org.bramble.core.ContactCardParse
@@ -288,7 +289,8 @@ fun CoordinationRelaySettings(store: WalletStore) {
     var busy by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) {
         coordination.refresh()
-        relay = relayFieldText(coordination.relayPolicy)
+        // As iOS: fill only a saved custom relay, so text typed during the read is kept.
+        relayFieldText(coordination.relayPolicy).takeIf { it.isNotEmpty() }?.let { relay = it }
     }
     Disclosure(
         "Multisig coordination relay",
@@ -313,6 +315,8 @@ fun CoordinationRelaySettings(store: WalletStore) {
                         error = null
                         relay = relayFieldText(coordination.relayPolicy)
                     }.onFailure {
+                        // Leaving the screen is not a failed save.
+                        if (it is CancellationException) throw it
                         error = relayError(it)
                         store.showToast(error.orEmpty())
                     }

@@ -160,7 +160,13 @@ private fun DeleteGroupButton(
         if (armed) MultisigCopy.intentsTapAgain else "Delete ${group.name}",
         tint = LocalSkin.current.danger,
     ) {
-        if (armed) scope.launch { store.deleteGroup(group.id) } else armed = true
+        if (armed) {
+            // Disarm first, so a third quick tap cannot delete twice.
+            armed = false
+            scope.launch { store.deleteGroup(group.id) }
+        } else {
+            armed = true
+        }
     }
 }
 
