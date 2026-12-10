@@ -91,8 +91,8 @@ mainnet broadcast, no funds.
   `DesignSystem/CoordinationControls.swift`. The shared-file edits are one lazy property plus `reset()` in
   `WalletStore`, one `Flow` case with an environment navigator in `WalletShell`, three rows plus the relay
   disclosure in `SettingsViews`, and two resource lines in `project.yml`.
-- **Android** (uncompiled): `coordination/CoordinationStore.kt` and `coordination/CoordinationScreens.kt`,
-  hooked into `WalletStore.kt` and `ui/Screens.kt`. The only new dependency is `okhttp` `4.12.0`, pinned
+- **Android**: `coordination/CoordinationStore.kt` and `coordination/CoordinationScreens.kt`,
+  hooked into `WalletStore.kt` and `ui/wallet/WalletShell.kt`. The only new dependency is `okhttp` `4.12.0`, pinned
   exactly: API 28 has no platform WebSocket client.
 
 ### Differences from the text above, found while implementing

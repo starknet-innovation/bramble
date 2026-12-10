@@ -1,6 +1,6 @@
 # Mobile STRK20 privacy: design
 
-Status: implemented on branch `mobile/privacy` (2026-09-24, iOS verified; Android uncompiled),
+Status: implemented on branch `mobile/privacy` (2026-09-24; iOS and Android both compiled and tested),
 built on `mobile/transactions`, with the review's six must-fix items resolved (§10), and merged
 into `feature/mobile-wallet`. The §1.1 exemption is **decided: approved by the owner**
 (2026-09-24). It covers SCOPE.md Phase 2 "STRK20 privacy" for the
@@ -443,10 +443,10 @@ onboarding suite passes `offline`, so no UI test sends a viewing key anywhere.
   `Screens/Privacy/{PrivacyViews, PrivacyJourneyView}.swift` (incl. the unrouted
   `TokenPrivacySection`); additive `WalletStore`, `HomeView`, `ReceiveView`, `WalletShell`,
   `project.yml`, and the onboarding UI test's launch arguments.
-- **Android (uncompiled):** `org/bramble/wallet/privacy/{PrivacyDriver, PrivacyModel,
-  PrivacyViews, PrivacyCopy.generated}.kt`; additive `WalletStore.kt`, `ui/Screens.kt`. The
-  Android app reads no deployment yet, so its gates get `Unknown` and its journey shows only the
-  blocked screen.
+- **Android:** `org/bramble/wallet/privacy/` (`PrivacyDriver`, `PrivacyModel`, `PrivacyViews`,
+  `PrivacyJourney`, `PrivacyHome`, `TokenPrivacySection`, the `Strk20*` writes, and
+  `PrivacyCopy.generated`); additive `WalletStore.kt`, `ui/wallet/HomeScreen.kt`. The gates read the
+  deployment (`WalletStoreDeploy.kt`), as on iOS; tests `PrivacyJourneyTest`, `Strk20*Test`.
 
 ## 9. Out of scope, and what Krusty 0.11.0 lacks
 

@@ -2,7 +2,8 @@
 
 Status: implemented; first compiled and tested 2026-09-25 (section 8, in `android-parity-testing.md`). Workstream `android-parity`, branch
 `mobile/android-parity`. Revised after review: every must-fix item is resolved in place and listed
-in section 11.
+in section 11. Since then CI builds and tests Android, the sibling features below have landed,
+and it is at near parity with iOS; sections 1–2 record the original port.
 Scope: `mobile/android/**` and Android build scripts; iOS, `mobile/core` and the extension do not
 change, apart from the flagged additive script change in section 9.
 
@@ -18,11 +19,11 @@ follow the extension's copy review directly (section 2.2 and the port notes in s
 
 Non-goals, owned by siblings (full list in section 10): friendly account names ("Amber Otter"),
 discovery, the account-type chooser (Argent, multisig), fiat, the explorer activity feed, Nostr,
-send/swap/shield, and Keystore/biometrics/back-off (these need core and SCOPE.md changes, section 6.3).
+send/swap/shield, and Keystore/biometrics/back-off (section 6.3). All have since landed on Android.
 
 Android keeps working seams for these features so the sibling branches can plug in without rework.
-The dock has an Activity tab, the home hero renders `—`, the accounts sheet has an "Add account"
-button, and address truncation and copy are shared helpers (section 3.3).
+The dock has an Activity tab, the home hero (first a `—` placeholder) shows the portfolio total,
+the accounts sheet has an "Add account" button, and address helpers are shared (section 3.3).
 
 ## 2. User-visible behaviour, screen by screen
 
@@ -195,9 +196,9 @@ locked session's screens (and their state) leave the composition at once.
 
 ### 2.6 Home (`HomeScreen.kt`)
 
-- Hero shows "—" with content description "Portfolio total unavailable".
-- Action row with tiles Send (send), Swap (shuffle), Receive (qrCode), Shield (shield). Only Receive
-  is enabled. Each tile has an accentSoft fill, lg radius, minimum height `BrambleSize.actionTile`,
+- Hero (`portfolio/PortfolioScreens.kt`): the total, or "Portfolio total unavailable" while none.
+- Action row with tiles Send (send), Swap (shuffle), Receive (qrCode), Shield (shield). Send and
+  Swap need an active account; Shield follows the core's `shield_tile` gate. Each tile has an accentSoft fill, lg radius, minimum height `BrambleSize.actionTile`,
   a 22.5dp icon over a semibold caption, and press scale 0.97.
 - "Tokens" heading plus a moreHorizontal control. No deploy notice: the first send deploys.
 - Token rows: 40dp logo (section 4.2), symbol over `format_token_amount(raw, decimals, 4)` in
@@ -470,8 +471,8 @@ tests that mirror the iOS XCUITests.
 
 ## 10. Out of scope or blocked
 
-- Blocked on nothing in krusty-kms 0.11.0 (all displayed values are bramble-core code; krusty is reached only through wallet-core); compiling and running are blocked on the toolchain (section 8).
-- Deferred to siblings: friendly names, the 10…8 review address and unselected review card
+- Blocked on nothing in krusty-kms 0.11.0 (all displayed values are bramble-core code; krusty is reached only through wallet-core). Android compiles and runs in CI (section 8).
+- Deferred to siblings at the time, all since landed on Android: friendly names, the 10…8 review address and unselected review card
   (`accounts`/`design-mobile`); discovery (`accounts`); account-type chooser, multisig, Nostr
   (`accounts`/`nostr-multisig`); fiat and activity (`portfolio-activity`); send, swap, shield
   (`transactions`); Keystore, biometrics, back-off and idle lock landed with `vault-security` at the merge.
