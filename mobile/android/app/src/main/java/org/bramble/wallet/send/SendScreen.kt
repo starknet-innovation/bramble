@@ -226,7 +226,13 @@ internal fun Receipt(
                     horizontalArrangement = Arrangement.spacedBy(BrambleSpace.md),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text(value, color = skin.text, style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold))
+                    // Only the width the trailing control leaves, so a wrapping value never hides it.
+                    Text(
+                        value,
+                        color = skin.text,
+                        style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold),
+                        modifier = Modifier.weight(1f, fill = false),
+                    )
                     trailing?.invoke(index)
                 }
             }

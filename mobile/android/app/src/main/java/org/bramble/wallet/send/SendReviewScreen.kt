@@ -181,14 +181,21 @@ private fun ResolvedAddress(address: String) {
     }
 }
 
-/** A fact's name over its truncated address (in code), right-aligned. */
+/**
+ * A fact's name over its truncated address (in code), right-aligned. It takes only the width left
+ * after any control beside it, so a long, wrapping name never squeezes the copy button to nothing.
+ */
 @Composable
-private fun FactValue(
+private fun RowScope.FactValue(
     name: String,
     address: String?,
 ) {
     val skin = LocalSkin.current
-    Column(horizontalAlignment = Alignment.End, verticalArrangement = Arrangement.spacedBy(BrambleLayout.rowTextGap)) {
+    Column(
+        Modifier.weight(1f, fill = false),
+        horizontalAlignment = Alignment.End,
+        verticalArrangement = Arrangement.spacedBy(BrambleLayout.rowTextGap),
+    ) {
         Text(
             name,
             color = skin.text,
