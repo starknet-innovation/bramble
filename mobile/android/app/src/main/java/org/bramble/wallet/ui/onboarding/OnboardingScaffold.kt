@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,15 +22,18 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Dp
 import org.bramble.wallet.R
 import org.bramble.wallet.design.BrambleIconName
 import org.bramble.wallet.design.BrambleLayout
@@ -38,7 +42,9 @@ import org.bramble.wallet.design.BrambleShadow
 import org.bramble.wallet.design.BrambleSpace
 import org.bramble.wallet.design.BrambleTypeScale
 import org.bramble.wallet.design.BrambleWeight
+import org.bramble.wallet.design.DeviceClass
 import org.bramble.wallet.design.IconButton
+import org.bramble.wallet.design.LocalDeviceClass
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.LocalThemeChoice
 import org.bramble.wallet.design.Medallion
@@ -83,25 +89,70 @@ fun OnboardingBackdrop() {
     }
 }
 
-/** `.onboarding-wizard`: the solid card the steps live in, clear of system bars and the keyboard. */
+/**
+ * `.onboarding-wizard`: the solid card the steps live in, clear of system bars and the keyboard.
+ * It measures the whole window for its [DeviceClass] and provides it to the steps: at phone width
+ * (`max-width: 520px`) the card is full-bleed, with no margin, radius or shadow, as on iOS.
+ */
 @Composable
 fun BoxScope.OnboardingCard(content: @Composable BoxScope.() -> Unit) {
     val skin = LocalSkin.current
-    val shape = RoundedCornerShape(BrambleRadius.xl)
-    Box(
-        Modifier
-            .align(Alignment.Center)
-            .safeDrawingPadding()
-            .imePadding()
-            .padding(horizontal = BrambleSpace.md, vertical = BrambleSpace.sm)
-            .widthIn(max = BrambleLayout.cardMaxWidth)
-            .fillMaxSize()
-            .brambleShadow(BrambleShadow.md, shape)
-            .background(skin.panel, shape)
-            .clip(shape),
-        content = content,
-    )
+    BoxWithConstraints(Modifier.matchParentSize()) {
+        val device = DeviceClass.resolve(maxWidth, maxHeight)
+        val card =
+            if (device.phone) {
+                Modifier
+                    .fillMaxSize()
+                    .background(skin.panel)
+                    .safeDrawingPadding()
+                    .imePadding()
+                    .clipToBounds()
+            } else {
+                val shape = RoundedCornerShape(BrambleRadius.xl)
+                Modifier
+                    .align(Alignment.Center)
+                    .safeDrawingPadding()
+                    .imePadding()
+                    .padding(horizontal = BrambleSpace.md, vertical = BrambleSpace.sm)
+                    .widthIn(max = BrambleLayout.cardMaxWidth)
+                    .fillMaxSize()
+                    .brambleShadow(BrambleShadow.md, shape)
+                    .background(skin.panel, shape)
+                    .clip(shape)
+            }
+        CompositionLocalProvider(LocalDeviceClass provides device) { Box(card, content = content) }
+    }
 }
+
+/**
+ * A step's paddings for the window's [DeviceClass] (iOS `OnboardingInsets`): the phone gutter at
+ * phone width, and the compact head and foot on a short window.
+ *
+ * @property gutter The step's side padding.
+ * @property headTopWithBack The heading's top padding when a back control sits above it.
+ * @property headBottom The heading's bottom padding.
+ * @property foot The padding under the CTA.
+ */
+internal data class OnboardingInsets(
+    val gutter: Dp,
+    val headTopWithBack: Dp,
+    val headBottom: Dp,
+    val foot: Dp,
+)
+
+/** The step paddings for [device]: base, `max-width: 520px`, `max-height: 760px`. */
+internal fun onboardingInsets(device: DeviceClass): OnboardingInsets =
+    OnboardingInsets(
+        gutter = if (device.phone) BrambleLayout.onboardingGutterPhone else BrambleLayout.onboardingGutter,
+        headTopWithBack =
+            if (device.short) {
+                BrambleLayout.onboardingHeadTopWithBackShort
+            } else {
+                BrambleLayout.onboardingHeadTopWithBack
+            },
+        headBottom = if (device.short) BrambleSpace.sm else BrambleSpace.md,
+        foot = if (device.short) BrambleLayout.onboardingFootShort else BrambleLayout.onboardingFoot,
+    )
 
 /**
  * `.onboarding-step-head`'s content.
@@ -125,23 +176,21 @@ fun OnboardingStep(
     cta: @Composable ColumnScope.() -> Unit,
 ) {
     val skin = LocalSkin.current
+    val insets = onboardingInsets(LocalDeviceClass.current)
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             Column(
                 Modifier
                     .fillMaxSize()
                     .verticalScroll(rememberScrollState())
-                    .padding(
-                        start = BrambleLayout.onboardingGutter,
-                        end = BrambleLayout.onboardingGutter,
-                        top = BrambleLayout.onboardingTop,
-                    ),
+                    .padding(horizontal = insets.gutter)
+                    .padding(top = BrambleLayout.onboardingTop),
                 verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
             ) {
                 Column(
                     Modifier.fillMaxWidth().padding(
-                        top = if (back == null) BrambleSpace.lg else BrambleLayout.onboardingHeadTopWithBack,
-                        bottom = BrambleSpace.md,
+                        top = if (back == null) BrambleSpace.lg else insets.headTopWithBack,
+                        bottom = insets.headBottom,
                     ),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm),
@@ -171,12 +220,9 @@ fun OnboardingStep(
         Column(
             Modifier
                 .fillMaxWidth()
-                .padding(
-                    start = BrambleLayout.onboardingGutter,
-                    end = BrambleLayout.onboardingGutter,
-                    top = BrambleSpace.lg,
-                    bottom = BrambleLayout.onboardingFoot,
-                ).toastAnchor(), // toasts stack above the step's foot action
+                .padding(horizontal = insets.gutter)
+                .padding(top = BrambleSpace.lg, bottom = insets.foot)
+                .toastAnchor(), // toasts stack above the step's foot action
             verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm),
             content = cta,
         )
