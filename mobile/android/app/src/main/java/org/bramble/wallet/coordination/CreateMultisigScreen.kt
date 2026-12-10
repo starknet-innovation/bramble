@@ -162,7 +162,7 @@ internal fun CreateMultisigScreen(
                 if (resumeId == null) MultisigSetupCopy.listCreate else MultisigSetupCopy.deployCompleteTitle,
                 MultisigSetupCopy.addSubtitle,
                 store.networkLabel,
-                back,
+                back = back,
             )
             if (draft.declared == Declared.NO) {
                 Caption(MultisigSetupCopy.deployClassMissing)
