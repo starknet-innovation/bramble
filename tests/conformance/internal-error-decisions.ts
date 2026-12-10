@@ -49,6 +49,28 @@ export const SECURITY_FACTS: ReadonlySet<string> = new Set([
   "RPC returned a non-felt class hash",
   "RPC returned an invalid accepted Starknet block hash",
   "Unsupported vault schema",
+  // Post-quantum key, signature and chain checks (issue 1140): each names a
+  // key or signature shape the account contract would refuse, a Krusty result
+  // that failed its check, or an account that cannot carry protection.
+  "Account returned a malformed post-quantum key",
+  "Invalid account or class for quantum protection",
+  "Invalid chain or account for a post-quantum key proof",
+  "Invalid key or class for a protected account",
+  "Invalid post-quantum key input",
+  "Invalid post-quantum signing input",
+  "Invalid quantum protection input",
+  "Invalid quantum protection record",
+  "Krusty KMS returned an invalid post-quantum public key",
+  "Krusty KMS returned an invalid post-quantum signature",
+  "Quantum protection key does not match this account",
+  "This account has no quantum protection",
+  "Unknown post-quantum scheme or mode",
+  "hybrid account needs a Stark public key",
+  "hybrid account needs a Stark signature",
+  "post-quantum key proof has the wrong shape",
+  "post-quantum public key has the wrong shape",
+  "post-quantum signature has the wrong shape",
+  "post-quantum-only account takes no Stark signature",
 ]);
 
 // Private-balance, fee-ceiling, relay, and site-request facts in developer

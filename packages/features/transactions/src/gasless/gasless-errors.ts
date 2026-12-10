@@ -101,3 +101,18 @@ export class GaslessRefusal extends WalletError {
     this.retryable = retryable;
   }
 }
+
+/**
+ * The refusal for a paymaster body `validateGaslessTypedData` refused: above
+ * the ceiling, outside the signing window, or any other mismatch.
+ */
+export const gaslessTypedDataRefusal = (
+  reason: "calls" | "ceiling" | "forwarder" | "shape" | "window",
+): GaslessRefusal =>
+  new GaslessRefusal(
+    reason === "ceiling"
+      ? "above_ceiling"
+      : reason === "window"
+        ? "invalid_screening_transaction"
+        : "invalid_gasless_request",
+  );

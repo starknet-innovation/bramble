@@ -4,7 +4,7 @@ import { createMemoryStore } from "@bramble/store/kv";
 import { fakeKms } from "@bramble/testkit/fake-kms";
 import { createEncryptedStore } from "@bramble/vault/encrypted-store";
 import { migrateVault, VAULT_MIGRATIONS } from "@bramble/vault/migrations";
-import { emptyVault, isVaultV13, isVaultV14 } from "@bramble/vault/schema";
+import { emptyVault, isVaultV13, isVaultV15 } from "@bramble/vault/schema";
 import { createWalletVaultService } from "@bramble/vault/service";
 
 const passphrase = "correct horse battery staple";
@@ -20,12 +20,12 @@ describe("schema v14 provenance", () => {
   test("adjacent deterministic migration leaves provenance missing", () => {
     const old = { ...emptyVault(), schemaVersion: 13 };
     expect(isVaultV13(old)).toBe(true);
-    expect(VAULT_MIGRATIONS.at(-1)).toMatchObject({ fromVersion: 13, toVersion: 14 });
+    expect(VAULT_MIGRATIONS.at(-2)).toMatchObject({ fromVersion: 13, toVersion: 14 });
     const current = migrateVault(old);
     expect(current.accountProvenance).toBeUndefined();
-    expect(isVaultV14(current)).toBe(true);
+    expect(isVaultV15(current)).toBe(true);
     expect(migrateVault(current)).toEqual(current);
-    expect(isVaultV14({ ...current, accountProvenance: { "SN_MAIN:0x123": "imported" } })).toBe(
+    expect(isVaultV15({ ...current, accountProvenance: { "SN_MAIN:0x123": "imported" } })).toBe(
       false,
     );
   });
@@ -44,7 +44,7 @@ describe("schema v14 provenance", () => {
     const { accountProvenance, ...legacy } = vault;
     expect(accountProvenance?.[created.id]).toBe("created");
     expect(migrateVault({ ...legacy, schemaVersion: 13 }).accountProvenance).toBeUndefined();
-    expect(isVaultV14({ ...vault, accountProvenance: { [created.id]: "guessed" } })).toBe(false);
+    expect(isVaultV15({ ...vault, accountProvenance: { [created.id]: "guessed" } })).toBe(false);
     expect(migrateVault(vault)).toEqual(vault);
   });
 });

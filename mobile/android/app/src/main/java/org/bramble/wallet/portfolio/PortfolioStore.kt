@@ -261,6 +261,8 @@ class PortfolioStore(
                 persistDocuments(directory, preferences, prices, snapshots)
             }
         }
+        // Rows before prices, as iOS: Home must not read "No tracked balances" while prices load.
+        recompute()
         refreshPrices()
     }
 

@@ -9,10 +9,15 @@
 import type { WalletPreferences, WalletPreferencesStore } from "@bramble/settings/preferences";
 import type { ActivityLog } from "@bramble/transactions/activity";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
+import type { Call } from "starknet";
+import { invokeReviewSigners } from "../accounts/post-quantum-signing";
+import type { PqGuardDeps } from "../accounts/pq-guard";
 import type { WalletStatusReader } from "../accounts/wallet-reader";
 import type { ApprovalContext } from "../approvals/approval-context";
-import type { ApprovalQueue } from "../approvals/approvals";
+import type { ApprovalPayload, ApprovalQueue } from "../approvals/approvals";
+import type { InvokeFeeReviewTarget } from "../approvals/invoke-fee-review";
 import { promptReconnectForStaleGrant } from "../approvals/reconnect-prompt";
+import type { AccountHashSignerDeps } from "../ledger/account-hash-signer";
 import { vaultAccountAddresses } from "../runtime/runtime-state";
 import { captureSessionAuthorization, type PassiveUnlockSession } from "../runtime/session";
 import {
@@ -124,3 +129,21 @@ export const resolveOriginAccount = async (
 // here, where the vault credential already lives, so the estimator never
 // receives one — and it is passed as a thunk so that construction happens inside
 // the estimator's own failure handling rather than at the call site.
+
+/**
+ * What a dapp invoke's fee review needs for `resolved`: the calls, and the
+ * account's signer and gasless signing policy, both built only on demand. The
+ * credential stays inside the thunks.
+ */
+export const invokeFeeReviewTarget = (
+  deps: AccountHashSignerDeps & PqGuardDeps,
+  resolved: ResolvedOriginAccount,
+  calls: readonly Call[],
+  proof?: ApprovalPayload["proof"],
+): InvokeFeeReviewTarget => ({
+  account: resolved.account,
+  calls,
+  preferences: resolved.preferences,
+  ...(proof ? { proof } : {}),
+  ...invokeReviewSigners(deps, resolved.account, resolved.passphrase),
+});

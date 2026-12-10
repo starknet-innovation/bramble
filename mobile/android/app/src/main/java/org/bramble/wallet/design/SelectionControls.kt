@@ -25,6 +25,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.isTraversalGroup
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 
@@ -127,19 +128,32 @@ private fun FilterChipContent(
     }
 }
 
-/** `segmentedControl`: a sunken track whose selected segment rises on the panel fill. */
+/**
+ * `segmentedControl`: a sunken track whose selected segment rises on the panel fill. [label], when
+ * given, names the group for screen readers (the segments stay individually focusable).
+ */
 @Composable
 fun <T> SegmentedControl(
     options: List<Pair<String, T>>,
     selection: T,
     enabled: Boolean = true,
+    label: String? = null,
     onSelect: (T) -> Unit,
 ) {
     val skin = LocalSkin.current
     Row(
         Modifier
             .fillMaxWidth()
-            .alpha(
+            .then(
+                if (label == null) {
+                    Modifier
+                } else {
+                    Modifier.semantics {
+                        contentDescription = label
+                        isTraversalGroup = true
+                    }
+                },
+            ).alpha(
                 if (enabled) 1f else DISABLED_CONTROL_ALPHA,
             ).background(skin.sunken, capsule)
             .padding(BrambleLayout.segmentInset),

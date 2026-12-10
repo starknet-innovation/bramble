@@ -64,6 +64,8 @@ const screens = (): Readonly<Record<string, string>> => ({
   reading: ledgerReadingPrompt(),
   surface: ledgerSurfaceNotice(),
   switched: ledgerSurfaceSwitched(),
+  signSurface: ledgerSurfaceNotice("sign"),
+  signSwitched: ledgerSurfaceSwitched("sign"),
 });
 
 describe("Ledger journey in Simplified Chinese", () => {

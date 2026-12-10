@@ -127,6 +127,41 @@ export const acceptedRpcWriteHash = (value: unknown): string => {
 };
 
 /**
+ * The public identity of a signed transaction, reported to a journal hook
+ * before it is sent: enough to look the transaction up later, and to prove it
+ * can no longer land once the sender's nonce has moved past `nonce` without
+ * it (a deployment's is always 0). It carries only public identifiers.
+ */
+export type SignedInvoke = {
+  readonly nonce: string;
+  readonly senderAddress: string;
+  readonly transactionHash: string;
+};
+
+/**
+ * Determinate refusal when a transaction's journal could not record it before
+ * sending. Nothing was sent, so the caller may release any state it holds.
+ */
+export const INVOKE_NOT_JOURNALED =
+  "The transaction could not be recorded before sending. Nothing was submitted — try again.";
+
+/**
+ * Awaits a journal hook with `signed` before the transaction is sent. A
+ * rejection aborts the send: a `WalletError` surfaces unchanged, anything else
+ * as {@link INVOKE_NOT_JOURNALED}. A local journal failure is not the
+ * endpoint's fault, so it stays determinate and never reads as transport
+ * ambiguity or cools down a healthy RPC.
+ */
+export const journalSigned = async (
+  onSigned: (signed: SignedInvoke) => Promise<void>,
+  signed: SignedInvoke,
+): Promise<void> => {
+  await onSigned(signed).catch((error: unknown) => {
+    throw error instanceof WalletError ? error : new WalletError(INVOKE_NOT_JOURNALED);
+  });
+};
+
+/**
  * Accepts a broadcast hash only when it matches the exact hash handed to the
  * signer. A missing capture or node mismatch is post-broadcast ambiguity, so
  * callers must not invite an automatic retry.

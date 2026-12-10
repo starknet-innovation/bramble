@@ -25,6 +25,7 @@ import {
   sameFelt,
 } from "@bramble/wallet-model/networks";
 import type { RpcProvider } from "starknet";
+import type { WalletStatusReader } from "../../../apps/extension/src/background/accounts/wallet-reader";
 import { createMessageHandler } from "../../../apps/extension/src/background/routing/messages";
 import type { RuntimeSender } from "../../../apps/extension/src/background/routing/senders";
 import { createUnlockSession } from "../../../apps/extension/src/background/runtime/session";
@@ -110,7 +111,50 @@ export const closeGaslessHarness = (): void => {
   }
 };
 
-const wallet = (signed: string[]) => ({
+/**
+ * The account's quantum protection (issue 1140): "signer" records an upgraded
+ * SLH-DSA signer, "pending" a turn-on still settling.
+ */
+export type HarnessProtection = "pending" | "signer" | null;
+
+const pqState = (
+  protection: HarnessProtection,
+): Awaited<ReturnType<NonNullable<WalletStatusReader["readPqState"]>>> =>
+  protection === "signer"
+    ? {
+        signer: {
+          mode: 1 as const,
+          origin: "upgraded" as const,
+          publicKey: ["0x1", "0x2"],
+          scheme: 1 as const,
+        },
+      }
+    : protection === "pending"
+      ? {
+          pending: {
+            mode: 1 as const,
+            publicKey: ["0x1", "0x2"],
+            scheme: 1 as const,
+            since: 5_000,
+            transactionHash: "0x99",
+          },
+        }
+      : {};
+
+const wallet = (signed: string[], protection: HarnessProtection) => ({
+  async clearPqPending() {
+    return false;
+  },
+  async readPqState() {
+    return pqState(protection);
+  },
+  async recordPqSigner() {
+    return false;
+  },
+  async signAccountHash(input: { messageHash: string }) {
+    signed.push(`pq:${input.messageHash}`);
+    return ["0x1", "0x1", "0x1", "0x2"];
+  },
   async addDerivedAccount() {
     return account;
   },
@@ -154,7 +198,7 @@ const wallet = (signed: string[]) => ({
  * A real message handler whose gasless route is mainnet-only and enabled.
  * The shipped flags are not changed. `state.deployed` is the class read.
  */
-export const openGaslessHarness = (): GaslessHarness => {
+export const openGaslessHarness = (protection: HarnessProtection = null): GaslessHarness => {
   closeGaslessHarness();
   fetchRestore = globalThis.fetch;
   globalThis.fetch = (() => Promise.reject(new Error("network"))) as unknown as typeof fetch;
@@ -187,9 +231,19 @@ export const openGaslessHarness = (): GaslessHarness => {
   });
   const session = createUnlockSession();
   session.unlock(PASSPHRASE);
-  const handler = createMessageHandler(wallet(signed), testExtension, {
+  const handler = createMessageHandler(wallet(signed, protection), testExtension, {
     activity,
     prices: unitPrices(),
+    // The signing policy reads the chain to settle a turn-on and, in the background, on
+    // every own-account signature. Answer it here: with fetch blocked, a real read fails
+    // and puts the shared endpoints on cooldown before the gasless review's own read. A
+    // pending turn-on keeps an unreadable chain, so it stays unconfirmed.
+    quantumChain: async () => {
+      if (protection === "pending") throw new Error("network");
+      return protection === "signer"
+        ? { key: ["0x1", "0x2"], state: { mode: 1, scheme: 1, status: "protected" } }
+        : { key: [], state: { status: "unprotected" } };
+    },
     relaySignatures: relay,
     runtimeRpc: makeRuntimeRpc({
       async estimateInvokeFee() {

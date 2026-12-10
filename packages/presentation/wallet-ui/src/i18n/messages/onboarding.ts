@@ -128,6 +128,7 @@ const en = {
   "onboarding.picker.fundedViewOnly": "Funded, not deployed · view only for now",
   "onboarding.picker.keyAccounts": "Accounts using this key",
   "onboarding.picker.noActivity": "No on-chain activity found",
+  "onboarding.picker.quantumProtected": "{title} · Quantum protection",
   "onboarding.picker.noActivityBraavos":
     "No on-chain activity found — Bramble only imports existing Braavos accounts",
   "onboarding.picker.noActivityReady":
@@ -316,6 +317,7 @@ export const onboardingMessages = {
     "onboarding.picker.fundedCannotDeploy": "在 Starknet 上有余额 — Bramble 无法部署此 Argent 版本",
     "onboarding.picker.fundedReady": "有余额，可以部署",
     "onboarding.picker.fundedViewOnly": "有余额，未部署 · 暂时仅可查看",
+    "onboarding.picker.quantumProtected": "{title} · 抗量子保护",
     "onboarding.picker.keyAccounts": "使用此私钥的账户",
     "onboarding.picker.noActivity": "未发现链上活动",
     "onboarding.picker.noActivityBraavos": "未发现链上活动 — Bramble 只导入已有的 Braavos 账户",

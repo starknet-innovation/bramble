@@ -28,6 +28,7 @@
  * parity phrase's or BIP-39's published reference phrase's; nothing here is a secret.
  */
 
+import { createPreferencesStore } from "@bramble/settings/preferences";
 import { createMemoryStore } from "@bramble/store/kv";
 import { BRAAVOS_DEPLOYMENT_CLASS_HASH } from "@bramble/wallet-model/account-families";
 import { ARGENT_ACCOUNT_CLASS_HASH } from "@bramble/wallet-model/accounts";
@@ -151,10 +152,17 @@ const handlerOver = async (payload: unknown) => {
   session.unlock(vaultPassphrase);
   const wallet = {
     ...createWallet(),
+    previewAccount: service.previewAccount,
+    previewPqAccount: service.previewPqAccount,
     importSeedAccounts: service.importSeedAccounts,
     readVault: service.readVault,
   };
-  const handler = createMessageHandler(wallet, testExtension, { session });
+  const handler = createMessageHandler(wallet, testExtension, {
+    session,
+    preferencesStore: createPreferencesStore({ store: createMemoryStore() }),
+    // This parity world contains ordinary accounts with no in-place PQ upgrades.
+    pqChain: async () => ({ status: "unprotected" }),
+  });
   const send = (selections: readonly unknown[]) =>
     handler(
       { networkId: NETWORK_ID, selections, type: "wallet.importOwnAccounts" },

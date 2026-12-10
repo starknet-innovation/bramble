@@ -202,7 +202,7 @@ const enumerateClient: LedgerDeviceClient = {
 
 const candidate = candidateAccount;
 
-const entryHarness = () => {
+const entryHarness = (options: { readonly failAdd?: boolean } = {}) => {
   document.body.replaceChildren();
   const mount = document.createElement("div");
   mount.hidden = true;
@@ -210,6 +210,7 @@ const entryHarness = () => {
   const cache = emptyRenderCache();
   const created: Array<readonly [string, number, string, string]> = [];
   const added: Array<readonly [string, number, string]> = [];
+  const settingUpAtAdd: boolean[] = [];
   const connector: LedgerConnector = {
     openConnected: () => Promise.resolve(null),
     request: () => Promise.resolve({ client: enumerateClient, close: () => Promise.resolve() }),
@@ -217,6 +218,8 @@ const entryHarness = () => {
   const wallet = {
     addLedgerAccount: (networkId: string, accountIndex: number, publicKeyX: string) => {
       added.push([networkId, accountIndex, publicKeyX]);
+      settingUpAtAdd.push(entry.settingUp());
+      if (options.failAdd) return Promise.reject(new Error("Account already exists"));
       return Promise.resolve(candidate(accountIndex).id);
     },
     createLedgerVault: (
@@ -254,13 +257,22 @@ const entryHarness = () => {
     openMultisig: () => {
       multisigs += 1;
     },
+    openDeploy: () => undefined,
     refresh: () => {
       refreshed += 1;
       return Promise.resolve();
     },
     wallet,
   });
-  return { added, created, entry, mount, multisigs: () => multisigs, refreshed: () => refreshed };
+  return {
+    added,
+    created,
+    entry,
+    mount,
+    multisigs: () => multisigs,
+    refreshed: () => refreshed,
+    settingUpAtAdd,
+  };
 };
 
 describe("createLedgerOnboardEntry", () => {
@@ -282,6 +294,47 @@ describe("createLedgerOnboardEntry", () => {
     expect(h.created).toEqual([["SN_MAIN", 1, candidate(1).publicKeyX, PASSPHRASE]]);
     expect(h.added).toEqual([]);
     expect(h.refreshed()).toBe(1);
+  });
+
+  // The first add creates the vault, and the setup page closes itself once a
+  // vault exists; it must wait for the rest of the batch (issue: 4 picked, 3 added).
+  test("first-run setup stays open until every selected account is added", async () => {
+    const h = entryHarness();
+    h.entry.startLedgerSetup("SN_MAIN", PASSPHRASE);
+    expect(h.entry.settingUp()).toBe(true);
+
+    click(h.mount, "[data-ledger-onboard-connect]");
+    await tick();
+    check(h.mount, `[data-ledger-toggle="${candidate(0).id}"]`);
+    check(h.mount, `[data-ledger-toggle="${candidate(1).id}"]`);
+    click(h.mount, "[data-ledger-add-selected]");
+    await tick();
+
+    expect(h.created.map(([, index]) => index)).toEqual([0]);
+    expect(h.added.map(([, index]) => index)).toEqual([1]);
+    expect(h.settingUpAtAdd).toEqual([true]);
+    expect(h.mount.hidden).toBe(true);
+    expect(h.entry.settingUp()).toBe(false);
+  });
+
+  test("a failed add after the vault exists keeps first-run setup open", async () => {
+    const h = entryHarness({ failAdd: true });
+    h.entry.startLedgerSetup("SN_MAIN", PASSPHRASE);
+    click(h.mount, "[data-ledger-onboard-connect]");
+    await tick();
+    check(h.mount, `[data-ledger-toggle="${candidate(0).id}"]`);
+    check(h.mount, `[data-ledger-toggle="${candidate(1).id}"]`);
+    click(h.mount, "[data-ledger-add-selected]");
+    await tick();
+
+    expect(h.created).toHaveLength(1);
+    expect(h.mount.hidden).toBe(false);
+    expect(h.entry.settingUp()).toBe(true);
+
+    const before = h.refreshed();
+    click(h.mount, "[data-ledger-onboard-cancel]");
+    expect(h.entry.settingUp()).toBe(false);
+    expect(h.refreshed()).toBe(before + 1);
   });
 
   test("opens add-account setup directly from the entry API", () => {

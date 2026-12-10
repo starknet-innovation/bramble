@@ -61,6 +61,7 @@ export const systemClock = (): number => Date.now();
 /** A row as a caller records it; the log sets status, time and outcomes. */
 export type NewActivityEntry = Omit<
   ActivityEntry,
+  | "chargedFeeRead"
   | "failureNotice"
   | "feePaid"
   | "finalizedOnL1"
@@ -180,6 +181,36 @@ const recordedFee = (
     ? { feePaid: outcome.feePaid }
     : {};
 
+// A gasless row's charged fee replaces the signed cap it was recorded with,
+// summary and amount together. Only a positive amount no larger than the
+// stored one lands, so the signed cap is never raised or replaced by garbage.
+const chargedFee = (
+  entry: ActivityEntry,
+  outcome: ActivityOutcome,
+): Pick<ActivityEntry, "summary" | "userFee"> | Record<string, never> => {
+  const charged = outcome.chargedFee;
+  if (
+    entry.userFee === undefined ||
+    charged === undefined ||
+    !/^[1-9][0-9]*$/.test(charged.amount)
+  ) {
+    return {};
+  }
+  return BigInt(charged.amount) <= BigInt(entry.userFee.amount)
+    ? {
+        summary: clampActivitySummary(charged.summary),
+        userFee: { ...entry.userFee, amount: charged.amount },
+      }
+    : {};
+};
+
+// Once a gasless row's receipt has been read for its charge, it stays read.
+const chargedFeeRead = (
+  entry: ActivityEntry,
+  outcome: ActivityOutcome,
+): Pick<ActivityEntry, "chargedFeeRead"> =>
+  entry.chargedFeeRead === true || outcome.chargedFeeRead === true ? { chargedFeeRead: true } : {};
+
 // Merges one reconciled outcome into a stored entry. Absent optional fields are
 // dropped rather than written as `undefined`, so the persisted record stays
 // JSON-clean and revalidates; a merge that would not revalidate is discarded.
@@ -195,6 +226,7 @@ const applyOutcome = (entry: ActivityEntry, outcome: ActivityOutcome): ActivityE
     entry.seenOnChain === true ? true : (outcome.seenOnChain ?? entry.seenOnChain);
   const next: ActivityEntry = {
     ...entry,
+    ...chargedFeeRead(entry, outcome),
     ...(failureNotice === undefined ? {} : { failureNotice }),
     ...recordedFee(entry, outcome),
     ...(finalizedOnL1 === undefined ? {} : { finalizedOnL1 }),
@@ -202,7 +234,11 @@ const applyOutcome = (entry: ActivityEntry, outcome: ActivityOutcome): ActivityE
     ...(outcome.notFoundCount === undefined ? {} : { notFoundCount: outcome.notFoundCount }),
     status,
   };
-  return isActivityEntry(next) ? next : entry;
+  if (!isActivityEntry(next)) return entry;
+  // A charged fee that would not revalidate is dropped on its own, so it can
+  // never cost the row its status.
+  const charged: ActivityEntry = { ...next, ...chargedFee(entry, outcome) };
+  return isActivityEntry(charged) ? charged : next;
 };
 
 const reconciled = (

@@ -21,12 +21,14 @@ import { UndeployedBraavosError } from "@bramble/starknet/deployment";
 import { type FeeEstimate, sumFeeEstimates } from "@bramble/starknet/fee-bounds";
 import type { StarkHashSigner } from "@bramble/starknet/provider";
 import { resolveFeeAffordability } from "@bramble/transactions/fee-funds";
+import type { GaslessSigning } from "@bramble/transactions/gasless-account";
 import { gaslessStrkAffordability } from "@bramble/transactions/gasless-request";
 import { isDeployableBraavos } from "@bramble/wallet-model/account-families";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
 import { STARKNET_NETWORKS } from "@bramble/wallet-model/networks";
 import type { Strk20Proof } from "@bramble/wallet-protocol/strk20";
 import type { Call } from "starknet";
+import { PqSigningRefusal } from "../accounts/pq-activation-lock";
 import { isPoolShapedBatch } from "../privacy/strk20-account-context";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
 import { networkRpcUrls } from "../runtime/runtime-state";
@@ -57,6 +59,11 @@ export type InvokeFeeReviewDeps = {
 export type InvokeFeeReviewTarget = {
   readonly account: AccountRef;
   readonly calls: readonly Call[];
+  /**
+   * The account's gasless signing policy (issue 1140), on demand like the
+   * signer. A failure offers no gasless fee.
+   */
+  readonly gaslessSigning: () => Promise<GaslessSigning>;
   readonly preferences: WalletPreferences;
   readonly proof?: Strk20Proof;
   /**
@@ -117,6 +124,7 @@ const gaslessOffersFor = async (
     readonly calls: InvokeFeeReviewTarget["calls"];
     readonly fee: InvokeFeeReview["fee"];
     readonly feeAffordability: InvokeFeeReview["feeAffordability"];
+    readonly gaslessSigning: InvokeFeeReviewTarget["gaslessSigning"];
     readonly preferences: InvokeFeeReviewTarget["preferences"];
     readonly proof?: InvokeFeeReviewTarget["proof"];
   },
@@ -131,12 +139,14 @@ const gaslessOffersFor = async (
   ) {
     return [];
   }
+  const signing = await input.gaslessSigning().catch(() => "blocked" as const);
   return reviewGaslessOffers({
     account: input.account,
     calls: [...input.calls],
     preferences: input.preferences,
     prices,
     runtimeRpc: deps.runtimeRpc,
+    signing,
     strkAffordability: input.feeAffordability,
     strkFee: input.fee,
   }).catch(() => []);
@@ -153,6 +163,7 @@ const reviewedGaslessFees = async (
     calls: review.calls,
     fee,
     feeAffordability: gaslessStrkAffordability(review.calls, balance, fee),
+    gaslessSigning: review.gaslessSigning,
     preferences: review.preferences,
     ...(review.proof ? { proof: review.proof } : {}),
   });
@@ -189,8 +200,8 @@ const priceComponents = async (
   let signHash: StarkHashSigner;
   try {
     signHash = review.signer();
-  } catch {
-    return FAILED_INVOKE_FEE;
+  } catch (error) {
+    return refusedInvokeFee(error) ?? FAILED_INVOKE_FEE;
   }
   try {
     const components = await estimateInvokeAndDeployment(deps.runtimeRpc, {
@@ -204,9 +215,21 @@ const priceComponents = async (
     return { ...components, deployed };
   } catch (error) {
     if (error instanceof UndeployedBraavosError) return DEPLOY_FIRST_INVOKE_FEE;
+    const refused = refusedInvokeFee(error);
+    if (refused) return refused;
     throw error;
   }
 };
+
+/**
+ * A signing-policy refusal (issue 1140: a turn-on pending, a lane a protected
+ * account can't use, or "review again") keeps its words on the card. The
+ * review stays retryable, since a pending turn-on clears on its own.
+ */
+const refusedInvokeFee = (error: unknown): InvokeFeeReview | null =>
+  error instanceof PqSigningRefusal
+    ? { ...FAILED_INVOKE_FEE, feeEstimateDetail: error.message }
+    : null;
 
 /**
  * Estimates the fee for a queued dapp invoke with the Send review's estimates

@@ -28,7 +28,7 @@ const ownPhrase = "legal winner thank year wave sausage worth useful legal winne
 
 const discoverMessage = { networkId: "SN_MAIN", type: "wallet.discoverOwnAccounts" } as const;
 const importMessage = {
-  networkId: "SN_MAIN",
+  networkId: "SN_DEVNET",
   selections: [
     { accountContractType: "openzeppelin", accountIndex: 1 },
     {
@@ -201,7 +201,7 @@ describe("wallet.importOwnAccounts routing", () => {
     expect(imports).toEqual([
       {
         mnemonic: ownPhrase,
-        networkId: "SN_MAIN",
+        networkId: importMessage.networkId,
         selections: importMessage.selections,
         vaultPassphrase,
       },

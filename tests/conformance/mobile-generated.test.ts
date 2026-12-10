@@ -48,6 +48,10 @@ import {
 import { renderStrk20Relay, STRK20_RELAY_PATH } from "../../scripts/mobile-strk20-relay";
 import { computeStrk20Shadow, STRK20_SHADOW_PATH } from "../../scripts/mobile-strk20-shadow";
 import {
+  renderStrk20TypedRelay,
+  STRK20_TYPED_RELAY_PATH,
+} from "../../scripts/mobile-strk20-typed-relay";
+import {
   computeTransactionFixture,
   splitTransactionFixture,
 } from "../../scripts/mobile-transactions-fixture";
@@ -280,6 +284,10 @@ describe("mobile privacy parity", () => {
 
   test("the committed STRK20 multisig relay rounds are what the extension's background does today", async () => {
     expect(await readFile(STRK20_MULTISIG_PATH, "utf8")).toBe(await renderStrk20Multisig());
+  }, 120_000);
+
+  test("the committed STRK20 typed-data relay rounds are what the extension does today", async () => {
+    expect(await readFile(STRK20_TYPED_RELAY_PATH, "utf8")).toBe(await renderStrk20TypedRelay());
   }, 120_000);
 
   test("the privacy copy tables are rendered from the committed fixture", async () => {

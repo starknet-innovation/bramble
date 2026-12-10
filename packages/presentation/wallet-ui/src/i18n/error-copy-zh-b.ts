@@ -18,6 +18,27 @@ export const ERROR_COPY_ZH_B: Readonly<Record<string, string>> = {
   "Removing 2FA or a guardian isn't available for Ledger accounts.":
     "Ledger 账户无法移除双重验证或守护者。",
   "Review this staking action again.": "重新检查此质押操作。",
+  "Review quantum protection again.": "重新检查抗量子保护。",
+  "Quantum protection isn't available for this account.": "此账户无法使用抗量子保护。",
+  "Couldn't read this account's protection. Try again.": "无法读取此账户的保护状态。请重试。",
+  "Couldn't load quantum protection. Try again.": "无法加载抗量子保护。请重试。",
+  "This quantum-protected account changed. Search again.": "此抗量子保护账户已更改。请重新搜索。",
+  "Quantum-protected accounts can't be restored here.": "无法在此恢复抗量子保护账户。",
+  "This account is protected by a key this phrase doesn't hold, so it can't be restored here.":
+    "此账户由该助记词不持有的密钥保护，因此无法在此恢复。",
+  "This account is protected by a key this wallet doesn't hold.":
+    "此账户由该钱包不持有的密钥保护。",
+  "Quantum protection is still turning on. Try again in a minute.":
+    "抗量子保护仍在开启中。请一分钟后重试。",
+  "Quantum protection isn't confirmed yet. Try again later.": "抗量子保护尚未确认。请稍后重试。",
+  "This action isn't available with quantum protection.": "开启抗量子保护后无法执行此操作。",
+  "This account now has quantum protection. Review it again.":
+    "此账户现已开启抗量子保护。请重新检查。",
+  "Couldn't turn on quantum protection. Nothing was sent.": "无法开启抗量子保护。未发送任何交易。",
+  "Couldn't confirm this account's quantum protection. Try again.":
+    "无法确认此账户的抗量子保护。请重试。",
+  "Turning on quantum protection may not have gone through. Check Activity before trying again.":
+    "开启抗量子保护可能没有成功。重试前先查看活动。",
   "Save a co-signer's wallet card before sharing securely.":
     "安全分享前，先保存共同签名者的钱包名片。",
   "Secure co-signer sharing isn't set up for this wallet.":

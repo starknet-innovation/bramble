@@ -10,6 +10,7 @@ import type { ClassHashVerification } from "@bramble/starknet/class-hash-verify"
 import type { SignabilityVerdict, WalletStatus } from "../../../popup/responses/responses";
 import type { MultisigClient } from "../../journeys/multisig/multisig-runtime";
 import type { ExperimentalFeaturesState } from "../../journeys/settings/experimental-features-runtime";
+import type { QuantumProtectionState } from "../../journeys/settings/quantum-protection-ui";
 import {
   STAKING_LOADING,
   type StakingState,
@@ -53,6 +54,9 @@ export type RenderData = {
   classHashVerification: Awaited<ReturnType<SidepanelWallet["loadClassHashVerification"]>>;
   connectedSites: ConnectedSitesState;
   experimentalFeatures: ExperimentalFeaturesState;
+  quantumProtection: QuantumProtectionState;
+  /** Whether Settings lists Quantum protection (the `pq.accounts` flag is on). */
+  quantumRowShown: boolean;
   deployment: boolean | null;
   // NFT lanes: indexer candidates and explicit watches, each
   // re-proved on-chain, merged into the gallery snapshot.
@@ -128,6 +132,7 @@ export const updateRenderScope = (
           signability: null,
           multisigClassDeclared: null,
           multisigsError: false,
+          quantumProtection: { kind: "loading" },
           ...(networkChanged ? { multisigsNetworkId: null } : {}),
         }
       : {}),
@@ -158,6 +163,8 @@ export const emptyRenderCache = (): RenderData => ({
   classHashVerification: null,
   connectedSites: "loading",
   experimentalFeatures: "loading",
+  quantumProtection: { kind: "loading" },
+  quantumRowShown: false,
   deployment: null,
   signability: null,
   ...emptyActivityCache(),

@@ -98,7 +98,7 @@ describe("feature-flag client", () => {
   test("bundled defaults before any document", async () => {
     const client = clientFor(serve(new Error("offline")));
     expect(await client.snapshot("SN_MAIN")).toEqual({
-      flags: { "swap.enabled": true },
+      flags: { "pq.accounts": false, "swap.enabled": true },
       killed: [],
       overridable: [],
       overridden: [],
@@ -114,7 +114,7 @@ describe("feature-flag client", () => {
     const client = clientFor(serve(await killed(3)), { store });
     expect(await client.refresh()).toBe("accepted");
     expect(await client.snapshot("SN_MAIN")).toEqual({
-      flags: { "swap.enabled": false },
+      flags: { "pq.accounts": false, "swap.enabled": false },
       killed: [],
       overridable: [],
       overridden: [],
@@ -355,7 +355,10 @@ describe("feature-flag boot", () => {
       () => createMemoryStore(),
     );
     expect(reader).not.toBe(bundledFeatureFlags);
-    expect((await reader.snapshot("SN_MAIN")).flags).toEqual({ "swap.enabled": true });
+    expect((await reader.snapshot("SN_MAIN")).flags).toEqual({
+      "pq.accounts": false,
+      "swap.enabled": true,
+    });
   });
 });
 

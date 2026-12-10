@@ -149,11 +149,14 @@ export const createWalletFromGeneratedPhrase = async (sidepanel: Page): Promise<
  * Creates a wallet by pasting an existing recovery phrase (skips backup verification).
  *
  * `passphrase` protects the new vault and must match what a later unlock uses.
+ * The search runs against an empty chain unless `ownChain` says the caller
+ * already routes the nodes to a chain of its own.
  */
 export const importWalletFromPhrase = async (
   sidepanel: Page,
   mnemonic: string,
   passphrase: string = VAULT_PASSPHRASE,
+  ownChain = false,
 ): Promise<void> => {
   const setup = await fullScreenSetup(sidepanel);
   const onboarding = setup.page;
@@ -162,9 +165,10 @@ export const importWalletFromPhrase = async (
   await onboarding.getByRole("button", { name: "Recovery phrase" }).click();
   await onboarding.locator('input[name="import-word-0"]').fill(mnemonic);
   await onboarding.getByRole("button", { name: "Continue" }).click();
-  const stopMock = await mockEmptyRecoveryChain(onboarding);
+  const stopMock = ownChain ? async () => undefined : await mockEmptyRecoveryChain(onboarding);
   try {
     await protectAndRecoverAccounts(onboarding, passphrase);
+    await expect.poll(() => onboarding.isClosed(), { timeout: 15_000 }).toBe(true);
   } finally {
     await stopMock();
   }

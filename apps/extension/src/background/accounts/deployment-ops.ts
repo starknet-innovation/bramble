@@ -1,12 +1,14 @@
 /** Explicit account-deployment fee review and submission. */
 
 import type { WalletPreferencesStore } from "@bramble/settings/preferences";
+import { IndeterminateRpcWriteError } from "@bramble/starknet/provider";
 import type { FeeEstimate, StarkHashSigner } from "@bramble/starknet/rpc";
 import { failedSubmissionDeployment } from "@bramble/starknet/rpc-submit";
 import type { ActivityLog } from "@bramble/transactions/activity";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
 import type { StarknetNetworkId } from "@bramble/wallet-model/networks";
 import { STARKNET_NETWORKS } from "@bramble/wallet-model/networks";
+import { submissionUnknownResponse } from "@bramble/wallet-protocol/submission-unknown";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
 import { networkRpcUrls } from "../runtime/runtime-state";
 import type { RuntimeResponse } from "../runtime/runtime-types";
@@ -65,6 +67,32 @@ export const recordAutoDeployment = (
       });
 };
 
+/**
+ * How a failed explicit deployment answers. A lost reply, or one naming
+ * another hash (`IndeterminateRpcWriteError`), may still land: the hash the
+ * vault signed, reported before anything was sent, is recorded in Activity,
+ * where the reconciler settles it, and returned with the submission-unknown
+ * answer. Recording replaces a row with the same hash, so a retry that signs
+ * the same deployment leaves one row. Any other failure sent nothing and is
+ * rethrown.
+ */
+export const failedAccountDeployment = async (
+  activity: ActivityLog,
+  account: AccountRef,
+  error: unknown,
+  signedHash: string | undefined,
+): Promise<RuntimeResponse> => {
+  if (!(error instanceof IndeterminateRpcWriteError)) throw error;
+  if (signedHash !== undefined) {
+    await recordAccountDeployment(activity, {
+      accountId: account.id,
+      hash: signedHash,
+      networkId: account.networkId,
+    });
+  }
+  return submissionUnknownResponse(error.message, signedHash);
+};
+
 // An account already deployed is refused by name before anything is estimated or
 // signed: estimating a deployment for it fails, and that failure read as
 // "Couldn't estimate the network fee", which is not why (mc-wallet 712). A
@@ -82,7 +110,9 @@ const alreadyDeployed = (
 /**
  * Reviews first, then submits only under the fee echoed by the confirmation.
  * An account the node already reports deployed is refused with
- * "account already deployed" before anything is estimated or signed.
+ * "account already deployed" before anything is estimated or signed. A lost
+ * reply answers submission-unknown with the signed hash, recorded in Activity
+ * ({@link failedAccountDeployment}).
  */
 export const submitReviewedAccountDeployment = async (
   deps: AccountDeploymentDeps,
@@ -113,13 +143,23 @@ export const submitReviewedAccountDeployment = async (
       });
     });
   }
-  const result = await deps.runtimeRpc.submitAccountDeployment({
-    account: input.account,
-    isAuthorized: input.isAuthorized,
-    reviewedFee: input.reviewedFee,
-    rpcUrls,
-    signHash: input.signHash,
-  });
+  let signedHash: string | undefined;
+  let result: Awaited<ReturnType<RuntimeRpc["submitAccountDeployment"]>>;
+  try {
+    result = await deps.runtimeRpc.submitAccountDeployment({
+      account: input.account,
+      isAuthorized: input.isAuthorized,
+      // Before it is sent, so a lost reply still names the deployment.
+      onSigned: async (signed) => {
+        signedHash = signed.transactionHash;
+      },
+      reviewedFee: input.reviewedFee,
+      rpcUrls,
+      signHash: input.signHash,
+    });
+  } catch (error) {
+    return failedAccountDeployment(deps.activity, input.account, error, signedHash);
+  }
   await recordAccountDeployment(deps.activity, {
     accountId: input.account.id,
     hash: result.transactionHash,

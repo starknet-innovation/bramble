@@ -25,6 +25,7 @@ import {
   isVaultV12,
   isVaultV13,
   isVaultV14,
+  isVaultV15,
   type Vault,
   type VaultV4,
   type VaultV5,
@@ -245,6 +246,16 @@ export const VAULT_MIGRATIONS: readonly VaultMigrationStep[] = [
     },
     toVersion: 14,
   },
+  {
+    fromVersion: 14,
+    // v15 records each protected account's post-quantum signer (issue 1140).
+    // No v14 vault had one, so the migration adds nothing and infers nothing.
+    migrate(value) {
+      if (!isVaultV14(value)) throw new WalletError("Unsupported vault schema");
+      return { ...value, schemaVersion: 15 };
+    },
+    toVersion: 15,
+  },
 ];
 
 const requiredAccountId = (value: string): string => {
@@ -328,7 +339,7 @@ const migrationFrom = (version: number): VaultMigrationStep | undefined =>
  * Migrates unknown decrypted vault data to the current schema or fails closed.
  */
 export const migrateVault = (value: unknown): Vault => {
-  if (isVaultV14(value)) {
+  if (isVaultV15(value)) {
     return value;
   }
 
@@ -346,7 +357,7 @@ export const migrateVault = (value: unknown): Vault => {
     migrated = migration.migrate(migrated);
   }
 
-  if (!isVaultV14(migrated)) {
+  if (!isVaultV15(migrated)) {
     throw new WalletError("Unsupported vault schema");
   }
 

@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.delay
 import org.bramble.wallet.Route
@@ -33,9 +34,11 @@ import org.bramble.wallet.design.BrambleMotion
 import org.bramble.wallet.design.BrambleSpace
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.LocalToastAnchor
-import org.bramble.wallet.design.TOAST_LIFETIME_MS
 import org.bramble.wallet.design.Toast
 import org.bramble.wallet.design.brambleTween
+import org.bramble.wallet.design.errorHaptic
+import org.bramble.wallet.design.swipeToDismiss
+import org.bramble.wallet.design.toastLifetimeMs
 import org.bramble.wallet.ui.ledger.LedgerSignSheet
 import org.bramble.wallet.ui.onboarding.OnboardingFlow
 import org.bramble.wallet.ui.wallet.WalletShell
@@ -97,9 +100,12 @@ private fun ToastHost(
         shown = message
         positive = store.toastPositive
     }
+    val view = LocalView.current
+    // As iOS: an error buzzes as it appears, and errors stay up longer than confirmations.
     LaunchedEffect(message) {
         if (message != null) {
-            delay(TOAST_LIFETIME_MS)
+            if (!positive) view.errorHaptic()
+            delay(toastLifetimeMs(positive))
             store.dismissToast()
         }
     }
@@ -121,6 +127,6 @@ private fun ToastHost(
             slideOutVertically(brambleTween(BrambleMotion.toastMs)) { it } +
                 fadeOut(brambleTween(BrambleMotion.toastMs)),
     ) {
-        Toast(shown, positive)
+        Toast(shown, positive, Modifier.swipeToDismiss(message) { store.dismissToast() })
     }
 }

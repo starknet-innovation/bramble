@@ -15,6 +15,11 @@ import { WalletError } from "@bramble/core/errors";
 import type { StarkHashSigner } from "@bramble/starknet/provider";
 import { type AccountRef, isKeylessAccount } from "@bramble/wallet-model/accounts";
 import { sameFelt } from "@bramble/wallet-model/networks";
+import {
+  assertOrdinarySigner,
+  PQ_ACTIVATION_LOCKS,
+  type PqActivationLocks,
+} from "../accounts/pq-activation-lock";
 import type { WalletStatusReader } from "../accounts/wallet-reader";
 import { captureSessionAuthorization, type PassiveUnlockSession } from "../runtime/session";
 import type { LedgerSignQueue } from "./ledger-sign-queue";
@@ -34,6 +39,8 @@ import { ledgerStarkHashSigner } from "./ledger-signer";
  */
 export type AccountHashSignerDeps = {
   readonly ledgerSignQueue?: LedgerSignQueue;
+  /** Quantum-protection turn-on locks (issue 1140); production's by default. */
+  readonly pqLocks?: PqActivationLocks;
   readonly session: PassiveUnlockSession;
   readonly wallet: Pick<WalletStatusReader, "signHash">;
 };
@@ -50,6 +57,12 @@ export type AccountHashSignerDeps = {
  * again before the signature is handed back, so a lock or expiry between
  * approval and broadcast rejects with `wallet locked` instead of completing a
  * transaction the user believes they revoked.
+ *
+ * It is equally bound to the account's quantum-protection generation (issue
+ * 1140), captured here and re-checked at the same two points: if a turn-on
+ * starts for the account, or a post-quantum signer is recorded for it, the
+ * Stark signature is refused instead of completed. The turn-on's own signer,
+ * registered with the lock, is exempt.
  */
 export const accountHashSigner = (
   deps: AccountHashSignerDeps,
@@ -64,22 +77,26 @@ export const accountHashSigner = (
     return ledgerStarkHashSigner(account, (request) => queue.request(request));
   }
   const authorized = captureSessionAuthorization(deps.session);
-  const requireLiveSession = (): void => {
-    if (!authorized.isCurrent()) {
-      throw new WalletError("wallet locked");
-    }
-  };
-  return async (messageHash) => {
-    requireLiveSession();
+  const locks = deps.pqLocks ?? PQ_ACTIVATION_LOCKS;
+  const generation = locks.generation(account.id);
+  const signer: StarkHashSigner = async (messageHash) => {
+    requireCurrent();
     const signed = await deps.wallet.signHash({
       accountId: account.id,
       messageHash,
       vaultPassphrase,
     });
-    requireLiveSession();
+    requireCurrent();
     if (!sameFelt(signed.publicKey, account.publicKeyX)) {
       throw new WalletError("Krusty KMS signature key mismatch");
     }
     return signed;
   };
+  const requireCurrent = (): void => {
+    if (!authorized.isCurrent()) {
+      throw new WalletError("wallet locked");
+    }
+    assertOrdinarySigner(locks, account.id, generation, signer);
+  };
+  return signer;
 };

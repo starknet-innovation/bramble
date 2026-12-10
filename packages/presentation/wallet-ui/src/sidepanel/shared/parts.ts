@@ -41,6 +41,7 @@ export const WALLET_VIEWS = [
   "backup-restore",
   "connected-sites",
   "experimental-features",
+  "quantum-protection",
   "appearance",
   "language",
   "request-settings",

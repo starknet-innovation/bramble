@@ -49,7 +49,7 @@ const ledgerMessage = {
 const recoverMessage = {
   mnemonic: "habit hope tip crystal because grunt nation idea electric witness alert like",
   networkId: "SN_MAIN",
-  selections: [{ accountContractType: "openzeppelin", accountIndex: 0 }],
+  selections: [{ accountContractType: "argent", accountIndex: 0 }],
   type: "wallet.recoverAccounts",
   vaultPassphrase,
 } as const;

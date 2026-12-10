@@ -2,6 +2,7 @@
 import { WalletError } from "@bramble/core/errors";
 import { redactEndpoints } from "@bramble/core/service-url";
 import { activeAccountSecrets } from "@bramble/vault/service";
+import { handleQuantumOps } from "../accounts/quantum-ops";
 import { handleWalletOps, type WalletOpsDeps } from "../accounts/wallet-ops";
 import type { WalletStatusReader } from "../accounts/wallet-reader";
 import { handleApprovalDecision } from "../approvals/approval-decisions";
@@ -423,6 +424,7 @@ const HANDLERS: readonly RouterHandler[] = [
   handleGetGrantedAccounts,
   handleDiagnostics,
   handleFeatureFlagOps,
+  (ctx, messageType, message) => handleQuantumOps(buildOpsDeps(ctx), messageType, message),
   async (ctx, messageType, message) => handleUpdateOps(ctx.updates, messageType, message),
   (ctx, messageType, message, sender) =>
     handleSidePanelNoticeOps(ctx.sidePanelLearning, messageType, message, sender),

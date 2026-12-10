@@ -1,5 +1,6 @@
 [workspace]
 members = [
+    "vendor/oz-shake-verifier",
     "vendor/cairo-pq-verifiers/crates/bench_interface",
     "vendor/cairo-pq-verifiers/crates/ntt",
     "vendor/cairo-pq-verifiers/crates/falcon_512",

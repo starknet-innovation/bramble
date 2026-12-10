@@ -4,7 +4,7 @@ import { readFile } from "node:fs/promises";
 import { readWorkflowSources } from "../../scripts/workflow-inventory";
 
 const packageName = "@starknetfoundation/krusty-kms-wasm";
-const packageVersion = "3.1.0";
+const packageVersion = "4.1.0";
 
 describe("published Krusty package", () => {
   test("is an exact runtime dependency with no source-vendoring script", async () => {
@@ -47,6 +47,7 @@ describe("published Krusty package", () => {
     expect(digestLoopEnd).toBeGreaterThan(digestLoop);
     expect(packageImport).toBeGreaterThan(digestLoopEnd);
     expect(source).toContain("known-answer vectors do not match the reviewed build");
+    expect(source).toContain("post-quantum vectors do not match the reviewed build");
   });
 
   test("copies only installed package bytes into the extension", async () => {

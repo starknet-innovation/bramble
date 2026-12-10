@@ -136,8 +136,13 @@ export {
 } from "./rpc-submit";
 export { isTokenBalance, type TokenBalance } from "./token-balance";
 /**
- * Re-exported receipt-fee reads so callers keep one RPC import path.
+ * Re-exported receipt reads (fees, events) so callers keep one RPC import path.
  */
+export {
+  getTransactionEvents,
+  type ReceiptEvent,
+  readReceiptEvents,
+} from "./transaction-events";
 export {
   getTransactionFees,
   isTransactionFee,
@@ -179,6 +184,8 @@ export type TransferInput = {
    * can still be tracked instead of being reported as not sent.
    */
   readonly onSigned?: InvokeInput["onSigned"];
+  /** A protected account's post-quantum signer; see {@link InvokeInput.pq}. */
+  readonly pq?: InvokeInput["pq"];
   readonly recipient: string;
   /** Separately reviewed ceiling for an automatic account deployment. */
   readonly reviewedDeploymentFee?: FeeEstimate;
@@ -327,6 +334,7 @@ export const submitErc20Transfer = async (
     amount,
     isAuthorized,
     onSigned,
+    pq,
     recipient,
     reviewedDeploymentFee,
     reviewedFee,
@@ -345,6 +353,7 @@ export const submitErc20Transfer = async (
       calls: [call],
       ...(isAuthorized === undefined ? {} : { isAuthorized }),
       ...(onSigned === undefined ? {} : { onSigned }),
+      ...(pq === undefined ? {} : { pq }),
       ...(reviewedDeploymentFee === undefined ? {} : { reviewedDeploymentFee }),
       ...(reviewedFee === undefined ? {} : { reviewedFee }),
       rpcUrls,

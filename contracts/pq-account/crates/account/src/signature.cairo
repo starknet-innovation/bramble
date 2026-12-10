@@ -8,7 +8,7 @@
 
 use bramble_slh_dsa_blake2s_128s::SlhDsaBlake2s128sVerifier;
 use openzeppelin_account::utils::is_valid_stark_signature;
-use pqbench_falcon_512::Falcon512ShakeVerifier;
+use oz_falcon::falcon_512::Falcon512ShakeVerifier;
 use crate::interface::{
     MODE_HYBRID, MODE_PQ_ONLY, SCHEME_FALCON_512, SCHEME_NONE, SCHEME_SLH_DSA_BLAKE2S_128S,
     SIGNATURE_FORMAT_VERSION,

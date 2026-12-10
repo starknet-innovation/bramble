@@ -25,7 +25,7 @@ import {
 } from "../accounts/accounts";
 import type { EncryptedStore } from "../encrypted-store";
 import type { KmsPort } from "../kms-port";
-import { CURRENT_SCHEMA_VERSION, isVaultV14, type Vault } from "../schema/schema";
+import { CURRENT_SCHEMA_VERSION, isVaultV15, type Vault } from "../schema/schema";
 import type { ImportRawKeyAccountInput, WalletVaultService } from "./service-types";
 import { requireVaultCapacity } from "./vault-capacity";
 
@@ -45,7 +45,7 @@ export const writeVault = async (
   beforeCommit?: () => void,
 ): Promise<void> => {
   requireVaultCapacity(vault);
-  if (!isVaultV14(vault)) {
+  if (!isVaultV15(vault)) {
     throw new WalletError("Invalid vault");
   }
   await encryptedStore.write(vault, vaultPassphrase, beforeCommit);
@@ -121,12 +121,15 @@ type VaultCreationMethods = Pick<
   | "importRawKeyAccount"
 >;
 
-// The next free HD account on a network. An index whose derived account is
-// already in the vault under another derivation, such as the raw-key import
-// of that same key, is skipped rather than refused (Sherlock 226): refusing
-// it left every later account on the network failing on the same index. Each
-// skip matches a distinct stored account, so the walk ends within their count.
-const deriveNextFreeAccount = async (
+/**
+ * The next free HD account on a network. An index whose derived account is
+ * already in the vault under another derivation, such as the raw-key import
+ * of that same key, is skipped rather than refused (Sherlock 226): refusing
+ * it left every later account on the network failing on the same index. Each
+ * skip matches a distinct stored account, so the walk ends within their count.
+ * Throws `RefusedBeforeWrite` when no index is free; derives keys, writes nothing.
+ */
+export const deriveNextFreeAccount = async (
   kms: VaultCreationDeps["kms"],
   vault: Vault,
   input: Omit<Parameters<typeof deriveAccount>[1], "accountIndex" | "networkId"> & {

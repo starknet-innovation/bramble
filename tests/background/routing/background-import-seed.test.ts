@@ -22,7 +22,7 @@ const mnemonic = "legal winner thank year wave sausage worth useful legal winner
 const validMessage = {
   mnemonic,
   networkId: "SN_MAIN",
-  selections: [{ accountContractType: "openzeppelin", accountIndex: 0 }],
+  selections: [{ accountContractType: "argent", accountIndex: 0 }],
   type: "wallet.importSeedAccounts",
 } as const;
 
@@ -49,7 +49,7 @@ describe("wallet.importSeedAccounts routing", () => {
       {
         mnemonic,
         networkId: "SN_MAIN",
-        selections: [{ accountContractType: "openzeppelin", accountIndex: 0 }],
+        selections: [{ accountContractType: "argent", accountIndex: 0 }],
         vaultPassphrase,
       },
     ]);

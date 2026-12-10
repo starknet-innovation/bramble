@@ -384,4 +384,39 @@ describe("Ledger onboarding runtime (DOM)", () => {
     expect(h.mount.querySelector('[data-add-kind="import-phrase"]')).not.toBeNull();
     expect(h.mount.querySelector("[data-ledger-onboard-connect]")).toBeNull();
   });
+
+  test("repaintChooser redraws only while the chooser is the open view", () => {
+    const h = mountRuntime();
+    h.runtime.repaintChooser();
+    expect(h.mount.hidden).toBe(true);
+    h.runtime.startAddAccount();
+    h.runtime.repaintChooser();
+    expect(h.mount.querySelectorAll("[data-add-kind]").length).toBe(4);
+    click(h.mount, '[data-add-kind="ledger"]');
+    h.runtime.repaintChooser();
+    expect(h.mount.querySelector("[data-ledger-onboard-connect]")).not.toBeNull();
+  });
+
+  test("the quantum switch's repaint never reopens a chooser the user left", () => {
+    let repaint: () => void = () => undefined;
+    const h = mountRuntime({
+      quantum: {
+        bind: (_mount, next) => {
+          repaint = next;
+        },
+        loadFlag: async () => false,
+        reset: () => undefined,
+        view: () => undefined,
+      },
+    });
+    h.runtime.startAddAccount();
+    const fromChooser = repaint;
+    click(h.mount, '[data-add-kind="ledger"]');
+    fromChooser();
+    expect(h.mount.querySelector("[data-ledger-onboard-connect]")).not.toBeNull();
+    expect(h.mount.querySelector("[data-add-kind]")).toBeNull();
+    click(h.mount, "[data-ledger-onboard-cancel]");
+    fromChooser();
+    expect(h.mount.hidden).toBe(true);
+  });
 });
