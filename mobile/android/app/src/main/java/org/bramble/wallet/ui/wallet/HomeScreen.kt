@@ -84,7 +84,8 @@ fun HomeScreen(
                     store.portfolio,
                     open = actions.openToken,
                     manage = actions.manageTokens,
-                    retry = { store.refreshBalances() },
+                    // On the app scope, as iOS's Task: leaving Home does not cut a retry short.
+                    retry = { store.appScope.launch { store.refreshBalances() }.join() },
                 ) {
                     org.bramble.wallet.privacy
                         .PrivacyRetryRow(store)
