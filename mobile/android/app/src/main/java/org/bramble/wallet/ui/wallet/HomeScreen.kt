@@ -34,6 +34,7 @@ import org.bramble.wallet.design.MenuRow
 import org.bramble.wallet.design.fillPress
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.nft.nftsVisible
+import org.bramble.wallet.refreshBalances
 import org.bramble.wallet.staking.StakingCopy
 import org.bramble.wallet.stakingAvailable
 import org.bramble.wallet.strkFunded
@@ -79,7 +80,13 @@ fun HomeScreen(
                 PortfolioMenu(store, actions.manageTokens) { menuOpen = false }
             }
             org.bramble.wallet.portfolio
-                .PortfolioTokenList(store.portfolio, open = actions.openToken, manage = actions.manageTokens) {
+                .PortfolioTokenList(
+                    store.portfolio,
+                    open = actions.openToken,
+                    manage = actions.manageTokens,
+                    // On the app scope, as iOS's Task: leaving Home does not cut a retry short.
+                    retry = { store.appScope.launch { store.refreshBalances() }.join() },
+                ) {
                     org.bramble.wallet.privacy
                         .PrivacyRetryRow(store)
                 }
