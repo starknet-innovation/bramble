@@ -445,7 +445,7 @@ export const startWalletUi = async (
       return;
     }
     if (fullPageOnboarding) {
-      paint();
+      if (!ledgerOnboard.settingUp()) paint();
       return;
     }
     if (!scopeChanged) paint();

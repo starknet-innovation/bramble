@@ -63,6 +63,26 @@ describe("accountDrawer badge", () => {
     expect(html.match(/pill-hardware/g)?.length).toBe(1);
   });
 
+  // The name element cuts long names short, so a badge inside it was clipped
+  // off the active row; it sits beside the name instead.
+  test("keeps the badge outside the name so a long name cannot clip it", () => {
+    const status: WalletStatus = {
+      accountCount: 1,
+      accounts: [ledgerAccount],
+      activeAccountId: ledgerAccount.id,
+      hasVault: true,
+      locked: false,
+      network: "Starknet Mainnet",
+      networkId: "SN_MAIN",
+      networks: [{ id: "SN_MAIN", name: "Starknet Mainnet" }],
+      ready: true,
+    };
+    const html = accountDrawer(status, ledgerAccount, preferences);
+    const name = html.match(/<span class="drawer-name"><strong>([^<]*)<\/strong>(.*?)<\/span>/s);
+    expect(name?.[2]).toContain("pill-hardware");
+    expect(html).not.toMatch(/<strong>[^<]*<span[^>]*pill-hardware/);
+  });
+
   test("escapes status, account labels, and group names before composing drawer markup", () => {
     const unsafe = '<img src=x onerror="steal()">';
     const status: WalletStatus = {
