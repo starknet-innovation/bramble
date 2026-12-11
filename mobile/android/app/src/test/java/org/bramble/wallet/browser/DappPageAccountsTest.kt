@@ -103,7 +103,7 @@ class DappPageAccountsTest {
     }
 
     @Test
-    fun inPageRouteChangeKeepsWhatWasGiven() {
+    fun inPageRouteKeepsGiven() {
         // A single-page app's pushState or hash change reaches the host as a commit of the same
         // document: the page keeps its accounts, so a later lock still tells it.
         val page = page()
