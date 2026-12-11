@@ -174,7 +174,7 @@ describe("fees and recovery reads", () => {
       l2_gas: { max_amount: 2_000_000n, max_price_per_unit: 3n },
     };
     const raised = withPqValidationGas(bounds, PQ_SCHEME_SLH_DSA, false);
-    expect(raised.l2_gas).toEqual({ max_amount: 34_000_000n, max_price_per_unit: 3n });
+    expect(raised.l2_gas).toEqual({ max_amount: 38_000_000n, max_price_per_unit: 3n });
     expect(raised.l1_data_gas).toEqual(bounds.l1_data_gas);
     expect(withPqValidationGas(bounds, PQ_SCHEME_FALCON, false).l2_gas.max_amount).toBe(
       36_000_000n,
@@ -189,7 +189,7 @@ describe("fees and recovery reads", () => {
     };
     expect(withPqValidationGas(bounds, PQ_SCHEME_FALCON, true).l2_gas.max_amount).toBe(56_000_000n);
     expect(withPqValidationGas(bounds, PQ_SCHEME_SLH_DSA, true).l2_gas.max_amount).toBe(
-      34_000_000n,
+      38_000_000n,
     );
   });
 

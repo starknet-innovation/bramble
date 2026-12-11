@@ -41,7 +41,7 @@ describe("post-quantum fee bounds", () => {
     const plain = await estimateExactInvokeFee(account, ref, [], undefined, true, true);
     const pq = await estimateExactInvokeFee(account, ref, [], undefined, true, true, 1);
     expect(plain.resourceBounds as unknown).toBe(bounds);
-    expect(pq.resourceBounds.l2_gas.max_amount).toBe(34_000_000n);
+    expect(pq.resourceBounds.l2_gas.max_amount).toBe(38_000_000n);
   });
 });
 
