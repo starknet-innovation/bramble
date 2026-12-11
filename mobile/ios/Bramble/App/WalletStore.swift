@@ -219,6 +219,7 @@ final class WalletStore {
         observedAtMs = [:]
         deployment = .unknown
         core.lock()
+        refreshPageAccounts()
         refreshSecurity()
         coordination.reset()
         portfolio.lock()
@@ -229,12 +230,6 @@ final class WalletStore {
         activeRecord = nil
         tab = .home
         if core.status() != .noWallet { route = .locked }
-    }
-
-    func revealPhrase(password: String) async throws -> [String] {
-        let walletCore = core
-        defer { refreshSecurity(); scheduleIdleLock() }
-        return try await work { try walletCore.revealRecoveryPhrase(password: password).words }
     }
 
     func deleteWallet(password: String) async throws {
@@ -486,5 +481,16 @@ extension WalletStore {
         let fresh = DappRequestSink(core: core, tokens: portfolio.preferences)
         browserRequests = fresh
         return fresh
+    }
+
+    /// Sends an open page `accountsChanged` when what it sees changed; nothing when no browser ran.
+    func refreshPageAccounts() {
+        browserRequests?.page.refresh(shown: network)
+    }
+
+    func revealPhrase(password: String) async throws -> [String] {
+        let walletCore = core
+        defer { refreshSecurity(); scheduleIdleLock() }
+        return try await work { try walletCore.revealRecoveryPhrase(password: password).words }
     }
 }
