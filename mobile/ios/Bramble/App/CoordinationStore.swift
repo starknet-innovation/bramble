@@ -12,6 +12,8 @@ final class CoordinationStore {
     @ObservationIgnored private var syncTask: Task<CoordinationSyncOutcome, Error>?
     /// Bumped on lock; a core call that finishes after it must not write public state back.
     @ObservationIgnored private var generation = 0
+    /// Shared accounts with a silent refresh in flight (`refreshShared`).
+    @ObservationIgnored private var refreshing: Set<String> = []
 
     /// The coordination public key, once derived.
     private(set) var nostrKey: String?
@@ -179,6 +181,40 @@ final class CoordinationStore {
     func removeShared(_ id: String) async throws {
         let walletCore = core
         try await work { try walletCore.removeMultisig(id: id) }
+        await refresh()
+    }
+
+    /// `wallet.renameMultisig`: trims `name` and sends a blank one as none (which clears it), as the
+    /// extension's form does; the core refuses an untrimmed or over-long name, or an unknown id.
+    /// Returns the toast copy.
+    func renameShared(_ id: String, name: String) async throws -> String {
+        let walletCore = core
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        let next = trimmed.isEmpty ? nil : trimmed
+        _ = try await work { try walletCore.renameMultisig(multisigId: id, name: next) }
+        await refresh()
+        return next == nil ? "Name cleared" : "Name saved"
+    }
+
+    /// The extension's silent `refreshMultisig` when a shared account opens: a fresh authority read,
+    /// the read that settles its stale signed intents, then the core's reconcile. Every failure is
+    /// swallowed, and the core changes nothing unless a node answered, so an unreachable chain never
+    /// downgrades the stored view. One refresh per account at a time.
+    func refreshShared(_ id: String) async {
+        guard let record = multisigs.first(where: { $0.id == id }), refreshing.insert(id).inserted else { return }
+        defer { refreshing.remove(id) }
+        let walletCore = core, network = wallet.networkInfo, transport = rpc
+        let started = generation, now = nowMs
+        let task = Task.detached(priority: .utility) {
+            let authority = try await ChainReads.authority(of: record.address, on: network, via: transport)
+            // Best effort: without it the stale intents wait for the next action, as in the core.
+            let stale = try? walletCore.multisigRefreshRead(multisigId: id, nowMs: now)
+            if let stale {
+                _ = try await ChainReads.multisig(on: network, via: transport) { stale } status: { $0.status() }
+            }
+            _ = try walletCore.refreshMultisig(read: authority, signers: nil, stale: stale)
+        }
+        guard (try? await task.value) != nil, started == generation else { return }
         await refresh()
     }
 
