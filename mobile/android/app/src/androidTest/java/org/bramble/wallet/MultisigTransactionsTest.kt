@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.bramble.core.AccountFamily
 import org.bramble.core.ArgentMultisigConfig
 import org.bramble.core.ConfigChange
+import org.bramble.core.CoreException
 import org.bramble.core.IntentState
 import org.bramble.core.MultisigIntent
 import org.bramble.core.MultisigProposalRequest
@@ -293,6 +294,32 @@ class MultisigTransactionsTest {
             assertEquals("Threshold · 2 of 3 before → 2 of 4 after", IntentCardText.changeThreshold(intent, 3, next))
             assertEquals(listOf(added), IntentCardText.changeLines(intent.change!!).map { it.key })
             assertEquals(account.getString("classHash"), snapshotClassHash(intent))
+        }
+
+    /** `wallet.renameMultisig` (audit A7): a name round-trips, none clears it, untrimmed is refused. */
+    @Test
+    fun renameSetsAndClears() {
+        assertEquals("Treasury", core.renameMultisig(multisigId, "Treasury").name)
+        assertNull(core.renameMultisig(multisigId, null).name)
+        assertThrows(CoreException::class.java) { core.renameMultisig(multisigId, " x") }
+        assertThrows(CoreException::class.java) { core.renameMultisig("nope", "x") }
+    }
+
+    /**
+     * The silent refresh a shared account's view runs on open (audits A8/A20), as
+     * `CoordinationStore.refreshShared` drives it; an unreachable chain leaves the record as stored.
+     */
+    @Test
+    fun refreshIgnoresAnOfflineChain() =
+        runBlocking {
+            suspend fun refresh(post: ChainPost) =
+                core.multisigRefreshRead(multisigId, NOW_MS).let { stale ->
+                    readState(network, post) { stale }
+                    core.refreshMultisig(readAuthority(address, network, post), null, stale)
+                }
+            val refreshed = refresh(node)
+            assertTrue(refreshed.hasCurrentConfig)
+            assertEquals(refreshed, refresh { _, _, _ -> error("offline") })
         }
 
     private companion object {

@@ -190,7 +190,8 @@ authorization (`docs/accounts.md` §2.7a). Not yet: private-key import and Braav
 - *Nostr coordination and multisig — done* (`docs/nostr-multisig.md`). Coordination key in the
   core, gift-wrap open/wrap, the Receive contact card and wallet identity, an address book, the
   relay setting, and Argent Multisig 0.2 shared accounts (create, join over a pinned-block
-  authority read through the one RPC transport, co-signer update checks). Deleting a wallet
+  authority read through the one RPC transport, co-signer update checks, renaming one in Manage
+  accounts, and a silent refresh against the chain whenever one opens). Deleting a wallet
   removes contacts, shared accounts and coordination state; a new wallet clears leftovers.
   Deferred: deploying the multisig, intent import/signing/submission, `SignerLinked` discovery.
 - *In-app browser and dApp connect (P16)* (`docs/portfolio-activity.md` T5). Sites connect
