@@ -256,7 +256,9 @@ export async function openSession(
         )
         .toBe(true);
       if ((await text(status)).includes("Search complete") || attempt === RETRIES) break;
-      await pace(BACKOFF_MS);
+      // Doubling, so the three pauses (45, 90, 180 s) outlast the wallet's
+      // longest cooldown (5 min) when a node asks for one with Retry-After.
+      await pace(BACKOFF_MS * 2 ** attempt);
       await page.locator("#recovery-scan-retry").click();
     }
     const outcome = await text(status);

@@ -155,6 +155,29 @@ const scanRecoveryIndex = async (
     }),
   );
 
+// One index: the plain shapes, then the protected addresses. Run together they
+// burst past a public node's rate limit and its cooldown stops the whole search
+// (issue 1126). A lock before either stops the walk (null) before anything
+// more is derived from the phrase. The protected scan runs whatever the
+// pq.accounts flag says, so a protected account is never missed.
+const scanIndexInTurn = async (
+  deps: OnboardingOpsDeps,
+  input: { readonly mnemonic: string; readonly networkId: StarknetNetworkId },
+  read: {
+    readonly accountIndex: number;
+    readonly poolAddress: string | null;
+    readonly rpcUrls: readonly string[];
+    readonly tokens: readonly TokenConfig[];
+  },
+  stillAuthorized: () => boolean,
+): Promise<readonly RecoveryAccountCandidate[] | null> => {
+  const { accountIndex, poolAddress, rpcUrls, tokens } = read;
+  if (!stillAuthorized()) return null;
+  const plain = await scanRecoveryIndex(deps, input, accountIndex, tokens, rpcUrls, poolAddress);
+  if (!stillAuthorized()) return null;
+  return [...plain, ...(await scanPqRecoveryIndex(deps, input, accountIndex, tokens, rpcUrls))];
+};
+
 type DiscoverySnapshot = NonNullable<Awaited<ReturnType<RecoveryDiscoveryCache["read"]>>>;
 
 // The progress a scan continues from. A stored scan for the same phrase and
@@ -224,19 +247,15 @@ const runRecoveryDiscovery = async (
     );
   const discovered: RecoveryAccountCandidate[] = [];
   for (let accountIndex = start; accountIndex <= end; accountIndex += 1) {
-    if (!stillAuthorized()) return { error: "wallet locked" };
     // strkd's agent branch (#336) is never derived. The walk is bounded by
     // `maxScannedIndexes` far below it and a manual index is refused at input,
     // so this only holds the line if either bound ever moves.
     if (accountIndex === RESERVED_AGENT_ACCOUNT_INDEX) continue;
-    // The plain shapes, then the protected addresses: run together they burst
-    // past a public node's rate limit and its cooldown stops the whole search
-    // (issue 1126). Indices stay sequential to bound the fan-out and keep the
-    // lock check between them. The protected scan runs whatever the
-    // pq.accounts flag says, so a protected account is never missed.
-    const plain = await scanRecoveryIndex(deps, input, accountIndex, tokens, rpcUrls, poolAddress);
-    const protectedAccounts = await scanPqRecoveryIndex(deps, input, accountIndex, tokens, rpcUrls);
-    const candidates = [...plain, ...protectedAccounts];
+    // Indices stay sequential to bound the fan-out and keep the lock checks
+    // between them.
+    const read = { accountIndex, poolAddress, rpcUrls, tokens };
+    const candidates = await scanIndexInTurn(deps, input, read, stillAuthorized);
+    if (candidates === null) return { error: "wallet locked" };
     discovered.push(
       ...candidates.filter((candidate) =>
         keepsRecoveryCandidate(candidate, accountIndex, manual !== undefined),
