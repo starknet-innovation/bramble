@@ -94,12 +94,20 @@ class FeatureFlagStoreTest {
                     count += 1
                     held.await()
                 }
-            val store = FeatureFlagStore(Scripted(kills = false), transport, { NOW }, this)
+            val core = Scripted(kills = false)
+            val store = FeatureFlagStore(core, transport, { NOW }, this)
             store.foreground()
             yield()
             assertEquals(1, count)
             store.refresh()
             assertEquals(1, count)
+            store.background()
+            yield()
+            // A fetch cut off by leaving the foreground is answered, so the next one is sent.
+            assertFalse(core.pending)
+            store.foreground()
+            yield()
+            assertEquals(2, count)
             store.background()
             assertTrue(held.complete(reply(0u)))
         }

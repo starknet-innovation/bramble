@@ -3,6 +3,7 @@ package org.bramble.wallet
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -10,6 +11,7 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.bramble.core.FeatureFlagSnapshot
 import org.bramble.core.FeatureFlagsInterface
+import org.bramble.core.HttpOutcome
 import org.bramble.core.NetworkId
 import org.bramble.wallet.portfolio.PortfolioTransport
 
@@ -64,11 +66,19 @@ class FeatureFlagStore(
     /**
      * One forced refresh. The core answers null while a request is outstanding or its state cannot
      * be read; then nothing is sent. The snapshot is re-read either way, so an expired document
-     * falls back without a fetch.
+     * falls back without a fetch. A fetch cancelled by [background] is answered as unanswered, so
+     * the core does not hold it outstanding into the next foreground (as iOS, whose transport
+     * returns unanswered on cancellation).
      */
     suspend fun refresh() {
         flags.refresh(clock(), true)?.let { request ->
-            val outcome = transport.perform(request)
+            val outcome =
+                try {
+                    transport.perform(request)
+                } catch (cancelled: CancellationException) {
+                    flags.answer(HttpOutcome(0u, null, null, false), clock())
+                    throw cancelled
+                }
             flags.answer(outcome, clock())
         }
         snapshots = read()
