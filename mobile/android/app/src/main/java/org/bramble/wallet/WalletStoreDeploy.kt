@@ -4,6 +4,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bramble.core.ActivityEntry
 import org.bramble.core.CoreException
+import org.bramble.core.DeploymentState
 import org.bramble.core.NetworkInfo
 import org.bramble.core.SendException
 import org.bramble.core.StepReply
@@ -12,6 +13,7 @@ import org.bramble.core.activityObservationPeriodFor
 import org.bramble.core.activityObservationPeriodMs
 import org.bramble.wallet.send.DeployFlowModel
 import org.bramble.wallet.send.SendDriver
+import org.bramble.wallet.send.SponsoredRoute
 
 // Deployment state, the Deploy account flow and pending-activity reconciliation on [WalletStore],
 // twin of the iOS `WalletStore+Send.swift`. Main-thread only, like the store.
@@ -19,11 +21,32 @@ import org.bramble.wallet.send.SendDriver
 /**
  * The standalone Deploy account flow for the active account (Settings' "This account"), or null
  * while locked. The core refuses a class it does not deploy, as the extension does. Its plans are
- * tracked so a lock cancels them.
+ * tracked so a lock cancels them. The core decides whether the sponsor may pay, from the last STRK
+ * read of this same account (null when unread, which offers nothing).
  */
 fun WalletStore.makeDeployModel(): DeployFlowModel? {
     val account = activeRecord ?: return null
-    return DeployFlowModel(walletCore, networkInfo, account, rpc.transport, track = { plans += it })
+    val core = walletCore
+    val sponsorship =
+        SponsoredRoute(
+            offer = { plan ->
+                val strk = feeBalance.takeIf { portfolio.scope?.accountId == account.id }
+                val now = System.currentTimeMillis().toULong()
+                withContext(Dispatchers.Default) { core.deploySponsorship(plan, strk, now) }
+            },
+            deployed = {
+                if (activeRecord?.id == account.id) refreshSendState()
+                activeRecord?.id == account.id && deployment == DeploymentState.DEPLOYED
+            },
+        )
+    return DeployFlowModel(
+        core,
+        networkInfo,
+        account,
+        rpc.transport,
+        track = { plans += it },
+        sponsorship = sponsorship,
+    )
 }
 
 /**
@@ -37,14 +60,22 @@ fun WalletStore.makeMultisigDeployModel(
 ): DeployFlowModel? {
     val deployer = records.firstOrNull { it.id == deployerId } ?: return null
     val core = walletCore
-    return DeployFlowModel(core, networkInfo, deployer, rpc.transport, track = { plans += it }) {
-        try {
-            withContext(Dispatchers.Default) { core.prepareMultisigDeployment(multisigId, deployerId) }
-        } catch (ignored: CoreException) {
-            // Locked, gone, or a deployer the core refuses: nothing was prepared.
-            null
-        }
-    }
+    // No sponsorship: the sponsor deploys only the account's own Deploy screen.
+    return DeployFlowModel(
+        core,
+        networkInfo,
+        deployer,
+        rpc.transport,
+        track = { plans += it },
+        preparePlan = {
+            try {
+                withContext(Dispatchers.Default) { core.prepareMultisigDeployment(multisigId, deployerId) }
+            } catch (ignored: CoreException) {
+                // Locked, gone, or a deployer the core refuses: nothing was prepared.
+                null
+            }
+        },
+    )
 }
 
 /**

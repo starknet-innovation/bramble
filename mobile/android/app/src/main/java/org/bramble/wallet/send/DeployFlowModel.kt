@@ -4,8 +4,10 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.bramble.core.AccountRecord
+import org.bramble.core.DeploySponsorship
 import org.bramble.core.DeploymentState
 import org.bramble.core.FeeAmount
 import org.bramble.core.NetworkInfo
@@ -13,6 +15,7 @@ import org.bramble.core.SendException
 import org.bramble.core.SendFailure
 import org.bramble.core.SendFailureCode
 import org.bramble.core.SendStep
+import org.bramble.core.SponsoredDeployStep
 import org.bramble.core.StepReply
 import org.bramble.core.TransferPlan
 import org.bramble.core.TxStatus
@@ -29,6 +32,11 @@ import org.bramble.wallet.RpcPost
  * answers. The core's plan (`prepareDeployment`) does every step exactly as for a send; this only
  * tracks the screen. The plan is bound to the session generation, so a lock voids it; [close]
  * stops it when the screen leaves. Main-thread only.
+ *
+ * With a [sponsorship] (the account's own screen only) the core is asked once per visit, after
+ * the fee, whether the sponsor pays: then the Cost box names [sponsor] and Deploy takes the
+ * sponsored route; a decline falls back to the self-paid quote on screen. While an earlier
+ * sponsored attempt may still land the screen is [Stage.HELD] and the screen re-checks it.
  */
 class DeployFlowModel(
     core: WalletCore,
@@ -44,6 +52,7 @@ class DeployFlowModel(
      * unless the caller deploys something else for it (a saved multisig, `prepareMultisigDeployment`).
      */
     private val preparePlan: suspend () -> TransferPlan? = { ownDeployment(core, account) },
+    private val sponsorship: SponsoredRoute? = null,
 ) {
     /** The screen the flow shows. */
     enum class Stage {
@@ -61,6 +70,9 @@ class DeployFlowModel(
 
         /** The chain already has this account: nothing to deploy. */
         ALREADY_DEPLOYED,
+
+        /** An earlier sponsored attempt may still land: no Deploy, no Cost box, re-checked. */
+        HELD,
     }
 
     /** The current screen. */
@@ -83,7 +95,13 @@ class DeployFlowModel(
     var confirmed by mutableStateOf(false)
         private set
 
+    /** Who pays when the sponsor offered this deployment; null when the fee is the person's. */
+    var sponsor by mutableStateOf<String?>(null)
+        private set
+
     private var driver: SendDriver? = null
+    private val sponsored = sponsorship?.let(::SponsoredDeploySession)
+    private var closed = false
 
     /**
      * Opens the screen: an account the store already judged [DeploymentState.DEPLOYED] has
@@ -103,27 +121,36 @@ class DeployFlowModel(
         when {
             stage != Stage.READY -> return
             fee == null -> quote()
+            sponsored?.offer != null -> submitSponsored()
             else -> submit()
         }
     }
 
-    /** Stops the open plan, if any; the next quote opens a new one. */
-    fun close() {
+    /**
+     * Stops the open plan and offer; [leaving] marks the screen gone. A sponsored submission
+     * already out is left to finish (cancelling it would leave the core's hold standing with no
+     * row for its hash); [submitSponsored] closes the plan after.
+     */
+    fun close(leaving: Boolean = true) {
+        if (leaving) closed = true
+        if (sponsored?.submitting == true) return
+        sponsored?.cancel()
+        sponsor = null
         driver?.plan?.cancel()
         driver = null
     }
 
     /** Opens a new deployment plan and runs it to its review: the fee, or "already deployed". */
     private suspend fun quote() {
-        close()
+        close(leaving = false)
         fee = null
         problem = null
         stage = Stage.QUOTING
         // Locked, or a record the core will not deploy: nothing was prepared.
-        val plan = prepare() ?: return failQuote()
+        val plan = preparePlan() ?: return failQuote()
         track(plan)
         val started = SendDriver(plan, network, transport, account).also { driver = it }
-        val step = advance(started, StepReply.Start)
+        val step = started.runOrNull(StepReply.Start)
         // A plan closed while estimating (dismissal, a lock) reports nothing.
         if (driver !== started) return
         val review = plan.currentReview()
@@ -144,6 +171,93 @@ class DeployFlowModel(
             else -> {
                 fee = quoted
                 stage = Stage.READY
+                // Asked once per visit with the fee in hand; a press made before the answer lands
+                // deploys as the screen showed it then.
+                val offer = sponsored?.ask(plan, started) as? SponsoredDeployStep.Offer
+                if (stage == Stage.READY && driver === started) {
+                    when (offer?.sponsorship) {
+                        DeploySponsorship.AVAILABLE -> sponsor = offer.sponsor
+                        DeploySponsorship.HELD -> hold()
+                        else -> Unit
+                    }
+                }
+            }
+        }
+    }
+
+    /** The sponsored Deploy: nothing is signed and no fee is the person's. */
+    private suspend fun submitSponsored() {
+        val driver = driver
+        val session = sponsored
+        if (driver == null || session == null) return
+        sponsor = null
+        stage = Stage.SUBMITTING
+        val step = session.submit(driver)
+        if (closed) return close()
+        val failure = (step as? SponsoredDeployStep.Failed)?.message
+        when {
+            step is SponsoredDeployStep.Submitted -> {
+                close(leaving = false)
+                hash = step.transactionHash
+                stage = Stage.SUBMITTED
+                confirmed = session.awaitDeployed { stage == Stage.SUBMITTED && !closed }
+            }
+
+            // Nothing was sent: the self-paid quote still on screen stands.
+            step == SponsoredDeployStep.Declined -> {
+                stage = Stage.READY
+            }
+
+            step is SponsoredDeployStep.OutcomeUnknown || failure == SendCopy.failureDeploymentInProgress -> {
+                hold()
+            }
+
+            failure == ALREADY_DEPLOYED_MESSAGE -> {
+                quote()
+            }
+
+            else -> {
+                close(leaving = false)
+                fee = null
+                problem = SendCopy.deployFailed
+                stage = Stage.READY
+            }
+        }
+    }
+
+    /** The hold: one sentence, no Deploy, no Cost box; the screen runs [watchHold] while shown. */
+    private fun hold() {
+        close(leaving = false)
+        fee = null
+        problem = null
+        stage = Stage.HELD
+    }
+
+    /**
+     * Re-checks every 5 s while held: the chain showing the account deployed repaints it deployed;
+     * the hold ending brings back the self-paid quote (the sponsor is not asked again).
+     */
+    suspend fun watchHold() {
+        val session = sponsored ?: return
+        while (stage == Stage.HELD && !closed) {
+            delay(SPONSORED_RECHECK_MS)
+            val plan = preparePlan() ?: continue
+            track(plan)
+            val started = SendDriver(plan, network, transport, account)
+            val review = session.recheck(plan, started)?.takeIf { stage == Stage.HELD && !closed }
+            if (review?.deploymentFee == null || review.alreadyDeployed) plan.cancel() else driver = started
+            when {
+                // The hold stands, or nothing could be read: re-check again.
+                review == null -> {}
+
+                review.alreadyDeployed -> {
+                    stage = Stage.ALREADY_DEPLOYED
+                }
+
+                else -> {
+                    fee = review.deploymentFee
+                    stage = Stage.READY
+                }
             }
         }
     }
@@ -152,7 +266,7 @@ class DeployFlowModel(
     private suspend fun submit() {
         val driver = driver ?: return quote()
         stage = Stage.SUBMITTING
-        when (val step = advance(driver, StepReply.Confirm)) {
+        when (val step = driver.runOrNull(StepReply.Confirm)) {
             null -> {
                 // Closed after the signed write may have left: the core says so, with its hash.
                 failSubmission(driver.plan.interruptedFailure() ?: SendFailure(SendFailureCode.LOCKED, null, null))
@@ -161,7 +275,14 @@ class DeployFlowModel(
             is SendStep.Broadcast -> {
                 hash = step.hash
                 stage = Stage.SUBMITTED
-                watch(driver)
+                // Only the chain's acceptance firms up the receipt.
+                val finished = driver.runOrNull(StepReply.Proceed) as? SendStep.Finished
+                when (finished?.status?.takeIf { this.driver === driver }) {
+                    TxStatus.ACCEPTED, TxStatus.PRECONFIRMED -> confirmed = true
+                    TxStatus.REJECTED -> problem = SendCopy.rejectedMessage
+                    TxStatus.REVERTED -> problem = SendCopy.revertedMessage
+                    TxStatus.PENDING, null -> Unit
+                }
             }
 
             is SendStep.Failed -> {
@@ -174,47 +295,32 @@ class DeployFlowModel(
         }
     }
 
-    /** Runs the plan's confirmation checkpoints; only the chain's acceptance firms up the receipt. */
-    private suspend fun watch(driver: SendDriver) {
-        val step = advance(driver, StepReply.Proceed) as? SendStep.Finished ?: return
-        if (this.driver !== driver) return
-        when (step.status) {
-            TxStatus.ACCEPTED, TxStatus.PRECONFIRMED -> confirmed = true
-            TxStatus.REJECTED -> problem = SendCopy.rejectedMessage
-            TxStatus.REVERTED -> problem = SendCopy.revertedMessage
-            TxStatus.PENDING -> Unit
-        }
-    }
-
-    private suspend fun prepare(): TransferPlan? = preparePlan()
-
-    /** Runs [driver] from [reply]; null when the plan refused the step (`PlanClosed` after a lock). */
-    private suspend fun advance(
-        driver: SendDriver,
-        reply: StepReply,
-    ): SendStep? =
-        try {
-            driver.run(reply)
-        } catch (ignored: SendException) {
-            null
-        }
-
     /** The quote could not be fetched: the screen says so and Deploy quotes again. */
     private fun failQuote() {
-        close()
+        close(leaving = false)
         problem = SendCopy.deployEstimateFailed
         stage = Stage.READY
     }
 
     /** The submission was refused: its reason shows, and the next press quotes afresh. */
     private fun failSubmission(failure: SendFailure) {
-        close()
+        // A sponsored attempt's hold refused it before anything was signed.
+        if (failure.code == SendFailureCode.DEPLOYMENT_IN_PROGRESS && failure.hash == null) return hold()
+        close(leaving = false)
         fee = null
         problem = SendFailureText.message(failure)
         hash = failure.hash
         stage = Stage.READY
     }
 }
+
+/** Runs the plan from [reply]; null when it refused the step (`PlanClosed` after a lock). */
+private suspend fun SendDriver.runOrNull(reply: StepReply): SendStep? =
+    try {
+        run(reply)
+    } catch (ignored: SendException) {
+        null
+    }
 
 /** [account]'s own deployment plan from the core, or null when it refuses (locked, or not deployable). */
 private suspend fun ownDeployment(
@@ -225,59 +331,4 @@ private suspend fun ownDeployment(
         withContext(Dispatchers.Default) { core.prepareDeployment(account.id) }
     } catch (ignored: SendException) {
         null
-    }
-
-/**
- * What the deploy form shows for one moment of [DeployFlowModel]: the status line under the
- * button, the Cost box's line, and the button itself.
- *
- * @property status "Estimating fee…" or "Submitting deployment…" while the plan works, else null.
- * @property cost the quoted "Maximum network fee: …", or the reason there is none; null for nothing.
- * @property costFailed true when [cost] is a failure, shown in the danger tone.
- * @property button the one button's label: Deploy, or "Account already deployed".
- * @property enabled whether the button can be pressed.
- * @property busy whether the button shows its spinner.
- */
-data class DeployView(
-    val status: String?,
-    val cost: String?,
-    val costFailed: Boolean,
-    val button: String,
-    val enabled: Boolean,
-    val busy: Boolean,
-)
-
-/** The form for [stage], with the quoted [fee] or the [problem] that stands in for it. */
-fun deployView(
-    stage: DeployFlowModel.Stage,
-    fee: FeeAmount?,
-    problem: String?,
-): DeployView {
-    val quoting = stage == DeployFlowModel.Stage.QUOTING
-    val submitting = stage == DeployFlowModel.Stage.SUBMITTING
-    val cost = fee?.let { SendCopy.maximumFeePrefix + it.display } ?: problem
-    if (stage == DeployFlowModel.Stage.ALREADY_DEPLOYED) {
-        return DeployView(null, null, false, SendCopy.alreadyDeployed, enabled = false, busy = false)
-    }
-    return DeployView(
-        status =
-            when {
-                quoting -> SendCopy.deployEstimating
-                submitting -> SendCopy.deploySubmitting
-                else -> null
-            },
-        cost = cost.takeUnless { quoting },
-        costFailed = fee == null && problem != null,
-        button = SendCopy.deployButton,
-        enabled = stage == DeployFlowModel.Stage.READY,
-        busy = quoting || submitting,
-    )
-}
-
-/** The receipt's title and body: "submitted" until the chain confirms, then "deployed". */
-fun deployReceipt(confirmed: Boolean): Pair<String, String?> =
-    if (confirmed) {
-        SendCopy.deployConfirmedTitle to SendCopy.deployConfirmedBody
-    } else {
-        SendCopy.deploySubmittedTitle to null
     }

@@ -56,6 +56,9 @@ class DeployFlowTest {
         waitForText(SendCopy.maximumFeePrefix, substring = true)
         waitForText(SendCopy.cost.uppercase())
         assertEquals("nothing is written before Deploy", 0, node.writes.get())
+        // No sponsor offer on the fixture node: the fee stays the person's.
+        val sponsored = SendCopy.deploySponsored.substringBefore("{sponsor}")
+        assertFalse(rule.onAllNodes(hasText(sponsored, substring = true)).fetchSemanticsNodes().isNotEmpty())
 
         tap(SendCopy.deployButton)
         // The node refuses the write: the reason shows and Deploy is offered again, to re-quote.

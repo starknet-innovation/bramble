@@ -142,6 +142,8 @@ object SendCopy {
     const val payUpTo = "Pay up to {amount} {token}"
     const val feeMoved = "The fee changed while you were reviewing. Check it and submit again."
     const val statusUnknownTitle = "Status unknown"
+    const val deploySponsored = "Network fee: paid by the {sponsor}"
+    const val deployFailed = "Deployment failed"
     const val failureDeploymentInProgress = "Deploying your account. This can take a few minutes."
     const val failureMultisigAuthorityChanged = "This multisig changed since this request was reviewed."
 }

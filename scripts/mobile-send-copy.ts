@@ -27,6 +27,9 @@ const GASLESS_COPY: readonly (readonly [string, string])[] = [
   ["payUpTo", reviewFeeMessages.en["cost.fee.payUpTo"]],
   ["feeMoved", friendly("the fee changed since this request was reviewed")],
   ["statusUnknownTitle", sendMessages.en["send.failure.title.unknown"]],
+  // The sponsored deploy's Cost line ("{sponsor}" is the core's name) and its failure.
+  ["deploySponsored", reviewFeeMessages.en["cost.deploy.sponsored"]],
+  ["deployFailed", reviewFeeMessages.en["cost.deploy.failed"]],
 ];
 
 // Failure reasons wallet-core v0.14–v0.16 added codes for, read from the extension's sources.

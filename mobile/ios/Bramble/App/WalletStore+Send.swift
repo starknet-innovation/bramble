@@ -53,17 +53,31 @@ extension WalletStore {
     }
 
     /// The standalone Deploy account flow for the active account (the core refuses a class it does
-    /// not deploy, as the extension does).
+    /// not deploy, as the extension does). The core decides whether the sponsor may pay, from the
+    /// last STRK read of this same account (nil when unread, which offers nothing).
     func makeDeployModel() -> DeployFlowModel? {
         guard let account = activeRecord else { return nil }
+        let core = core
+        let sponsorship = DeployFlowModel.Sponsorship(
+            offer: { [weak self] plan in
+                let strk = self?.portfolio.scope?.accountId == account.id ? self?.balances["STRK"] : nil
+                let now = UInt64(Date().timeIntervalSince1970 * millisecondsPerSecond)
+                return core.deploySponsorship(plan: plan, strkBalance: strk, nowUnixMs: now)
+            },
+            deployed: { [weak self] in
+                guard let self, activeRecord?.id == account.id else { return false }
+                await refreshSendState()
+                return deployment == .deployed
+            }
+        )
         return DeployFlowModel(
             core: core,
             network: networkInfo,
             account: account,
-            transport: rpc.transport
-        ) { [weak self] plan in
-            self?.plans.append(plan)
-        }
+            transport: rpc.transport,
+            track: { [weak self] plan in self?.plans.append(plan) },
+            sponsorship: sponsorship
+        )
     }
 
     /// The deployment of the saved multisig `multisigId`, signed by the local record `deployerId`
