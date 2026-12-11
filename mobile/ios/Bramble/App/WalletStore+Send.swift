@@ -58,17 +58,21 @@ extension WalletStore {
     func makeDeployModel() -> DeployFlowModel? {
         guard let account = activeRecord else { return nil }
         let core = core
+        let deployed: () async -> Bool = { [weak self] in
+            guard let self, activeRecord?.id == account.id else { return false }
+            await refreshSendState()
+            return deployment == .deployed
+        }
         let sponsorship = DeployFlowModel.Sponsorship(
             offer: { [weak self] plan in
                 let strk = self?.portfolio.scope?.accountId == account.id ? self?.balances["STRK"] : nil
                 let now = UInt64(Date().timeIntervalSince1970 * millisecondsPerSecond)
                 return core.deploySponsorship(plan: plan, strkBalance: strk, nowUnixMs: now)
             },
-            deployed: { [weak self] in
-                guard let self, activeRecord?.id == account.id else { return false }
-                await refreshSendState()
-                return deployment == .deployed
-            }
+            // The store's own HTTP path (BoundedHttp in the app), as gasless uses: a test's
+            // fixture transport answers the sponsor too, so no test reaches the live gateway.
+            http: portfolio.transport,
+            deployed: deployed
         )
         return DeployFlowModel(
             core: core,

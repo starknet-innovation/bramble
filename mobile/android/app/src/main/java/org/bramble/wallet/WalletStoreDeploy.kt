@@ -34,6 +34,9 @@ fun WalletStore.makeDeployModel(): DeployFlowModel? {
                 val now = System.currentTimeMillis().toULong()
                 withContext(Dispatchers.Default) { core.deploySponsorship(plan, strk, now) }
             },
+            // The store's own HTTP path (BoundedHttp in the app), as gasless uses: a test's
+            // fixture transport answers the sponsor too, so no test reaches the live gateway.
+            http = portfolio.transport,
             deployed = {
                 if (activeRecord?.id == account.id) refreshSendState()
                 activeRecord?.id == account.id && deployment == DeploymentState.DEPLOYED
