@@ -66,6 +66,11 @@ struct SharedAccountHomeView: View {
         // shows here on return, as well as on each switch to Transactions.
         .task(id: tab) { await loadIntents() }
         .task {
+            // Silent, as the extension's view open: a failed read keeps the stored view.
+            await store.coordination.refreshShared(id)
+            await loadIntents()
+        }
+        .task {
             if let address = record?.address {
                 let fetched = try? await store.coordination.balances(of: address)
                 balances = fetched ?? [:]
