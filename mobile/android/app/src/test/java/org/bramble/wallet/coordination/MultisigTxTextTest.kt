@@ -9,6 +9,7 @@ import org.bramble.core.MultisigTxFailure
 import org.bramble.core.ReviewText
 import org.bramble.core.RiskFlag
 import org.bramble.core.RiskFlagCode
+import org.bramble.core.StaleOutcome
 import org.bramble.core.StaleReason
 import org.bramble.wallet.send.SendCopy
 import org.junit.Assert.assertEquals
@@ -25,6 +26,7 @@ class MultisigTxTextTest {
         state: IntentState,
         signed: Int,
         stale: StaleReason? = null,
+        outcome: StaleOutcome? = null,
     ) = MultisigIntent(
         id = "SN_SEPOLIA:0x1:0x2",
         multisigId = "SN_SEPOLIA:0x1",
@@ -43,7 +45,7 @@ class MultisigTxTextTest {
         `package` = "{}",
         change = null,
         nextConfig = null,
-        staleOutcome = null,
+        staleOutcome = outcome,
     )
 
     @Test
@@ -57,6 +59,44 @@ class MultisigTxTextTest {
         assertEquals(IntentAction.COPY_PACKAGE, action)
         assertEquals("This wallet has already signed. Share the package to collect the remaining signature.", note)
         assertEquals("Awaiting signatures · 1 of 2", MultisigTxText.status(collecting))
+    }
+
+    /**
+     * A version the chain rejected or reverted (`settledStaleAction`) is never retried as signed:
+     * its card offers only "Propose again", or "Continue new proposal" once one exists.
+     */
+    @Test
+    fun settledStaleOnlyProposesAgain() {
+        val leads =
+            mapOf(
+                StaleOutcome.REVERTED to "Failed on chain, fee paid, nothing transferred.",
+                StaleOutcome.REJECTED to
+                    "This version was not sent. Another signer may have sent a different version.",
+                StaleOutcome.REJECTED_NONCE_UNUSED to "This version was not sent.",
+            )
+        for ((outcome, lead) in leads) {
+            val settled = intent(IntentState.STALE, 2, StaleReason.FEE, outcome)
+            assertFalse(IntentCardText.offersRetry(settled))
+            for (hasReplacement in listOf(false, true)) {
+                val (action, note) =
+                    MultisigTxText.action(
+                        settled,
+                        canSign = true,
+                        holdsSigner = true,
+                        fresh = true,
+                        hasReplacement = hasReplacement,
+                    )
+                assertEquals(IntentAction.UPDATE_FEE, action)
+                val (label, tail) =
+                    if (hasReplacement) {
+                        "Continue new proposal" to "Continue the new proposal and collect 2 fresh approvals."
+                    } else {
+                        "Propose again" to "Propose again to collect 2 fresh approvals."
+                    }
+                assertEquals(label, IntentCardText.updateFeeLabel(settled, hasReplacement))
+                assertEquals("$lead $tail", note)
+            }
+        }
     }
 
     @Test

@@ -4,6 +4,7 @@ import org.bramble.core.ArgentMultisigConfig
 import org.bramble.core.ConfigChange
 import org.bramble.core.IntentState
 import org.bramble.core.MultisigIntent
+import org.bramble.core.StaleOutcome
 import org.bramble.core.StaleReason
 
 /**
@@ -24,21 +25,35 @@ internal object IntentCardText {
 
     /**
      * A stale card's note (`intentAction`). Only a fee refusal at an unmoved nonce reads as refused;
-     * anything else may have been sent by a co-signer (audit M3). No sentence says nothing was sent.
+     * anything else may have been sent by a co-signer (audit M3). No sentence says nothing was sent,
+     * unless the chain answered for this version's own hash (`settledStaleAction`): rejected, so
+     * never included, or reverted, spending its nonce and fee. That version is never retried as
+     * signed; its calls go out again only as a new proposal collecting fresh approvals.
      */
     fun staleNote(
         intent: MultisigIntent,
         hasReplacement: Boolean,
     ): String {
+        val settled = intent.staleOutcome != null
         val lead =
-            when (intent.staleReason) {
-                StaleReason.FEE -> MultisigCopy.staleFeeRefused
-                StaleReason.PROOF -> MultisigCopy.staleProofExpired
+            when {
+                intent.staleOutcome == StaleOutcome.REVERTED -> MultisigCopy.staleReverted
+                intent.staleOutcome == StaleOutcome.REJECTED -> MultisigCopy.staleNotSentOther
+                settled -> MultisigCopy.staleNotSent
+                intent.staleReason == StaleReason.FEE -> MultisigCopy.staleFeeRefused
+                intent.staleReason == StaleReason.PROOF -> MultisigCopy.staleProofExpired
                 else -> MultisigCopy.staleMayHaveBeenSent
             }
-        if (!MultisigTxText.full(intent)) return fill(MultisigCopy.noteOutOfDate, "lead" to lead)
+        val template =
+            when {
+                settled && hasReplacement -> MultisigCopy.noteContinueNewProposal
+                settled -> MultisigCopy.noteProposeAgain
+                !MultisigTxText.full(intent) -> MultisigCopy.noteOutOfDate
+                hasReplacement -> MultisigCopy.noteContinueFeeUpdated
+                else -> MultisigCopy.noteUpdateFee
+            }
         return fill(
-            if (hasReplacement) MultisigCopy.noteContinueFeeUpdated else MultisigCopy.noteUpdateFee,
+            template,
             "lead" to lead,
             "fresh" to approvals(true, intent.threshold),
             "approvals" to approvals(false, intent.threshold),
@@ -53,19 +68,28 @@ internal object IntentCardText {
             "signed" to intent.signedPublicKeys.size.toString(),
         )
 
-    /** The stale card's fee-update control (`data-ms-refresh-intent`'s label). */
+    /**
+     * The stale card's fee-update control (`data-ms-refresh-intent`'s label); "Propose again" for a
+     * version the chain rejected or reverted.
+     */
     fun updateFeeLabel(
         intent: MultisigIntent,
         hasReplacement: Boolean,
     ): String =
         when {
+            intent.staleOutcome != null && hasReplacement -> MultisigCopy.actionContinueNewProposal
+            intent.staleOutcome != null -> MultisigCopy.actionProposeAgain
             hasReplacement -> MultisigCopy.actionContinueFeeUpdated
             MultisigTxText.full(intent) -> MultisigCopy.actionUpdateFee
             else -> MultisigCopy.actionCreateCurrent
         }
 
-    /** Whether a stale card offers "Try unchanged fee again": only when fully signed. */
-    fun offersRetry(intent: MultisigIntent): Boolean = intent.state == IntentState.STALE && MultisigTxText.full(intent)
+    /**
+     * Whether a stale card offers "Try unchanged fee again": only when fully signed, and never for
+     * a version the chain rejected or reverted.
+     */
+    fun offersRetry(intent: MultisigIntent): Boolean =
+        intent.state == IntentState.STALE && intent.staleOutcome == null && MultisigTxText.full(intent)
 
     /** `configReviewView`'s threshold line: before (the intent's snapshot) and after. */
     fun changeThreshold(
