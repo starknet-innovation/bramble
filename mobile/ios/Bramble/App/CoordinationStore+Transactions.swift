@@ -213,15 +213,35 @@ func describeRefusal(_ error: Error) -> String {
     return redactEndpoints(text: FriendlyError.message(reason))
 }
 
-/// How a multisig plan ended when it did not reach its goal; the message is the extension's.
+/// How a multisig plan ended when it did not reach its goal; the message is the extension's. A
+/// gateway refusal (nothing was sent, the intent can be submitted again) reads as the core's
+/// sentence for its code, as the side panel shows `RpcGatewayRefusalError`.
 struct MultisigTxError: LocalizedError {
     let failure: MultisigTxFailure?
+    /// The gateway's pre-forward code when it refused the submission.
+    let gatewayCode: String?
 
     init(_ step: MultisigTxStep) {
-        if case .failed(let failure) = step { self.failure = failure } else { failure = nil }
+        switch step {
+        case let .failed(failure):
+            self.failure = failure
+            gatewayCode = nil
+
+        case let .gatewayRefused(code):
+            failure = nil
+            gatewayCode = code
+
+        default:
+            failure = nil
+            gatewayCode = nil
+        }
     }
 
-    var errorDescription: String? { failure.map(MultisigTxText.failure) ?? SendCopy.failureDefault }
+    var errorDescription: String? {
+        failure.map(MultisigTxText.failure)
+            ?? gatewayCode.flatMap { gatewayRefusalMessage(code: $0) }
+            ?? SendCopy.failureDefault
+    }
 }
 
 /// A co-signer's pasted signature (`parseArgentMultisigSignature`): a JSON object with exactly
