@@ -18,19 +18,19 @@ import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /** The pinned Chrome for Testing Beta version. */
-export const CHROME_BETA_VERSION = "159.0.8154.13";
+export const CHROME_BETA_VERSION = "160.0.8195.19";
 
 const PLATFORMS = {
   "darwin-arm64": {
     executable:
       "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
     name: "mac-arm64",
-    sha256: "c683005f829d10c4e25afce0c22a11e99bb6ecf15ea5d8a3ba4039e99fc2da89",
+    sha256: "37691c711e0ed456563003c0cb073508ad9785b5f79b2485c0a83c0df98e0a0b",
   },
   "linux-x64": {
     executable: "chrome-linux64/chrome",
     name: "linux64",
-    sha256: "96bf3cc45c4767242e855cae5f28c0bf353ac3d7dbb38ab97598144a60e9035b",
+    sha256: "ba295919382ff9695960754ef033405f1143183b7e2801aeafa73371850e7e88",
   },
 } as const;
 
