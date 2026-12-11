@@ -12,7 +12,8 @@ private enum TokenListLayout {
 }
 
 /// `tokensFlow` from `token-flows.ts`: the add and discover tasks, then every token tracked on the
-/// active network with Show/Hide, or the "Likely spam" flag in its place.
+/// active network with Show/Hide, or the "Likely spam" flag in its place, and Remove on a token
+/// the person added.
 struct TokensView: View {
     @Environment(WalletStore.self) private var store
     @Environment(\.skin) private var skin
@@ -96,6 +97,7 @@ struct TokensView: View {
                 .disabled(busy == token.id)
                 .accessibilityLabel("\(hidden ? "Show" : "Hide") \(token.symbol)")
             }
+            if !isBuiltIn(token) { removeButton(token) }
         }
         .padding(.vertical, BrambleSpace.sm)
         .opacity(item.hiddenFromHome ? TokenListLayout.hiddenRowOpacity : 1)
@@ -110,6 +112,18 @@ struct TokensView: View {
             store.notify(hidden ? "Token shown" : "Token hidden")
         } else {
             store.toast = "Token update failed"
+        }
+    }
+    private func removeButton(_ token: TokenConfig) -> some View {
+        IconButton(icon: .x, label: "Remove \(token.symbol)", tint: skin.danger) { remove(token) }
+    }
+
+    private func remove(_ token: TokenConfig) {
+        // `tokens-ui.ts`: success as a notice, the core's refusal (a built-in token) as an error.
+        if let failure = store.portfolio.removeToken(token.id) {
+            store.toast = failure
+        } else {
+            store.notify("Token removed")
         }
     }
 }
