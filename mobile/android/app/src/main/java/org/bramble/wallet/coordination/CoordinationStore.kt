@@ -91,7 +91,11 @@ class CoordinationStore(
     internal var shareJob: Job? = null
 
     /** Bumped on lock; a core call that finishes after it must not write back. */
-    private var generation = 0
+    internal var generation = 0
+        private set
+
+    /** Shared accounts with a silent refresh in flight ([refreshShared]); touched on the main thread. */
+    internal val refreshing = mutableSetOf<String>()
 
     /** A refusal carrying the extension's user-facing copy. */
     class Refusal(
@@ -175,7 +179,7 @@ class CoordinationStore(
             work {
                 core.saveMultisigSetup(
                     network().network,
-                    name.trim().ifEmpty { null },
+                    multisigNameInput(name),
                     ArgentMultisigConfig(threshold, keys),
                     salt,
                     deployer,
@@ -261,6 +265,9 @@ internal const val MILLIS_PER_SECOND = 1000
 
 /** Runs a blocking core call off the main thread. */
 internal suspend fun <T> work(body: () -> T): T = withContext(Dispatchers.Default) { body() }
+
+/** A shared account's name field as the core takes it: trimmed, and none when blank. */
+internal fun multisigNameInput(raw: String): String? = raw.trim().ifEmpty { null }
 
 /** `addMultisig`'s refusal for an authority read that cannot be added; null when it can. */
 private fun authorityRefusal(status: MultisigAuthorityStatus?): CoordinationStore.Refusal? =

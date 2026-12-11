@@ -9,7 +9,7 @@ extension CoordinationStore {
     /// Milliseconds per second, for the wall clock the core files a found transaction at.
     private static let millisecondsPerSecond: Double = 1_000
 
-    private var nowMs: UInt64 { UInt64(Date().timeIntervalSince1970 * Self.millisecondsPerSecond) }
+    var nowMs: UInt64 { UInt64(Date().timeIntervalSince1970 * Self.millisecondsPerSecond) }
 
     /// The signing intents stored for a multisig, newest first; empty when the core refuses.
     /// Submitted intents are settled first (`MultisigTxDriver.settle`), so one the chain has

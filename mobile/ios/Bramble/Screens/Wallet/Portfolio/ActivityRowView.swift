@@ -154,25 +154,25 @@ struct ActivityRowView: View {
         let network = store.networkName(of: entry.network)
         return VStack(spacing: 0) {
             if let counterparty = row.counterparty {
-                fact(counterparty.role) {
+                ActivityFact(label: counterparty.role) {
                     identifier(counterparty.addressLabel, copies: counterparty.address, label: counterparty.copyLabel)
                 }
             } else if let detail = row.detail {
-                fact(FactLabel.detail) { factText(detail) }
+                ActivityFact(label: FactLabel.detail) { ActivityFactText(text: detail) }
             }
             ForEach(Self.recordFacts(of: entry, network: network), id: \.label) { item in
-                fact(item.label) { factText(item.value) }
+                ActivityFact(label: item.label) { ActivityFactText(text: item.value) }
             }
             if let contract = entry.tokenAddress {
-                fact(FactLabel.tokenContract) {
+                ActivityFact(label: FactLabel.tokenContract) {
                     identifier(contract, copies: contract, label: FactLabel.copyTokenContract)
                 }
             }
             if let submitted = row.submitted {
-                fact(FactLabel.submitted) { factText(submitted) }
+                ActivityFact(label: FactLabel.submitted) { ActivityFactText(text: submitted) }
             }
             if let hint = row.statusHint {
-                fact(FactLabel.status) { factText(hint) }
+                ActivityFact(label: FactLabel.status) { ActivityFactText(text: hint) }
             }
         }
     }
@@ -189,18 +189,6 @@ struct ActivityRowView: View {
         return recorded.compactMap(\.self)
     }
 
-    private func fact<Value: View>(_ label: String, @ViewBuilder value: () -> Value) -> some View {
-        HStack(alignment: .center, spacing: BrambleSpace.md) {
-            Text(label)
-                .brambleText(BrambleTypeScale.label)
-                .foregroundStyle(skin.muted)
-            Spacer(minLength: 0)
-            value()
-        }
-        .frame(minHeight: BrambleControl.hit)
-        .accessibilityElement(children: .contain)
-    }
-
     /// A whole address with the control that copies it (`identifier` in `activity-detail.ts`).
     /// The one clipboard path: a public address only, local-only and expiring.
     private func identifier(_ shown: String, copies value: String, label: String) -> some View {
@@ -213,18 +201,45 @@ struct ActivityRowView: View {
         }
     }
 
-    private func factText(_ text: String) -> some View {
+    private func toggle() {
+        withAnimation(activityDisclosureMotion(reduceMotion: reduceMotion)) { open.toggle() }
+    }
+}
+
+/// How an Activity disclosure opens and closes.
+func activityDisclosureMotion(reduceMotion: Bool) -> Animation {
+    BrambleMotionPolicy.animation(BrambleEase.out.animation(ms: BrambleMotion.tabMs), reduceMotion: reduceMotion)
+}
+
+/// One `.request-detail` line of an Activity expansion: the muted label, then its value.
+struct ActivityFact<Value: View>: View {
+    @Environment(\.skin) private var skin
+    let label: String
+    @ViewBuilder let value: Value
+
+    var body: some View {
+        HStack(alignment: .center, spacing: BrambleSpace.md) {
+            Text(label)
+                .brambleText(BrambleTypeScale.label)
+                .foregroundStyle(skin.muted)
+            Spacer(minLength: 0)
+            value
+        }
+        .frame(minHeight: BrambleControl.hit)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+/// A plain fact value, trailing.
+struct ActivityFactText: View {
+    @Environment(\.skin) private var skin
+    let text: String
+    var mono = false
+
+    var body: some View {
         Text(text)
-            .brambleText(BrambleTypeScale.label)
+            .brambleText(mono ? BrambleTypeScale.caption : BrambleTypeScale.label, mono: mono)
             .foregroundStyle(skin.text)
             .multilineTextAlignment(.trailing)
-    }
-
-    private func toggle() {
-        let motion = BrambleMotionPolicy.animation(
-            BrambleEase.out.animation(ms: BrambleMotion.tabMs),
-            reduceMotion: reduceMotion
-        )
-        withAnimation(motion) { open.toggle() }
     }
 }

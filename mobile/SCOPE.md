@@ -180,15 +180,18 @@ authorization (`docs/accounts.md` §2.7a). Not yet: private-key import and Braav
 - *Portfolio and activity — done* (`docs/portfolio-activity.md`). Fiat prices in USD/EUR/GBP with
   the hero total and 24h change, tracked/hidden tokens, add by contract ("Token added" / "Token
   shown" success toasts), remove a token the person added (the core refuses built-ins), find held
-  tokens, token chart and detail, the display currency in the
+  tokens, held curated tokens tracked automatically on a live balance read (a removed token stays
+  removed), token chart and detail, the display currency in the
   one Appearance screen. The portfolio is the wallet's one balance read. Activity is one list
   and one store: submitted transactions and on-chain history (Starkscan lane or RPC scan) live in
-  the core's `activity.v1.json`, scoped by account record id. Explorer and price text runs
+  the core's `activity.v1.json`, scoped by account record id. Above it, "Signed for relay" lists
+  the messages signed for a site or relayer, from the core's relay log. Explorer and price text runs
   through a regex matcher with a hard per-search step and depth budget that fails closed.
 - *Nostr coordination and multisig — done* (`docs/nostr-multisig.md`). Coordination key in the
   core, gift-wrap open/wrap, the Receive contact card and wallet identity, an address book, the
   relay setting, and Argent Multisig 0.2 shared accounts (create, join over a pinned-block
-  authority read through the one RPC transport, co-signer update checks). Deleting a wallet
+  authority read through the one RPC transport, co-signer update checks, renaming one in Manage
+  accounts, and a silent refresh against the chain whenever one opens). Deleting a wallet
   removes contacts, shared accounts and coordination state; a new wallet clears leftovers.
   Deferred: deploying the multisig, intent import/signing/submission, `SignerLinked` discovery.
   A collecting intent can be shared securely with the saved co-signers over the relays (A6).

@@ -49,6 +49,10 @@ import the public parity phrase on Sepolia.
 - **Shared accounts**: empty state; create with one pasted wallet-card participant, 2-of-2; Fund shows the
   fixture-predicted address; Deploy disabled with the mobile copy; row reads "2 of 2 signers"; resume shows
   "Complete multisig setup". Add: stubbed `available` saves, `unsupported-class` shows its error.
+- **Rename and refresh** (unit, real core over the fixture node): `MultisigRenameTests` (round trip, none
+  clears, untrimmed, over-long and unknown refused, the store's trim) and `MultisigRefreshTests` (the chain's
+  config taken up, an unreachable chain changes nothing, an open intent on another threshold marked stale);
+  Android's `MultisigTransactionsTest` covers rename and refresh instrumented, `MultisigTxTextTest` the trim.
 - **Intents**: a stub relay with one trusted package shows the held copy; an empty one "No new co-signer
   updates". **Reachability**: "Shared accounts" and "Multisigs" both open the list.
 - **Share securely** (unit, real core): `NostrMultisigBridgeTests` refuses a share with no saved co-signer,
