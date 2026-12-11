@@ -12,6 +12,7 @@ import org.bramble.core.SendException
 import org.bramble.core.StepReply
 import org.bramble.core.TokenPreferences
 import org.bramble.core.WalletCore
+import org.bramble.core.gatewayRefusalMessage
 import org.bramble.core.redactEndpoints
 import org.bramble.wallet.RpcPost
 import org.bramble.wallet.describe
@@ -132,11 +133,19 @@ suspend fun CoordinationStore.importIntent(
 internal suspend fun CoordinationStore.intentRead(id: String) =
     readState(network(), chainPost) { core.multisigIntentRead(id, System.currentTimeMillis().toULong()) }
 
-/** How a multisig plan ended when it did not reach its goal; the message is the extension's. */
+/**
+ * How a multisig plan ended when it did not reach its goal; the message is the extension's. A
+ * gateway refusal (nothing was sent, the intent can be submitted again) reads as the core's
+ * sentence for its code, as the side panel shows `RpcGatewayRefusalError`.
+ */
 class MultisigTxException(
     step: MultisigTxStep,
 ) : Exception(
-        (step as? MultisigTxStep.Failed)?.failure?.let(MultisigTxText::failure) ?: MultisigTxText.FAILURE_DEFAULT,
+        when (step) {
+            is MultisigTxStep.Failed -> MultisigTxText.failure(step.failure)
+            is MultisigTxStep.GatewayRefused -> gatewayRefusalMessage(step.code)
+            else -> null
+        } ?: MultisigTxText.FAILURE_DEFAULT,
     ) {
     /** The plan's failure, or null when it ended some other way. */
     val failure: MultisigTxFailure? = (step as? MultisigTxStep.Failed)?.failure
