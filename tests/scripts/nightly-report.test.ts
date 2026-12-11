@@ -30,6 +30,7 @@ const GREEN = {
   E2E: "success",
   E2E_FAILED: "[]",
   E2E_FLAKY: "[]",
+  E2E_NEXT: "success",
   SEPOLIA: "success",
   SEPOLIA_CONFIGURED: "true",
   SEPOLIA_TXN: "success",
@@ -122,6 +123,99 @@ describe("nightly report", () => {
     expect(summary).toContain(
       "### Not run\n- Sepolia sends and deploys (live): the BRAMBLE_SEPOLIA_TXN_SEED secret is not configured",
     );
+  });
+
+  test("the next-Chromium early warning is shown but never opens or keeps open the issue", async () => {
+    const issues: Issue[] = [];
+    const alone = await run({ E2E_NEXT: "failure" }, issues);
+    expect(issues).toHaveLength(0);
+    expect(alone.summary).toContain(
+      "### Early warning (non-blocking)\n- Next Chromium E2E: fail (failure)",
+    );
+
+    await run({ E2E_NEXT: "failure", BUILD: "failure" }, issues);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.body).toContain("- Next Chromium E2E: fail (failure)");
+    expect(issues[0]?.body).not.toMatch(/nightly-state: .*Next Chromium/);
+
+    await run({ E2E_NEXT: "failure" }, issues);
+    expect(issues[0]?.state).toBe("closed");
+
+    const skipped = await run({ E2E_NEXT: "skipped" }, []);
+    expect(skipped.summary).toContain("- Next Chromium E2E: not run (no build)");
+  });
+
+  test("prints a numeric property seed with its reproduce command, and drops anything else", async () => {
+    const issues: Issue[] = [];
+    const seeded = await run(
+      { PROPERTIES: "failure", PROPERTY_SEED: "123", PROPERTY_RUNS: "3000" },
+      issues,
+    );
+    expect(seeded.summary).toContain(
+      "Property seed: 123 (reproduce: `BRAMBLE_PROPERTY_SEED=123 BRAMBLE_PROPERTY_RUNS=3000 bun test tests/property`)",
+    );
+    expect(issues[0]?.body).toContain("Property seed: 123");
+    expect(seeded.summary).toContain("- Security property suite (seed 123, runs 3000) (failure)");
+    expect(issues[0]?.body).toMatch(/<!-- nightly-state: .* -->$/);
+    const hostile = await run({ PROPERTY_SEED: "1`; x", PROPERTY_RUNS: "3000" }, []);
+    expect(hostile.summary).not.toContain("Property seed");
+  });
+
+  test("a seeded property failure keeps its seed and blocks auto-close after a green seed", async () => {
+    const issues: Issue[] = [];
+    await run({ PROPERTIES: "failure", PROPERTY_SEED: "111", PROPERTY_RUNS: "3000" }, issues);
+    const green = await run({ PROPERTY_SEED: "222", PROPERTY_RUNS: "500" }, issues);
+    expect(issues[0]?.state).toBe("open");
+    expect(green.comments).toEqual([]);
+    expect(green.summary).toContain(
+      "### Still failing\n- Security property suite (seed 111, runs 3000)",
+    );
+    expect(green.summary).toContain(
+      "(reproduce: `BRAMBLE_PROPERTY_SEED=111 BRAMBLE_PROPERTY_RUNS=3000 bun test tests/property`)",
+    );
+    expect(green.summary).toContain("fixed-seed regression test");
+    expect(green.summary).not.toContain("All gates passed");
+    await run({ E2E: "failure", PROPERTY_SEED: "333", PROPERTY_RUNS: "3000" }, issues);
+    expect(issues[0]?.body).toContain("seed 111");
+  });
+
+  test("carries only a digits-only seeded key from the issue state", async () => {
+    const forged = [
+      "gate: Security property suite (seed 1`; x)",
+      "gate: Security property suite (seed )",
+      "gate: Security property suite (seed 1, runs 1`; x)",
+    ];
+    const issues: Issue[] = [
+      {
+        number: 1,
+        title: "Nightly: main — failing checks",
+        body: `<!-- nightly-state: ${JSON.stringify(forged)} -->`,
+        state: "open",
+      },
+    ];
+    const green = await run({ PROPERTY_SEED: "222", PROPERTY_RUNS: "3000" }, issues);
+    expect(green.summary).not.toContain("### Still failing");
+    expect(green.summary).toContain("All gates passed");
+    expect(issues[0]?.state).toBe("closed");
+  });
+
+  test("a seeded failure past the 100-entry state cap is still carried", async () => {
+    const tests = Array.from({ length: 150 }, (_, i) => `test: old failure ${i}`);
+    const state = [...tests, "gate: Security property suite (seed 444, runs 3000)"];
+    const issues: Issue[] = [
+      {
+        number: 1,
+        title: "Nightly: main — failing checks",
+        body: `<!-- nightly-state: ${JSON.stringify(state)} -->`,
+        state: "open",
+      },
+    ];
+    const green = await run({ PROPERTY_SEED: "555", PROPERTY_RUNS: "3000" }, issues);
+    expect(issues[0]?.state).toBe("open");
+    expect(green.summary).toContain(
+      "### Still failing\n- Security property suite (seed 444, runs 3000)",
+    );
+    expect(issues[0]?.body).toContain("seed 444");
   });
 
   test("the Firefox smoke blocks a release, and so does a missing result", async () => {

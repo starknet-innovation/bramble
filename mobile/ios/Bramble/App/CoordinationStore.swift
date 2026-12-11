@@ -183,6 +183,7 @@ final class CoordinationStore {
     func removeShared(_ id: String) async throws {
         let walletCore = core
         try await work { try walletCore.removeMultisig(id: id) }
+        wallet.refreshPageAccounts()
         await refresh()
     }
 

@@ -48,6 +48,7 @@ import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.nft.refreshNftGallery
+import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
 
@@ -239,6 +240,19 @@ private fun DappWebView(
     )
 }
 
+/**
+ * Posts `accountsChanged` the way `inpage.ts` listens for it, only while the page is still at
+ * [origin]. Both values go in as JSON literals, never as script text.
+ */
+private fun accountsChangedScript(
+    origin: String,
+    accounts: List<String>,
+): String {
+    val quoted = JSONObject.quote(origin)
+    return """if (window.location.origin === $quoted) window.postMessage(""" +
+        """{ target: "bramble:page", event: "accountsChanged", data: ${JSONArray(accounts)} }, $quoted);"""
+}
+
 /** A message's text, or null unless it is a string: `getData` throws for an array buffer. */
 internal fun messageText(message: WebMessageCompat): String? =
     if (message.type == WebMessageCompat.TYPE_STRING) message.data else null
@@ -277,6 +291,12 @@ internal class BrowserBridge(
     private var page: String? = null
     private var navigating = false
     private val held = mutableMapOf<ULong, JavaScriptReplyProxy>()
+    private var view: WebView? = null
+
+    /** Posts `accountsChanged` to this browser's page; set on the sink only while attached. */
+    private val emit: (String, List<String>) -> Unit = { origin, accounts ->
+        view?.evaluateJavascript(accountsChangedScript(origin, accounts), null)
+    }
 
     /** Settles cards while the browser is open. A slow feed fetch cannot delay expiry. */
     suspend fun run() =
@@ -317,6 +337,8 @@ internal class BrowserBridge(
             setSupportMultipleWindows(false)
         }
         view.webViewClient = BrowserClient(this, gone)
+        this.view = view
+        sink.page.emit = emit
         // Every origin may post: the host binds each message itself, and the script is inert outside
         // the top frame.
         WebViewCompat.addWebMessageListener(view, BRIDGE_NAME, setOf("*"), this)
@@ -327,6 +349,9 @@ internal class BrowserBridge(
     /** Ends the page and clears what the web stored, so nothing outlives the screen. */
     fun detach(view: WebView) {
         newPage()
+        this.view = null
+        // The sink outlives the browser: drop this bridge's emitter so it does not hold the screen.
+        if (sink.page.emit === emit) sink.page.emit = null
         WebViewCompat.removeWebMessageListener(view, BRIDGE_NAME)
         view.stopLoading()
         view.clearCache(true)
@@ -342,10 +367,15 @@ internal class BrowserBridge(
         sink.pageGone()
     }
 
-    /** The main frame committed [url]. */
+    /**
+     * The main frame committed [url]. WebView also reports same-document navigations here
+     * (`pushState`, hash changes); only one after [newPage] is a new document.
+     */
     fun commit(url: String?) {
+        val newDocument = navigating
         navigating = false
         page = url
+        sink.page.committed(DappOrigin.origin(url), newDocument)
         if (url != null) committed(url)
     }
 
