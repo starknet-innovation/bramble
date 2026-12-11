@@ -26,6 +26,7 @@ import org.bramble.core.supportedNetworks
 import org.bramble.wallet.NetworkPreference
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.allowances.AllowanceCopy
+import org.bramble.wallet.browser.DappCopy
 import org.bramble.wallet.design.BrambleCopy
 import org.bramble.wallet.design.BrambleIcon
 import org.bramble.wallet.design.BrambleIconName
@@ -85,6 +86,8 @@ fun SettingsHubScreen(
         }
         Eyebrow(AllowanceCopy.settingsSection)
         MenuGroup {
+            MenuRow(BrambleIconName.LINK, DappCopy.sitesTitle) { open(Flow.CONNECTED_SITES) }
+            MenuDivider()
             MenuRow(BrambleIconName.COINS, AllowanceCopy.settingsRow) { open(Flow.ALLOWANCES) }
         }
         Eyebrow("Preferences")
