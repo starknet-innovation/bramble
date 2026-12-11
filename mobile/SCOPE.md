@@ -1,8 +1,9 @@
 # Bramble Mobile — Scope
 
-Status: prototype on `feature/mobile-wallet` (2026-09-24). iOS builds and passes its unit and
-mainnet UI suites on the simulator. Android compiles and passes its JVM and instrumented suites
-on an API 35 emulator (2026-09-25), and CI runs both (`android`, `android-device`, #977).
+Status (2026-12-10): on `main` since #450 (2026-12-07); `feature/mobile-wallet` is retired. Both
+apps pin wallet-core `v0.13.0`. Android is at near parity with iOS. CI runs the iOS unit suite
+and Android's JVM and instrumented suites (`android`, `android-device`, #977); the iOS UI suite
+runs locally. Feature parity with the extension is tracked in #990.
 
 ## Goal
 
@@ -108,7 +109,7 @@ What is reused from the extension, and how drift is prevented:
 
 ## Phases
 
-State of `feature/mobile-wallet` after merging vault-security, android-parity, design-mobile,
+State of `feature/mobile-wallet` (now merged into `main`) after merging vault-security, android-parity, design-mobile,
 transactions, accounts, nostr-multisig, portfolio-activity and privacy. iOS is built and was
 verified on each branch. Android was first compiled and run on 2026-09-25 (branch
 `mobile/todo-android`): `:app:assembleDebug` builds, 38 JVM unit tests and 36 instrumented tests
