@@ -147,7 +147,16 @@ deployment plans, activity, shared-account signers, and private-balance reads
 exports). Ready accounts send and deploy with the extension's `argent-signer-array`
 authorization (`docs/accounts.md` §2.7a). Not yet: private-key import and Braavos signing.
 "Find my other accounts" (A15a) rescans the held phrase from Add account → Import an existing
-account and adds picks with `importOwnAccounts` (`docs/accounts.md` §2.3).
+account and adds picks with `importOwnAccounts` (`docs/accounts.md` §2.3). Both scans also find
+an account by its pasted address (A15b/c, `AddressLookup`; `docs/accounts.md` §3.3).
+**Key-custody change (A15b/c):** the host used to supply only coordinates, never an address. It
+now passes an address in a selection, only for a row the core found by that address in this
+session, after looking it up again just before the write; the core accepts it only against that
+fresh proof. Needs a second key-custody review.
+**Departure (A15b):** the extension's finder also reads an explorer link; mobile accepts an
+address only, and a link reads "That doesn't look like a Starknet address." The field says
+"Account address" rather than "Address or explorer link". Follow-up: wallet-core to export a pure
+`read_pasted_address` so both apps read links as the extension does.
 
 **Phase 1 — sendable wallet.**
 1. Android build and tests: NDK build via `build-core-android.sh`, `:app:assembleDebug`, the JVM

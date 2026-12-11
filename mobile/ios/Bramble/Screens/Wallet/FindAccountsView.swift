@@ -42,7 +42,7 @@ struct FindAccountsView: View {
                 // A new search is a new driver: the fields' own state (open groups, index) resets too.
                 RecoveryScanFields(driver: driver).id(ObjectIdentifier(driver))
                 PillButton("Add selected accounts", busy: adding) { add(driver) }
-                    .disabled(driver.selected.isEmpty || driver.scanning)
+                    .disabled(driver.selected.isEmpty || driver.scanning || driver.finding)
             } else {
                 PillButton("Search for accounts", icon: .search) { search() }
             }

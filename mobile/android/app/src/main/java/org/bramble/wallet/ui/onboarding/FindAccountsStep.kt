@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -94,16 +95,19 @@ fun FindAccountsStep(
             PillButton(
                 "Restore selected accounts",
                 busy = restoring,
-                enabled = driver.selected.isNotEmpty() && !driver.scanning,
+                enabled = driver.selected.isNotEmpty() && !driver.scanning && !driver.finding,
             ) {
                 restoring = true
                 result = "Restoring the selected accounts into your encrypted vault…"
                 // The vault write runs off-main. Resume its store updates and navigation on Main,
                 // including when instrumentation replaces the composition dispatcher.
                 scope.launch(Dispatchers.Main) {
-                    restoreSelected(store, driver, done) { message ->
-                        result = message
-                        store.showToast(message)
+                    try {
+                        restoreSelected(store, driver, done) { message ->
+                            result = message
+                            store.showToast(message)
+                        }
+                    } finally {
                         restoring = false
                     }
                 }
@@ -124,7 +128,10 @@ private suspend fun restoreSelected(
     failed: (String) -> Unit,
 ) {
     try {
-        val count = driver.restore(store.network) { network, picks -> store.restoreRecoveredAccounts(picks, network) }
+        val count =
+            driver.restore(
+                store.networkInfo,
+            ) { network, picks -> store.restoreRecoveredAccounts(picks, network) }
         store.showNotice(restoredNotice(count))
         done()
     } catch (cancelled: CancellationException) {
@@ -146,7 +153,8 @@ internal fun restoredNotice(count: Int): String = "$count account${if (count == 
 
 /**
  * The scan fields first run and "Find my other accounts" share (`recovery-account-ui.ts`): the
- * status with its retry, the three family groups, and the advanced manual index.
+ * status with its retry, the three family groups, the address finder, and the advanced manual
+ * index.
  */
 @Composable
 internal fun RecoveryScanFields(
@@ -156,7 +164,57 @@ internal fun RecoveryScanFields(
     val scope = rememberCoroutineScope()
     ScanStatus(store, driver) { driver.run(scope, store.networkInfo) }
     FAMILIES.forEach { (family, title) -> FamilyDisclosure(store, driver, family, title) }
+    // A restart clears the pasted text and its line (`addressFinder.reset()`).
+    key(driver.generation) { AddressFinder(store, driver) }
     ManualIndex(store, driver)
+}
+
+/** The longest text the finder takes (the extension's `maxlength`). */
+private const val ADDRESS_MAX_LENGTH = 200
+
+/**
+ * "Can't find it? Paste the account address" (`address-finder-view.ts`, `recovery-address-ui.ts`),
+ * twin of the iOS `AddressFinder`: the core looks the address up and proves this wallet's phrase
+ * controls it; a match joins its family's group, which opens. Addresses only: an explorer link
+ * reads as not an address (the core has no export that reads one yet), so the field is labelled
+ * "Account address".
+ */
+@Composable
+private fun AddressFinder(
+    store: WalletStore,
+    driver: RecoveryScanDriver,
+) {
+    val skin = LocalSkin.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var pasted by remember { mutableStateOf("") }
+    var line by remember { mutableStateOf<String?>(null) }
+
+    fun find() {
+        if (driver.scanning || driver.finding || driver.restoring) return
+        line = null
+        scope.launch { line = driver.find(pasted, store.networkInfo).ifEmpty { null } }
+    }
+    Disclosure("Can't find it? Paste the account address", open = open, onToggle = { open = !open }) {
+        BrambleField(
+            label = "Account address",
+            placeholder = "0x…",
+            value = pasted,
+            onValueChange = { pasted = it.take(ADDRESS_MAX_LENGTH) },
+            modifier = Modifier.fillMaxWidth(),
+            kind = SecretKind.ADDRESS,
+            onSubmit = ::find,
+        )
+        Text("On ${store.networkInfo.name}", color = skin.muted, style = textStyle(BrambleTypeScale.caption))
+        PillButton(
+            "Find account",
+            kind = PillKind.SECONDARY,
+            busy = driver.finding,
+            enabled = !driver.scanning && !driver.finding && !driver.restoring,
+            onClick = ::find,
+        )
+        StatusLine(if (driver.finding) "Checking this account. This can take a few seconds." else line)
+    }
 }
 
 /** The search status with its retry control, and which endpoint the search asks. */
@@ -196,6 +254,7 @@ private fun FamilyDisclosure(
 ) {
     val rows = driver.candidates.filter { it.family == family }.sortedBy { it.accountIndex }
     val detected = rows.count { it.deployed || it.funded }
+    val foundHere = driver.found.count { it.family == family }
     var open by remember { mutableStateOf(false) }
     var autoOpened by remember { mutableStateOf(false) }
     LaunchedEffect(detected) {
@@ -204,6 +263,8 @@ private fun FamilyDisclosure(
             open = true
         }
     }
+    // A row found by its pasted address opens its group, as the extension's `addFound` does.
+    LaunchedEffect(foundHere) { if (foundHere > 0) open = true }
     Disclosure(
         title,
         open = open,

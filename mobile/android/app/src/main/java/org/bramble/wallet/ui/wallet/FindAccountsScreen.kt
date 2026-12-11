@@ -95,20 +95,23 @@ fun FindAccountsScreen(
             PillButton(
                 "Add selected accounts",
                 busy = adding,
-                enabled = current.selected.isNotEmpty() && !current.scanning && !adding,
+                enabled = current.selected.isNotEmpty() && !current.scanning && !current.finding && !adding,
             ) {
                 adding = true
                 result = null
                 // The store's scope: leaving mid-write must not skip the reload and toast after the
                 // core has added the accounts.
                 store.appScope.launch(Dispatchers.Main) {
-                    val failure = addSelected(store, current)
-                    adding = false
-                    if (failure == null) {
-                        added()
-                    } else {
-                        result = failure
-                        store.showToast(failure)
+                    try {
+                        val failure = addSelected(store, current)
+                        if (failure == null) {
+                            added()
+                        } else {
+                            result = failure
+                            store.showToast(failure)
+                        }
+                    } finally {
+                        adding = false
                     }
                 }
             }
@@ -123,7 +126,7 @@ private suspend fun addSelected(
     driver: RecoveryScanDriver,
 ): String? =
     try {
-        val count = driver.restore(store.network) { network, picks -> store.importOwnAccounts(network, picks) }
+        val count = driver.restore(store.networkInfo) { network, picks -> store.importOwnAccounts(network, picks) }
         store.showNotice(restoredNotice(count))
         null
     } catch (cancelled: CancellationException) {

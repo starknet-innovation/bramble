@@ -3,21 +3,35 @@ import Observation
 
 /// Runs "Find your accounts" (`recovery-account-ui.ts`) over the core's sans-IO scan: asks the
 /// core for bodies, moves them through a transport, hands the answers back, and keeps the user's
-/// picks. The core derives every address and judges every answer; this type holds no secret and
-/// never supplies an address to restore, only `(family, index, class)` coordinates.
+/// picks. The core derives every address and judges every answer; this type holds no secret.
+///
+/// **Addresses (A15b/c; key custody).** A pick carries `(family, index, class, ladder)` and, only
+/// for a row the core found by its pasted address, that address: `selection(for:)` is the one
+/// place a selection is built, and only a `byAddress` row from `AddressLookup.submit` in this
+/// driver's current generation is in `found`. Scan rows never carry one. Before a write with
+/// address picks, `restore` runs each lookup again and stops at the first refusal; the core then
+/// accepts an address only against that fresh proof of the same network, family, class and
+/// coordinate. A lookup's witness bodies go only to `witnessRpcUrl()` and its primary bodies only
+/// to `primaryRpcUrls()`. Addresses and replies are never logged.
 @MainActor
 @Observable
 final class RecoveryScanDriver {
-    private(set) var candidates: [RecoveryCandidate] = []
+    /// The scan's rows, in the core's order.
+    private var scanned: [RecoveryCandidate] = []
+    /// Rows found by a pasted address in this generation, in the order they were found.
+    private(set) var found: [RecoveryCandidate] = []
     private(set) var status = "Ready to search."
     private(set) var complete = false
     private(set) var scanning = false
-    private(set) var failed = false
-    /// True while the picks are written; the scan controls wait.
+    /// True while a pasted address is being looked up; one lookup at a time.
+    private(set) var finding = false
+    /// True while picks are re-proved and written; the scan controls and the finder wait.
     private(set) var restoring = false
+    private(set) var failed = false
     private(set) var selected: Set<String> = []
     private var seen: Set<String> = []
-    private var generation = 0
+    /// Bumped by every restart and cancel; a result from an older generation is dropped.
+    private(set) var generation = 0
     /// The scan the driver runs (`run`), so `cancel` can stop it and a new one can wait for it.
     private var work: Task<Void, Never>?
     private let core: WalletCore
@@ -29,10 +43,19 @@ final class RecoveryScanDriver {
         self.rpc = rpc
     }
 
-    /// Starts a fresh search, dropping earlier results and picks (`start()`).
+    /// The scan's rows, then each row found by address that the scan does not already list.
+    var candidates: [RecoveryCandidate] {
+        let listed = Set(scanned.map(\.address))
+        return scanned + found.filter { !listed.contains($0.address) }
+    }
+
+    /// Starts a fresh search, dropping earlier results, rows found by address and picks
+    /// (`start()`); the core's reset drops its scan and every address proof.
     func start(on network: NetworkInfo) async {
         generation += 1
-        candidates = []
+        scanned = []
+        found = []
+        finding = false
         complete = false
         selected = []
         seen = []
@@ -45,6 +68,8 @@ final class RecoveryScanDriver {
     struct RestoreInterrupted: Error {}
 
     private static let paused = "Account search paused. Check the network and retry."
+    /// How many picks by address are proved again at once before a write.
+    private static let reproofs = 4
 
     /// Runs a fresh search, or with `manual` checks one index, as the driver's one task. It starts
     /// only once the scan before it (this driver's, or `after`, a replaced driver's) has stopped, so
@@ -72,7 +97,9 @@ final class RecoveryScanDriver {
         generation += 1
         work?.cancel()
         scanning = false
-        candidates = []
+        finding = false
+        scanned = []
+        found = []
         selected = []
         seen = []
         complete = false
@@ -122,9 +149,24 @@ final class RecoveryScanDriver {
             if candidate.autoSelect { _ = trySelect(candidate.key) }
             seen.insert(candidate.key)
         }
-        candidates = step.candidates
+        scanned = step.candidates
         complete = step.complete
         status = step.status
+        keepVisiblePicks()
+    }
+
+    /// Keeps `selected` to rows the screen shows: a found row the scan now lists is hidden, so its
+    /// pick moves to the scan's row for that address and never holds one of the 40 places unseen.
+    private func keepVisiblePicks() {
+        let shown = candidates
+        let keys = Set(shown.map(\.key))
+        for key in selected where !keys.contains(key) {
+            selected.remove(key)
+            guard let hidden = found.first(where: { $0.key == key }),
+                  let row = shown.first(where: { $0.address == hidden.address }),
+                  row.selectable else { continue }
+            _ = trySelect(row.key)
+        }
     }
 
     private func trySelect(_ key: String) -> Bool {
@@ -152,35 +194,134 @@ final class RecoveryScanDriver {
             + " Uncheck one to choose another."
     }
 
-    /// The picked rows as restore coordinates; the class travels with every non-OZ pick, and the
-    /// ladder with every pick, so the core re-derives on the ladder the row was found on.
+    /// The picked rows as restore input, each built by `selection(for:)`.
     var selections: [RecoverySelection] {
-        candidates.filter { selected.contains($0.key) }.map { candidate in
-            RecoverySelection(
-                family: candidate.family,
-                accountIndex: candidate.accountIndex,
-                classHash: candidate.family == .openZeppelin ? nil : candidate.classHash,
-                ladder: candidate.ladder
-            )
-        }
+        candidates.filter { selected.contains($0.key) }.map(Self.selection(for:))
+    }
+
+    /// The one place a selection is built. The class travels with every non-OZ pick and the
+    /// ladder with every pick, so the core re-derives on the ladder the row was found on; the
+    /// address travels only with a row the core found by its pasted address.
+    nonisolated static func selection(for candidate: RecoveryCandidate) -> RecoverySelection {
+        RecoverySelection(
+            family: candidate.family,
+            accountIndex: candidate.accountIndex,
+            classHash: candidate.family == .openZeppelin ? nil : candidate.classHash,
+            ladder: candidate.ladder,
+            address: candidate.byAddress ? candidate.address : nil
+        )
     }
 
     /// Commits the picks in one vault write; returns how many were added. First run restores
     /// (`restoreRecoveredAccounts`, which ends recovery); `own` is "Find my other accounts" on an
     /// unlocked wallet (`importOwnAccounts`, which refuses while recovery is pending). Both make
-    /// the first pick active.
-    /// Throws `RestoreInterrupted` while another write runs.
+    /// the first pick active. Every pick by address is looked up again first; the first refusal
+    /// is thrown and nothing is written. A refused write is never retried.
+    /// Throws `RestoreInterrupted` while another write runs or once the search restarts under it.
     func restore(on network: NetworkInfo, own: Bool = false) async throws -> Int {
         guard !restoring else { throw RestoreInterrupted() }
         restoring = true
         defer { restoring = false }
-        let walletCore = core, picks = selections, id = network.network
+        let walletCore = core, client = rpc, id = network.network, picks = selections, active = generation
+        let addresses = picks.compactMap(\.address)
+        // At most `reproofs` lookups at once (each is two sends of its own).
+        for start in stride(from: 0, to: addresses.count, by: Self.reproofs) {
+            let batch = addresses[start ..< min(start + Self.reproofs, addresses.count)]
+            try await withThrowingTaskGroup(of: RecoveryCandidate.self) { group in
+                for address in batch {
+                    group.addTask { try await Self.lookup(address, core: walletCore, rpc: client, on: network) }
+                }
+                try await group.waitForAll()
+            }
+        }
+        // A restart or cancel while re-proving: these picks are no longer the screen's.
+        guard active == generation else { throw RestoreInterrupted() }
         let restored = try await Task.detached {
             own
                 ? try walletCore.importOwnAccounts(network: id, selections: picks)
                 : try walletCore.restoreRecoveredAccounts(network: id, selections: picks)
         }.value
         return restored.count
+    }
+
+    /// "Can't find it? Paste the account address": looks `text` up and lists the account it finds
+    /// in its family, picked unless it is already in the wallet or the 40-pick bound is reached.
+    /// Returns the line to show under the finder; empty when the lookup was refused to start or its
+    /// answer arrived after a restart.
+    func find(_ text: String, on network: NetworkInfo) async -> String {
+        guard !scanning, !finding, !restoring else { return "" }
+        finding = true
+        let active = generation
+        defer { if active == generation { finding = false } }
+        do {
+            let address = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let candidate = try await Self.lookup(address, core: core, rpc: rpc, on: network)
+            guard active == generation else { return "" }
+            return add(candidate)
+        } catch {
+            guard active == generation else { return "" }
+            return Self.finderLine(error, network: network.name)
+        }
+    }
+
+    private func add(_ candidate: RecoveryCandidate) -> String {
+        if !found.contains(where: { $0.key == candidate.key }) { found.append(candidate) }
+        // The row shown for this address: the scan's own when it already lists it.
+        let row = candidates.first { $0.address == candidate.address } ?? candidate
+        if candidate.alreadyAdded || row.alreadyAdded { return "\(candidate.title) is already in this wallet." }
+        if row.selectable { _ = trySelect(row.key) }
+        return "Found \(candidate.title)."
+    }
+
+    /// One lookup, round by round: primary bodies through `primaryRpcUrls()` (with the endpoint
+    /// fallback), witness bodies to `witnessRpcUrl()` alone, both at once. A send that fails
+    /// answers no replies, which the core judges unreadable.
+    nonisolated private static func lookup(
+        _ address: String,
+        core: WalletCore,
+        rpc: RpcClient,
+        on network: NetworkInfo
+    ) async throws -> RecoveryCandidate {
+        let lookup = try await Task.detached {
+            try AddressLookup(wallet: core, network: network.network, address: address)
+        }.value
+        var primary = network, witness = network
+        primary.rpcUrls = lookup.primaryRpcUrls()
+        witness.rpcUrls = [lookup.witnessRpcUrl()]
+        while true {
+            let round = lookup.requests()
+            async let primaryReplies = replies(round.primary, rpc: rpc, on: primary)
+            async let witnessReplies = replies(round.witness, rpc: rpc, on: witness)
+            let (fromPrimary, fromWitness) = await (primaryReplies, witnessReplies)
+            if let candidate = try await Task.detached(operation: {
+                try lookup.submit(primary: fromPrimary, witness: fromWitness)
+            }).value {
+                return candidate
+            }
+            if fromPrimary.isEmpty, fromWitness.isEmpty {
+                throw CoreError.InvalidInput(reason: "account lookup unavailable")
+            }
+        }
+    }
+
+    nonisolated private static func replies(
+        _ requests: [RpcRequest],
+        rpc: RpcClient,
+        on network: NetworkInfo
+    ) async -> [RpcResponse] {
+        guard !requests.isEmpty else { return [] }
+        return (try? await rpc.send(requests, on: network)) ?? []
+    }
+
+    /// A lookup's refusal under the finder (`recovery-address-ui.ts`): not deployed names the
+    /// network searched; the rest through `FriendlyError`.
+    static func finderLine(_ error: Error, network: String) -> String {
+        let fallback = "Couldn't check this account. Try again."
+        guard case let .InvalidInput(reason) = error as? CoreError else { return fallback }
+        if reason == "no account at this address on this network" {
+            return "No account found at this address on \(network). Check the address and network."
+        }
+        return FriendlyError.message(reason, context: fallback)
     }
 
     /// A write's failure in the reader's words: the core's refusal through `FriendlyError`,

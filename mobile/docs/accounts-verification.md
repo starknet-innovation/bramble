@@ -66,8 +66,8 @@ unlock and on every network switch. `importedKeys` is added with Phase B, not be
   writes are in the extension.
 - The selected network stays in UserDefaults (non-secret, already there).
 
-Sections 6-11 (threat model, parity fixtures, test plan, delivery phases, what is out of scope
-or blocked on krusty-kms, and the merged migration chain) continue in
+Sections 6-12 (threat model, parity fixtures, test plan, delivery phases, what is out of scope
+or blocked on krusty-kms, the merged migration chain, and find by address) continue in
 [accounts-verification.md](accounts-verification.md).
 
 ## 6. Threat model
@@ -291,3 +291,37 @@ each branch's own core: `vault-v1.json` (original), `vault-v2-container.json` (v
 with a biometric slot) and `vault-v2-records.json` (the accounts branch: OZ, Ready and Braavos
 records, a label, a group, a projected Mainnet account); and `tests/backup_pending.rs` opens
 `vault-v3-container.json` (the version-3 core: two OZ records and a biometric slot).
+
+## 12. Find by address (A15b/c)
+
+Wallet-core `AddressLookup` (`address_lookup.rs`, `address_import.rs`); the extension's
+`address-finder-view.ts` and `recovery-address-ui.ts`. "Can't find it? Paste the account address"
+sits in the shared scan fields, between the family groups and "Advanced manual index", on first
+run and on "Find my other accounts". The host passes
+the pasted text to `AddressLookup(wallet, network, address)`; the core refuses anything that is not
+an address ("invalid account address to import", shown as "That doesn't look like a Starknet
+address.", which also covers an explorer link: see SCOPE.md, departures). Each round the host POSTs
+`requests().primary` through `primaryRpcUrls()` (with its endpoint fallback) and
+`requests().witness` to `witnessRpcUrl()` alone, both at once, never through the network's own
+list; a send that fails answers no replies. `submit` returns nil for another round, the account as
+a `byAddress` row, or a refusal. A match joins its family's group, which opens, and is picked
+unless it is already in the wallet ("{title} is already in this wallet.") or 40 are picked
+("Found {title}."; a view-only row says so in its hint). Not deployed reads "No account found at
+this address on {network}. Check the address and network."; every other refusal goes through
+`FriendlyError` with "Couldn't check this account. Try again." as the fallback. Host rules:
+
+1. A selection's address comes only from a `byAddress` row returned by `AddressLookup.submit` in
+   the driver's current generation; one function builds every selection (`selection(for:)`,
+   Android `selectionFor`); scan rows never carry an address.
+2. Before every write with address picks, the driver runs each lookup again on the row's address
+   (at most 4 at once), aborts on any refusal, drops the write if the search restarted meanwhile, and never retries the write past "wallet changed during the account
+   check". The core accepts an address only against a proof under 60 s old of the same network,
+   family, class and coordinate.
+3. Witness bodies go only to `witnessRpcUrl()`, primary bodies only to `primaryRpcUrls()`.
+4. `recoveryScanReset` (which drops the scan and every proof) runs on entering the screen and on
+   every restart; late results are dropped by generation, checked before every scan call to the
+   core; a network switch restarts. A restart clears found rows and the finder, and the write
+   goes to the network the picks were found on.
+5. One lookup at a time; the finder waits while a write runs; found rows count toward the
+   40-pick limit; a found row the scan later lists hands its pick to the scan's row.
+6. Errors go through `FriendlyError`; addresses and replies are never logged.
