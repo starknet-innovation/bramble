@@ -273,6 +273,7 @@ private struct DappWebView: UIViewRepresentable {
         content.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: BrowserBridge.handlerName)
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
+        context.coordinator.webView = webView
         return webView
     }
 
@@ -302,6 +303,13 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     /// The `window.webkit.messageHandlers` name `mobile-bridge.ts` posts to.
     static let handlerName = "bramble"
     private static let refused = "refused"
+    /// Posts `accountsChanged` the way `inpage.ts` listens for it, and only while the page is still
+    /// at the origin the list was read for.
+    private static let accountsChangedScript = """
+        if (window.location.origin === origin) {
+          window.postMessage({ target: "bramble:page", event: "accountsChanged", data: accounts }, origin);
+        }
+        """
     private static let tickSeconds = 1
     /// The feed check runs every 30 minutes. The core skips a fresh list.
     private static let feedIntervalSeconds = 1_800
@@ -310,6 +318,7 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     /// The network the browser shows, for a locked chain-id read.
     var shown: NetworkId
     var requested: URL?
+    weak var webView: WKWebView?
     private let committed: (URL) -> Void
     private let blocked: (String) -> Void
     private var page: URL?
@@ -326,6 +335,19 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         self.shown = shown
         self.committed = committed
         self.blocked = blocked
+        super.init()
+        sink.page.emit = { [weak self] origin, accounts in self?.emitAccounts(origin, accounts) }
+    }
+
+    /// Sends the page `accountsChanged`. The arguments travel as values, never as script text.
+    private func emitAccounts(_ origin: String, _ accounts: [String]) {
+        webView?.callAsyncJavaScript(
+            Self.accountsChangedScript,
+            arguments: ["origin": origin, "accounts": accounts],
+            in: nil,
+            in: .page,
+            completionHandler: nil
+        )
     }
 
     /// Settles cards while the browser is open. A slow feed fetch cannot delay expiry.
@@ -401,6 +423,7 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         release()
         navigating = false
         page = webView.url
+        sink.page.origin = DappOrigin.origin(of: webView.url)
         if let url = webView.url { committed(url) }
     }
 

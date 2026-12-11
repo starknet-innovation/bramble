@@ -90,6 +90,11 @@ final class DappRequestSink {
     @ObservationIgnored private var signing: Card?
     /// The device the card being signed is on, once it asked for one.
     @ObservationIgnored private var ledger: (any DeviceSigning)?
+    /// The open page's origin and the accounts it was last given; its `refresh` is the one entry
+    /// point for `accountsChanged`. Its re-read takes a request number like any other request.
+    @ObservationIgnored let page = DappPageAccounts()
+    /// Held account requests, whose settled result gives the page its accounts.
+    @ObservationIgnored private var accountRequests: Set<UInt64> = []
 
     init(
         core: WalletCore,
@@ -106,6 +111,19 @@ final class DappRequestSink {
         self.signer = signer
         self.http = http
         self.now = now
+        page.read = { [weak self] origin, shown in
+            guard let self else { return nil }
+            lastRequestId += 1
+            let reply = try? session.request(
+                origin: origin,
+                method: "wallet_requestAccounts",
+                params: DappPageAccounts.silentParams,
+                shown: shown,
+                requestId: lastRequestId
+            )
+            guard case let .result(json)? = reply else { return nil }
+            return json
+        }
     }
 
     /// Answers `request`; `shown` is the network the browser shows, which answers a locked chain-id
@@ -129,9 +147,11 @@ final class DappRequestSink {
         } catch {
             return .now(Self.json(id: request.id, error: Self.unknownError))
         }
+        let gives = DappPageAccounts.methods.contains(request.method)
         switch reply {
         case .pending:
             pageIds[requestId] = request.id
+            if gives { accountRequests.insert(requestId) }
             reload()
             if let refused = refuseUnshown(requestId) { return .now(refused) }
             return .held(requestId)
@@ -142,6 +162,7 @@ final class DappRequestSink {
             return .held(requestId)
 
         case .result, .error:
+            if gives, case let .result(json) = reply { page.gave(json) }
             return .now(Self.json(id: request.id, reply: reply))
         }
     }
@@ -331,6 +352,8 @@ final class DappRequestSink {
         ledger = nil
         reads.removeAll()
         pageIds.removeAll()
+        accountRequests.removeAll()
+        page.origin = nil
         reload()
     }
 
@@ -338,6 +361,7 @@ final class DappRequestSink {
         reload()
         return settled.compactMap { item in
             guard let id = pageIds.removeValue(forKey: item.requestId) else { return nil }
+            if accountRequests.remove(item.requestId) != nil, case let .result(json) = item.reply { page.gave(json) }
             return Settled(requestId: item.requestId, json: Self.json(id: id, reply: item.reply))
         }
     }
@@ -372,57 +396,6 @@ extension DappRequestSink {
             outsideExecution: outsideExecution,
             poisoned: flags.contains { $0.code == .addressPoisoning }
         )
-    }
-
-    /// `json` re-indented one value per line: it is never parsed, so no number or key order can
-    /// change between what is shown and what is signed. String contents are copied verbatim; only
-    /// whitespace outside strings moves. It walks Unicode scalars, not `Character`s: a combining
-    /// mark after a quote would otherwise fuse with it and desync the string tracking.
-    nonisolated static func indented(_ json: String) -> String {
-        var out = String.UnicodeScalarView(), depth = 0, inString = false, escaped = false
-        func newline() { out.append(contentsOf: ("\n" + String(repeating: "  ", count: depth)).unicodeScalars) }
-        for char in json.unicodeScalars {
-            if inString {
-                out.append(char)
-                if escaped {
-                    escaped = false
-                } else if char == "\\" {
-                    escaped = true
-                } else if char == "\"" {
-                    inString = false
-                }
-                continue
-            }
-            switch char {
-            case "\"":
-                inString = true
-                out.append(char)
-
-            case "{", "[":
-                depth += 1
-                out.append(char)
-                newline()
-
-            case "}", "]":
-                depth -= 1
-                newline()
-                out.append(char)
-
-            case ",":
-                out.append(char)
-                newline()
-
-            case ":":
-                out.append(contentsOf: ": ".unicodeScalars)
-
-            case " ", "\n", "\r", "\t":
-                break
-
-            default:
-                out.append(char)
-            }
-        }
-        return String(out)
     }
 
     /// A site warning in the extension's words (`insight-messages.ts`).

@@ -159,7 +159,8 @@ class WalletStore(
     /** True while a core call runs ([CoreCalls]); the screens disable their actions on it. */
     val busy: Boolean get() = calls.busy
 
-    private var browserRequests: DappRequestSink? = null
+    internal var browserRequests: DappRequestSink? = null
+        private set
 
     /** One browser session for the current wallet and its portfolio preferences. */
     internal val dappRequests: DappRequestSink
@@ -312,6 +313,7 @@ class WalletStore(
                         core.lock()
                         core.securityStatus()
                     }
+                refreshPageAccounts()
                 applySecurity(status)
             }
     }
@@ -352,6 +354,8 @@ class WalletStore(
         // A private reading belongs to one account record on one network; any other is dropped.
         // The read itself runs in `refreshBalances`, after deployment, never while entering.
         privacy.retain(network, accountState.active?.id)
+        // Every account, hide and network change re-reads here, so an open page hears of it.
+        refreshPageAccounts()
     }
 
     /**
