@@ -51,6 +51,8 @@ class WalletStore(
     val appScope: CoroutineScope,
     /** Where the portfolio's public caches live (`noBackupFilesDir/portfolio`). */
     portfolioDirectory: java.io.File,
+    /** The core's remote flag client over the vault directory, read through [flags]. */
+    featureFlags: org.bramble.core.FeatureFlagsInterface,
 ) {
     /** The lock epoch every action checks; shared with `WalletStoreBiometrics.kt`. */
     internal val session = SessionGuard()
@@ -65,6 +67,9 @@ class WalletStore(
     val portfolio =
         org.bramble.wallet.portfolio
             .PortfolioStore(portfolioDirectory, core.activityBook(), core::explorerFallbackAllowed)
+
+    /** Remote feature flags, refreshed while the app is in the foreground ([FeatureFlagStore]). */
+    val flags = FeatureFlagStore(featureFlags, org.bramble.wallet.portfolio.BoundedHttp, portfolio.clock, appScope)
 
     /** For the discovery scan's sans-IO steps (`RecoveryScanDriver`); restoring goes through [accountCall]. */
     internal val walletCore: WalletCore get() = core
