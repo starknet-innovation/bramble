@@ -43,6 +43,7 @@ struct SettingsHubView: View {
                 }
             }
             SettingsSection(title: AllowanceCopy.settingsSection) {
+                MenuRow(icon: .link, title: DappCopy.sitesTitle) { open(.connectedSites) }
                 MenuRow(icon: .coins, title: AllowanceCopy.settingsRow) { open(.allowances(nil)) }
             }
             SettingsSection(title: "Preferences") {

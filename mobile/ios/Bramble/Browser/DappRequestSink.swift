@@ -289,6 +289,20 @@ final class DappRequestSink {
         }
     }
 
+    /// Every site the person connected, for Settings › Connected sites. Throws the core's error.
+    func connectedSites() throws -> [ConnectedSite] {
+        try session.connectedSites()
+    }
+
+    /// Disconnects `accountId` from `origin`, or the whole site when nil, and returns the list
+    /// after it; then the open page hears `accountsChanged` if it lost accounts it was given.
+    func revoke(origin: String, accountId: String?, shown: NetworkId) throws -> [ConnectedSite] {
+        // The vault half commits before the multisig side file, so the page is re-read even when
+        // the revoke throws.
+        defer { page.refresh(shown: shown) }
+        return try session.revokeOrigin(origin: origin, accountId: accountId)
+    }
+
     /// Whether the blocklist refuses `origin`, so the browser can stop a listed page before it loads.
     func isBlockedSite(_ origin: String) -> Bool {
         session.isBlockedSite(origin: origin)

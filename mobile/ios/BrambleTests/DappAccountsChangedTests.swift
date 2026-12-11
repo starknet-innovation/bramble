@@ -8,11 +8,7 @@ import XCTest
 @MainActor
 final class DappAccountsChangedTests: XCTestCase {
     private let origin = "https://app.example.com"
-    private let id = "0f8fad5b-d9cb-469f-a165-70867728950e"
-    private let password = "a strong password"
     private var sent: [[String]] = []
-
-    private struct NotHeld: Error {}
 
     private struct Connected {
         let store: WalletStore
@@ -20,44 +16,17 @@ final class DappAccountsChangedTests: XCTestCase {
         let other: AccountRecord
     }
 
-    /// The published parity phrase the accounts fixtures use; public, never a real wallet.
-    private func phrase() throws -> String {
-        struct Families: Decodable { let mnemonic: String }
-        let url = try XCTUnwrap(Bundle(for: Self.self).url(
-            forResource: "accounts-parity-families-mainnet",
-            withExtension: "json"
-        ))
-        return try JSONDecoder().decode(Families.self, from: Data(contentsOf: url)).mnemonic
-    }
-
-    /// A store with two accounts on its network, the first active, and a page at `origin` the
-    /// first is connected to.
+    /// A two-account store with a page at `origin` the first account is connected to.
     private func connectedStore() async throws -> Connected {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path
-        let core = try WalletCore(dataDir: directory, clock: DeviceClock())
-        let store = WalletStore(core: core)
-        try await store.importWallet(phrase: try phrase(), password: password)
-        _ = try core.restoreRecoveredAccounts(network: store.network, selections: [
-            RecoverySelection(family: .openZeppelin, accountIndex: 0, classHash: nil),
-            RecoverySelection(family: .openZeppelin, accountIndex: 1, classHash: nil)
-        ])
-        await store.finishOnboarding()
-        let active = try XCTUnwrap(store.activeRecord)
-        let other = try XCTUnwrap(store.records.first { $0.id != active.id })
-        let sink = store.dappRequests
+        let fixture = try await DappStoreFixture.make()
+        let sink = fixture.store.dappRequests
         sink.page.committed(origin)
         sink.page.emit = { [weak self] origin, accounts in
             XCTAssertEqual(origin, self?.origin)
             self?.sent.append(accounts)
         }
-        let request = DappRequest(origin: origin, id: id, method: "wallet_requestAccounts", params: nil)
-        guard case .held = sink.answer(request, shown: store.network) else {
-            XCTFail("a first connect raises a card")
-            throw NotHeld()
-        }
-        let settled = sink.approve(try XCTUnwrap(sink.cards.first), accountId: active.id)
-        XCTAssertEqual(settled.count, 1)
-        return Connected(store: store, active: active, other: other)
+        try fixture.connect(origin)
+        return Connected(store: fixture.store, active: fixture.active, other: fixture.other)
     }
 
     func testSelectingAnotherAccountTellsThePage() async throws {
@@ -109,7 +78,7 @@ final class DappAccountsChangedTests: XCTestCase {
         let (store, active) = (connected.store, connected.active)
         store.lock()
         XCTAssertEqual(sent, [[]])
-        try await store.unlock(password: password)
+        try await store.unlock(password: DappStoreFixture.password)
         XCTAssertEqual(sent, [[], [active.address]])
     }
 
@@ -129,7 +98,7 @@ final class DappAccountsChangedTests: XCTestCase {
         store.dappRequests.page.committed(origin)
         store.lock()
         XCTAssertEqual(sent, [], "locked: nothing to tell a page that has nothing")
-        try await store.unlock(password: password)
+        try await store.unlock(password: DappStoreFixture.password)
         XCTAssertEqual(sent, [[active.address]])
     }
 
