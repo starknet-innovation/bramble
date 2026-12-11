@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
 import org.bramble.core.TokenBalance
+import org.bramble.core.TokenConfig
 import org.bramble.core.TrackedToken
 import org.bramble.core.compactAmount
 import org.bramble.core.fiatValueText
@@ -37,6 +38,7 @@ import org.bramble.wallet.design.BrambleSpace
 import org.bramble.wallet.design.BrambleTypeScale
 import org.bramble.wallet.design.BrambleWeight
 import org.bramble.wallet.design.Eyebrow
+import org.bramble.wallet.design.IconButton
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.MenuDivider
 import org.bramble.wallet.design.MenuGroup
@@ -55,7 +57,8 @@ private const val HIDDEN_ROW_ALPHA = 0.6f
 
 /**
  * `tokensFlow` from `token-flows.ts`, port of the iOS `TokensView`: the add and discover tasks,
- * then every token tracked on the active network with Show/Hide, or "Likely spam" in its place.
+ * then every token tracked on the active network with Show/Hide, or "Likely spam" in its place,
+ * and Remove on a token the person added.
  * [addToken] and [discoverTokens] push those flows.
  */
 @Composable
@@ -110,6 +113,19 @@ private fun TrackedRow(
         } else {
             HideToggle(store, item)
         }
+        if (!isBuiltIn(token)) RemoveButton(store, token)
+    }
+}
+
+/** Remove for a token the person added; `tokens-ui.ts` confirms in the positive tone, fails as an error. */
+@Composable
+private fun RemoveButton(
+    store: WalletStore,
+    token: TokenConfig,
+) {
+    IconButton(BrambleIconName.X, "Remove ${token.symbol}", tint = LocalSkin.current.danger) {
+        val failure = store.portfolio.removeToken(token.id)
+        if (failure == null) store.showNotice("Token removed") else store.showToast(failure)
     }
 }
 
