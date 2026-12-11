@@ -94,9 +94,9 @@ describe("repository sources", () => {
     expect(result.ok).toBe(true);
   });
 
-  test("the checked-in version matches the v0.10.12 release line", async () => {
+  test("the checked-in version matches the v0.10.13 release line", async () => {
     const packageJson = await readJson("package.json");
-    expect(packageJson["version"]).toBe("0.10.12");
+    expect(packageJson["version"]).toBe("0.10.13");
   });
 });
 
@@ -117,10 +117,10 @@ describe("main (CLI over the real repository sources)", () => {
 
   test("writes version/tag to GITHUB_OUTPUT for the matching release tag", async () => {
     const outPath = await outputPath();
-    const code = await main({ RELEASE_TAG: "v0.10.12", GITHUB_OUTPUT: outPath });
+    const code = await main({ RELEASE_TAG: "v0.10.13", GITHUB_OUTPUT: outPath });
     expect(code).toBe(0);
     const output = await readFile(outPath, "utf8");
-    expect(output).toBe("version=0.10.12\ntag=v0.10.12\n");
+    expect(output).toBe("version=0.10.13\ntag=v0.10.13\n");
   });
 
   test("treats an empty RELEASE_TAG as no tag to assert", async () => {
@@ -138,6 +138,6 @@ describe("main (CLI over the real repository sources)", () => {
   });
 
   test("succeeds without a GITHUB_OUTPUT target", async () => {
-    expect(await main({ RELEASE_TAG: "v0.10.12" })).toBe(0);
+    expect(await main({ RELEASE_TAG: "v0.10.13" })).toBe(0);
   });
 });
