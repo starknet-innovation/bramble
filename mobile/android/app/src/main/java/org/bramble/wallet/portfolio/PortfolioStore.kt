@@ -29,6 +29,8 @@ import org.bramble.core.PriceRequest
 import org.bramble.core.PriceView
 import org.bramble.core.PrivacyReading
 import org.bramble.core.PrivacyState
+import org.bramble.core.RelaySignatureRefreshInterface
+import org.bramble.core.RelaySignatureRow
 import org.bramble.core.TokenBalance
 import org.bramble.core.TokenConfig
 import org.bramble.core.TokenPreferences
@@ -64,6 +66,13 @@ class PortfolioStore(
     private val explorerAllowed: (NetworkId, TokenPreferences) -> Boolean,
     /** Epoch milliseconds, as JavaScript's `Date.now()`. */
     internal val clock: () -> Double = { System.currentTimeMillis().toDouble() },
+    /** The core's "Signed for relay" rows for an account (`relaySignatures`), newest first. */
+    private val relayRows: (String) -> List<RelaySignatureRow> = { emptyList() },
+    /**
+     * The core's chain reads for an account's due relay rows (`relaySignatureRefresh`), null when
+     * none is due; the core throttles it, so every Activity read may ask.
+     */
+    private val relayRefresh: (String, ULong) -> RelaySignatureRefreshInterface? = { _, _ -> null },
 ) {
     /**
      * The account a portfolio is read for.
@@ -114,6 +123,10 @@ class PortfolioStore(
 
     /** The scope's activity, from the core's log; null until read. */
     var activityView by mutableStateOf<ActivityView?>(null)
+        private set
+
+    /** The scope's "Signed for relay" rows, shown above the feed and never part of it. */
+    var relays by mutableStateOf(emptyList<RelaySignatureRow>())
         private set
 
     /**
@@ -286,25 +299,34 @@ class PortfolioStore(
         recompute()
     }
 
-    /** Starkscan when permitted and answering, else the RPC scan with failover; see iOS. */
+    /**
+     * Starkscan when permitted and answering, else the RPC scan with failover; see iOS. Then the
+     * "Signed for relay" rows the core says are due, whether or not history was.
+     */
     suspend fun refreshActivity(force: Boolean) {
-        val now = clock()
-        val current = scope?.takeIf { activity.historyDue(it.accountId, it.network.network, force, now) } ?: return
+        val current = scope ?: return
         val gen = generation
-        val target = ActivityTarget(current.accountId, current.network, tracked.map { it.token }, now)
-        historyLoading = true
-        val view =
-            try {
-                reads.activityView(activity, explorerAllowed(current.network.network, preferences), target) {
-                    gen == generation
+        val now = clock()
+        relays = relayRows(current.accountId)
+        if (activity.historyDue(current.accountId, current.network.network, force, now)) {
+            val target = ActivityTarget(current.accountId, current.network, tracked.map { it.token }, now)
+            historyLoading = true
+            val view =
+                try {
+                    reads.activityView(activity, explorerAllowed(current.network.network, preferences), target) {
+                        gen == generation
+                    }
+                } finally {
+                    if (gen == generation) historyLoading = false
                 }
-            } finally {
-                if (gen == generation) historyLoading = false
+            if (view != null && gen == generation) {
+                activityView = view
+                persistDocuments(directory, preferences, prices, snapshots)
+                recompute()
             }
-        if (view == null || gen != generation) return
-        activityView = view
-        persistDocuments(directory, preferences, prices, snapshots)
-        recompute()
+        }
+        val refresh = relayRefresh.takeIf { gen == generation }?.invoke(current.accountId, now.toULong())
+        refresh?.let { reads.relayRows(it, current.network) { gen == generation } }?.let { relays = it }
     }
 
     /** Stores [next] as the display currency and re-reads prices in it. */
@@ -328,6 +350,7 @@ class PortfolioStore(
         privacyState = null
         hero = PortfolioHero(null, null, null)
         activityView = null
+        relays = emptyList()
         feed = ActivityFeedState()
         historyLoading = false
     }
@@ -336,6 +359,7 @@ class PortfolioStore(
     fun reloadActivity() {
         val current = scope ?: return
         activityView = activity.cached(current.accountId, current.network.network)
+        relays = relayRows(current.accountId)
         recompute()
     }
 

@@ -41,6 +41,11 @@ final class PortfolioStore {
     /// The wallet's `explorerFallbackAllowed`: it knows the RPC override, which turns the explorer
     /// lane off, and answers false while locked.
     let explorerAllowed: (NetworkId, TokenPreferences) -> Bool
+    /// The core's "Signed for relay" rows for an account (`relaySignatures`), newest first.
+    let relayRows: (String) -> [RelaySignatureRow]
+    /// The core's chain reads for an account's due relay rows (`relaySignatureRefresh`), `nil`
+    /// when none is due; the core throttles it, so every Activity read may ask.
+    let relayRefresh: (String, UInt64) -> RelaySignatureRefresh?
 
     private(set) var scope: Scope?
     private(set) var balances: PortfolioBalances = .loading
@@ -56,6 +61,8 @@ final class PortfolioStore {
     private(set) var currency: DisplayCurrency
     private(set) var tracked: [TrackedToken] = []
     var activityView: ActivityView?
+    /// The scope's "Signed for relay" rows, shown above the feed and never part of it.
+    var relays: [RelaySignatureRow] = []
     /// What the Activity screen shows: the feed under the person's filter, which resets on a scope
     /// change or lock, as the extension's view state does.
     var feed = ActivityFeedState()
@@ -77,12 +84,16 @@ final class PortfolioStore {
         // must be safe integers or it refuses to record them.
         clock: @escaping @Sendable () -> Double = {
             (Date().timeIntervalSince1970 * millisecondsPerSecond).rounded(.down)
-        }
+        },
+        relayRows: @escaping (String) -> [RelaySignatureRow] = { _ in [] },
+        relayRefresh: @escaping (String, UInt64) -> RelaySignatureRefresh? = { _, _ in nil }
     ) {
         self.files = files
         self.transport = transport
         self.clock = clock
         self.explorerAllowed = explorerAllowed
+        self.relayRows = relayRows
+        self.relayRefresh = relayRefresh
         endpoints = PortfolioEndpoints(transport: transport)
         let saved = TokenPreferences(persisted: files.read(.preferences))
         preferences = saved
@@ -90,6 +101,16 @@ final class PortfolioStore {
         snapshots = BalanceSnapshots(persisted: files.read(.snapshots))
         self.activity = activity
         currency = saved.displayCurrency()
+    }
+
+    /// The wallet's store: the core's activity log, explorer permission and relay log.
+    convenience init(core: WalletCore) {
+        self.init(
+            activity: core.activityBook(),
+            explorerAllowed: core.explorerFallbackAllowed(network:preferences:),
+            relayRows: core.relaySignatures(accountId:),
+            relayRefresh: core.relaySignatureRefresh(accountId:nowMs:)
+        )
     }
 
     /// The header pill's description (`networkDataIssue`), `nil` while data is current.
@@ -282,6 +303,7 @@ final class PortfolioStore {
     func reloadActivity() {
         guard let scope else { return }
         activityView = activity.cached(accountId: scope.accountId, network: scope.network.network)
+        relays = relayRows(scope.accountId)
         recomputeGroups()
     }
 
@@ -358,6 +380,7 @@ final class PortfolioStore {
         hero = PortfolioHero(totalText: nil, totalValue: nil, delta: nil)
         tracked = []
         activityView = nil
+        relays = []
         feed = ActivityFeedState()
         historyLoading = false
     }

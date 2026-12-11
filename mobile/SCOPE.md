@@ -183,7 +183,8 @@ authorization (`docs/accounts.md` §2.7a). Not yet: private-key import and Braav
   tokens, token chart and detail, the display currency in the
   one Appearance screen. The portfolio is the wallet's one balance read. Activity is one list
   and one store: submitted transactions and on-chain history (Starkscan lane or RPC scan) live in
-  the core's `activity.v1.json`, scoped by account record id. Explorer and price text runs
+  the core's `activity.v1.json`, scoped by account record id. Above it, "Signed for relay" lists
+  the messages signed for a site or relayer, from the core's relay log. Explorer and price text runs
   through a regex matcher with a hard per-search step and depth budget that fails closed.
 - *Nostr coordination and multisig — done* (`docs/nostr-multisig.md`). Coordination key in the
   core, gift-wrap open/wrap, the Receive contact card and wallet identity, an address book, the
