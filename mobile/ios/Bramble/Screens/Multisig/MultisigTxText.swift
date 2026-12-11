@@ -175,6 +175,12 @@ enum MultisigTxText {
         return (.updateFee(label: label, retry: false), note)
     }
 
+    /// The notice once a stale card's version opens: "Ready to review." after "Propose again" (a
+    /// version the chain answered for), else the fee-updated one (`data-ms-propose-again`).
+    static func updatedNotice(_ stale: MultisigIntent) -> String {
+        stale.staleOutcome == nil ? MultisigCopy.intentsFeeUpdatedReady : MultisigCopy.intentsReadyToReview
+    }
+
     /// What a stale card says first about why it went stale.
     private static func staleLead(_ reason: StaleReason?) -> String {
         switch reason {

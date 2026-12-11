@@ -51,6 +51,7 @@ final class MultisigStaleOutcomeTests: XCTestCase {
                 XCTAssertEqual(action, .updateFee(label: label, retry: false), "\(outcome)")
                 XCTAssertEqual(note, "\(lead) \(tail)", "\(outcome)")
             }
+            XCTAssertEqual(MultisigTxText.updatedNotice(stale(outcome)), "Ready to review.")
         }
     }
 }

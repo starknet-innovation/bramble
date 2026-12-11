@@ -77,6 +77,7 @@ class MultisigTxTextTest {
         for ((outcome, lead) in leads) {
             val settled = intent(IntentState.STALE, 2, StaleReason.FEE, outcome)
             assertFalse(IntentCardText.offersRetry(settled))
+            assertEquals("Ready to review.", updatedNotice(settled))
             for (hasReplacement in listOf(false, true)) {
                 val (action, note) =
                     MultisigTxText.action(
@@ -127,6 +128,7 @@ class MultisigTxTextTest {
         val (retry, lead) = MultisigTxText.action(refused, canSign = true, holdsSigner = true, fresh = true)
         assertEquals(IntentAction.UPDATE_FEE, retry)
         assertTrue(IntentCardText.offersRetry(refused))
+        assertEquals(MultisigCopy.intentsFeeUpdatedReady, updatedNotice(refused))
         assertEquals(MultisigCopy.actionUpdateFee, IntentCardText.updateFeeLabel(refused, hasReplacement = false))
         assertEquals(
             "The network refused this version: the fee rose above what was signed. Update the network fee and " +

@@ -163,6 +163,13 @@ internal object IntentCardText {
 }
 
 /**
+ * The notice once a stale card's version opens: "Ready to review." after "Propose again" (a version
+ * the chain answered for), else the fee-updated one (`data-ms-propose-again`).
+ */
+internal fun updatedNotice(stale: MultisigIntent): String =
+    if (stale.staleOutcome == null) MultisigCopy.intentsFeeUpdatedReady else MultisigCopy.intentsReadyToReview
+
+/**
  * One line of a signer change: what it reads, the key it copies, and its copy control's label.
  *
  * @property text the line as shown.

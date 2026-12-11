@@ -170,7 +170,7 @@ internal fun UpdateFeeButtons(
             try {
                 calls.changed(store.coordination.updatedIntent(intent, store.portfolio.preferences, confirm))
                 resendArmed = false
-                MultisigCopy.intentsFeeUpdatedReady
+                updatedNotice(intent)
             } catch (error: MultisigTxException) {
                 resendArmed = error.failure == MultisigTxFailure.RESEND_UNCONFIRMED
                 throw error
