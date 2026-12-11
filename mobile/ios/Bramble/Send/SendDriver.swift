@@ -46,6 +46,14 @@ actor SendDriver {
         await endpoint.release()
     }
 
+    /// One read for a flow riding this plan's bound endpoint (the sponsored deploy's class reads):
+    /// the reply body, or "" when the endpoint did not answer, so the caller's core decides.
+    func read(id: UInt64, body: String) async -> String {
+        let reply = await endpoint.exchange(id: id, body: body, bindsChain: false, write: false)
+        guard case let .rpc(_, text, _, _, _) = reply else { return "" }
+        return text
+    }
+
     /// Advances the plan from `reply` until it needs the user (`Review`, `Broadcast`, `Finished`,
     /// `Failed`). Device steps are answered on the Ledger; a cancel there is `Failed` as
     /// `signingFailed`, the plan closed. `onStep` sees every RPC step before it is sent, so the UI

@@ -162,6 +162,8 @@ authorization (`docs/accounts.md` §2.7a). Not yet: private-key import and Braav
 2. Transactions in the core — **done** (`docs/transactions.md`). ERC-20 transfer via a core-owned
    `TransferPlan` bound to the session generation (`lock_epoch`), automatic OZ deployment, a
    standalone Deploy flow, and the extension's review, fixture-checked against the extension.
+   The Deploy screen also offers the core's sponsored deployment (`deploySponsorship`, A17) when
+   the account's STRK is short of the fee (`docs/gasless.md`, "Sponsored deploy").
 3. Biometric unlock, persisted back-off and idle lock — **done** (`docs/vault-security.md`;
    decisions D1–D6 open there).
 4. CI job for `cargo test --locked`, clippy, `cargo deny`, and the iOS unit suite. **Open.**

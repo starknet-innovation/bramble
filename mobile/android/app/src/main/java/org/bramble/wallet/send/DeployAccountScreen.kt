@@ -60,6 +60,8 @@ fun DeployAccountScreen(
     }
     DisposableEffect(model) { onDispose { model.close() } }
     LaunchedEffect(model) { model.open(store.deployment) }
+    // While held the screen re-checks on its own; leaving stops it.
+    LaunchedEffect(model.stage) { if (model.stage == DeployFlowModel.Stage.HELD) model.watchHold() }
     // Leaving re-reads balances and deployment, so Settings and the privacy gates see the result.
     val leave = { exit: () -> Unit ->
         store.appScope.launch { store.refreshBalances() }
@@ -88,7 +90,7 @@ private fun DeployForm(
 ) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
-    val view = deployView(model.stage, model.fee, model.problem)
+    val view = deployView(model.stage, model.fee, model.problem, model.sponsor)
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
         Receipt(
             listOf(
@@ -113,16 +115,18 @@ private fun DeployForm(
                 )
             }
         }
-        if (model.stage != DeployFlowModel.Stage.ALREADY_DEPLOYED) {
+        if (view.showsButton && model.stage != DeployFlowModel.Stage.ALREADY_DEPLOYED) {
             // Deploying by hand is optional: the first send deploys too (issue 662).
             Text(SendCopy.deployNote, color = skin.muted, style = textStyle(BrambleTypeScale.caption))
         }
-        PillButton(
-            view.button,
-            icon = BrambleIconName.CHECK,
-            busy = view.busy,
-            enabled = view.enabled,
-        ) { scope.launch { model.deploy() } }
+        if (view.showsButton) {
+            PillButton(
+                view.button,
+                icon = BrambleIconName.CHECK,
+                busy = view.busy,
+                enabled = view.enabled,
+            ) { scope.launch { model.deploy() } }
+        }
         StatusLine(view.status)
     }
 }

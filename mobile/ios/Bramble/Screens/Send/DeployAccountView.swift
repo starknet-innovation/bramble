@@ -41,9 +41,9 @@ struct DeployAccountView: View {
                 SendReceipt.Row(SendCopy.deployAddressRow, account.shortAddress, mono: true),
                 SendReceipt.Row(SendCopy.deployNetworkRow, store.networkLabel)
             ])
-            if let fee = model.fee {
+            if let line = model.costLine {
                 SendCostBox(cost: SendReviewCopy.Cost(
-                    lines: [SendCopy.maximumFeePrefix + fee.display],
+                    lines: [line],
                     failure: nil,
                     shortfall: false
                 )) {
@@ -54,7 +54,7 @@ struct DeployAccountView: View {
                 text: model.status,
                 tone: model.stage == .failed || model.stage == .estimateFailed ? .danger : .muted
             )
-            if model.stage != .alreadyDeployed {
+            if model.stage != .alreadyDeployed, model.stage != .held {
                 // Deploying by hand is optional: the first send deploys too (issue 662).
                 Text(SendCopy.deployNote)
                     .brambleText(BrambleTypeScale.caption)
@@ -66,7 +66,10 @@ struct DeployAccountView: View {
 
     @ViewBuilder
     private func action(_ model: DeployFlowModel) -> some View {
-        if model.stage == .alreadyDeployed {
+        if model.stage == .held {
+            // Deploying: the status line says so, and there is nothing to press.
+            EmptyView()
+        } else if model.stage == .alreadyDeployed {
             PillButton(SendCopy.alreadyDeployed, icon: .check) {
                 // No action: the account is already deployed, so this is a disabled status button.
             }

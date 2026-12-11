@@ -66,4 +66,19 @@ class DeployViewTest {
         assertEquals(SendCopy.deploySubmittedTitle to null, deployReceipt(confirmed = false))
         assertEquals(SendCopy.deployConfirmedTitle to SendCopy.deployConfirmedBody, deployReceipt(confirmed = true))
     }
+
+    @Test
+    fun theSponsorReplacesTheFee() {
+        val view = deployView(Stage.READY, fee, null, sponsor = "Starknet Foundation")
+        assertEquals("Network fee: paid by the Starknet Foundation", view.cost)
+        assertTrue("Deploy takes the sponsored route", view.enabled)
+    }
+
+    @Test
+    fun heldShowsOnlySentence() {
+        val view = deployView(Stage.HELD, null, null)
+        assertEquals(SendCopy.failureDeploymentInProgress, view.status)
+        assertNull("no Cost box while held", view.cost)
+        assertFalse("no Deploy while held", view.showsButton)
+    }
 }
