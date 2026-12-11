@@ -1,6 +1,6 @@
 import BrambleCore
 
-/// Token management (`token-ops.ts`): show/hide, add by contract (metadata read on chain), find
+/// Token management (`token-ops.ts`): show/hide, remove, add by contract (metadata read on chain), find
 /// held registry tokens, and a token's 7-day chart. Error copy is the extension's, from the core.
 extension PortfolioStore {
     /// Persists the core's dapp token edit and updates the visible portfolio.
@@ -15,6 +15,21 @@ extension PortfolioStore {
         persist()
         recompute()
         return true
+    }
+
+    /// `wallet.removeToken`: `nil` on success, else the message to show. The core refuses a built-in
+    /// token or an unknown id, and its reason is shown; any other failure reads "Couldn't remove
+    /// that token".
+    func removeToken(_ tokenId: String) -> String? {
+        do {
+            try preferences.remove(tokenId: tokenId)
+        } catch {
+            guard case .InvalidInput = error as? CoreError else { return "Couldn't remove that token" }
+            return describe(error)
+        }
+        persist()
+        recompute()
+        return nil
     }
 
     /// `wallet.addToken`: `nil` on success, else the message to show.
@@ -120,6 +135,13 @@ extension PortfolioStore {
         guard case let .loaded(view) = balances else { return nil }
         return view.balances.first { $0.token.id == token.id }
     }
+}
+
+/// Whether `token` is one of its network's built-in tokens, which the core refuses to remove, so
+/// Tokens offers no Remove control for it. A spelling the catalog does not match shows the control,
+/// and the core's refusal is then shown instead.
+func isBuiltIn(_ token: TokenConfig) -> Bool {
+    supportedNetworks().first { $0.network == token.network }?.tokens.contains { $0.address == token.address } ?? false
 }
 
 /// A discovery failure's user-facing line.

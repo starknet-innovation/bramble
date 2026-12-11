@@ -189,6 +189,27 @@ final class PortfolioStoreTests: XCTestCase {
         XCTAssertEqual(try found.get().map(\.token.symbol), ["USDC"])
     }
 
+    func testRemoveTokenRefusesBuiltInsAndPersists() async throws {
+        let first = try store("ready")
+        try await first.load(account: account(.mainnet), network: network(.mainnet))
+        let added = await first.addToken("0xABC")
+        XCTAssertNil(added)
+        let tst = try XCTUnwrap(first.tracked.first { $0.token.symbol == "TST" }).token
+        let strk = try XCTUnwrap(first.tracked.first { $0.token.symbol == "STRK" }).token
+        XCTAssertFalse(isBuiltIn(tst))
+        XCTAssertTrue(isBuiltIn(strk))
+
+        XCTAssertEqual(first.removeToken(strk.id), "Built-in tokens can't be removed")
+        XCTAssertTrue(first.tracked.contains { $0.token.id == strk.id })
+        XCTAssertNil(first.removeToken(tst.id))
+        XCTAssertFalse(first.tracked.contains { $0.token.id == tst.id }, "the list drops the removed token")
+        XCTAssertEqual(first.removeToken(tst.id), "Token not found")
+
+        let second = try store("ready")
+        try await second.load(account: account(.mainnet), network: network(.mainnet))
+        XCTAssertFalse(second.tracked.contains { $0.token.id == tst.id }, "the removal persists")
+    }
+
     func testFailsOverToTheNextEndpoint() async throws {
         let first = try network(.mainnet).rpcUrls[0]
         let store = try store("ready", transport: StubTransport(scenario: "ready", deadHost: first))

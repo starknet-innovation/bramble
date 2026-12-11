@@ -1,23 +1,28 @@
 package org.bramble.wallet.portfolio
 
+import org.bramble.core.CoreException
 import org.bramble.core.DiscoveryOutcome
 import org.bramble.core.TokenBalance
+import org.bramble.core.TokenConfig
 import org.bramble.core.TokenMetaOutcome
 import org.bramble.core.balanceRequests
 import org.bramble.core.discoveryJudge
 import org.bramble.core.redactEndpoints
+import org.bramble.core.supportedNetworks
 import org.bramble.core.tokenAddAddress
 import org.bramble.core.tokenMetadataJudge
 import org.bramble.core.tokenMetadataRequests
 import org.bramble.core.tokenNetworkError
+import org.bramble.wallet.describe
 
-// Token management (`token-ops.ts`), port of iOS `PortfolioStore+Tokens.swift`: show/hide, add by
+// Token management (`token-ops.ts`), port of iOS `PortfolioStore+Tokens.swift`: show/hide, remove, add by
 // contract (metadata read on chain before anything is saved), and find held registry tokens. The
 // core builds every request, judges every reply and owns the error copy; a result that lands after
 // a lock or a scope change is dropped.
 
 private const val ADD_FAILED = "Add token failed"
 private const val SCAN_FAILED = "Token scan failed, try again"
+private const val REMOVE_FAILED = "Couldn't remove that token"
 
 /** Writes the token preferences with the other documents and recomputes Home. */
 internal fun PortfolioStore.tokensChanged() {
@@ -34,6 +39,40 @@ fun PortfolioStore.setHidden(
     runCatching { preferences.setHidden(tokenId, hidden) }
         .onSuccess { tokensChanged() }
         .isSuccess
+
+/**
+ * `wallet.removeToken`: null on success, else the message to show. The core refuses a built-in
+ * token or an unknown id, and its reason is shown; any other failure reads "Couldn't remove that
+ * token".
+ */
+fun PortfolioStore.removeToken(tokenId: String): String? =
+    removeOutcome({ preferences.remove(tokenId) }, ::tokensChanged)
+
+/** Runs [remove], then [changed] when it succeeds; null on success, else the message to show. */
+internal fun removeOutcome(
+    remove: () -> Unit,
+    changed: () -> Unit,
+    redact: (String) -> String = ::redactEndpoints,
+): String? =
+    runCatching(remove).fold(
+        onSuccess = {
+            changed()
+            null
+        },
+        onFailure = { if (it is CoreException.InvalidInput) describe(it, redact) else REMOVE_FAILED },
+    )
+
+/**
+ * Whether [token] is one of its network's built-in tokens, which the core refuses to remove, so
+ * Tokens offers no Remove control for it. A spelling the catalog does not match shows the control,
+ * and the core's refusal is then shown instead.
+ */
+fun isBuiltIn(token: TokenConfig): Boolean =
+    supportedNetworks()
+        .firstOrNull { it.network == token.network }
+        ?.tokens
+        .orEmpty()
+        .any { it.address == token.address }
 
 /** `wallet.addToken`: null on success, else the message to show. */
 suspend fun PortfolioStore.addToken(input: String): String? {
