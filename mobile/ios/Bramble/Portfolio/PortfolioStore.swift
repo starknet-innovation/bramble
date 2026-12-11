@@ -103,35 +103,6 @@ final class PortfolioStore {
         currency = saved.displayCurrency()
     }
 
-    /// The wallet's store: the core's activity log, explorer permission and relay log.
-    convenience init(core: WalletCore) {
-        self.init(
-            activity: core.activityBook(),
-            explorerAllowed: core.explorerFallbackAllowed(network:preferences:),
-            relayRows: core.relaySignatures(accountId:),
-            relayRefresh: core.relaySignatureRefresh(accountId:nowMs:)
-        )
-    }
-
-    /// The header pill's description (`networkDataIssue`), `nil` while data is current.
-    var issue: String? {
-        let health: BalanceHealth = switch balances {
-        case .loading:
-            .loading
-
-        case let .loaded(view):
-            .loaded(stale: view.stale, asOfMs: view.fetchedAtMs)
-
-        case .failed:
-            .failed
-        }
-        return networkDataIssue(balances: health, prices: priceView)
-    }
-
-    var emptyPrices: PriceView {
-        PriceView(currency: currency, prices: [], changes: [], asOfMs: nil, stale: false)
-    }
-
     /// Enters an account's scope: saved balances, prices and activity at once, then a live read.
     /// The scope is the account record id, which the core builds exactly as `activityAccountId`.
     func load(account: AccountRecord, network: NetworkInfo) async {
@@ -391,5 +362,37 @@ final class PortfolioStore {
         relays = []
         feed = ActivityFeedState()
         historyLoading = false
+    }
+}
+
+// Outside the class body to keep it under SwiftLint's type_body_length.
+extension PortfolioStore {
+    /// The wallet's store: the core's activity log, explorer permission and relay log.
+    convenience init(core: WalletCore) {
+        self.init(
+            activity: core.activityBook(),
+            explorerAllowed: core.explorerFallbackAllowed(network:preferences:),
+            relayRows: core.relaySignatures(accountId:),
+            relayRefresh: core.relaySignatureRefresh(accountId:nowMs:)
+        )
+    }
+
+    /// The header pill's description (`networkDataIssue`), `nil` while data is current.
+    var issue: String? {
+        let health: BalanceHealth = switch balances {
+        case .loading:
+            .loading
+
+        case let .loaded(view):
+            .loaded(stale: view.stale, asOfMs: view.fetchedAtMs)
+
+        case .failed:
+            .failed
+        }
+        return networkDataIssue(balances: health, prices: priceView)
+    }
+
+    var emptyPrices: PriceView {
+        PriceView(currency: currency, prices: [], changes: [], asOfMs: nil, stale: false)
     }
 }
