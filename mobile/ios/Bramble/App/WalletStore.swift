@@ -225,6 +225,7 @@ final class WalletStore {
         signability = nil
         recovery = nil
         core.lock()
+        refreshPageAccounts()
         refreshSecurity()
         coordination.reset()
         portfolio.lock()
@@ -486,5 +487,16 @@ extension WalletStore {
         let fresh = DappRequestSink(core: core, tokens: portfolio.preferences)
         browserRequests = fresh
         return fresh
+    }
+
+    /// Sends an open page `accountsChanged` when what it sees changed; nothing when no browser ran.
+    func refreshPageAccounts() {
+        browserRequests?.page.refresh(shown: network)
+    }
+
+    func revealPhrase(password: String) async throws -> [String] {
+        let walletCore = core
+        defer { refreshSecurity(); scheduleIdleLock() }
+        return try await work { try walletCore.revealRecoveryPhrase(password: password).words }
     }
 }

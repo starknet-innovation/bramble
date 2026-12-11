@@ -204,6 +204,10 @@ describe("quantum protection turn-on", () => {
           ++reads < 3 ? { kind: "off", scheme: 2 } : { kind: "on", scheme: 2 },
       },
     );
+    // Where the scheme is chosen, the reader learns the contract is unaudited.
+    expect(app.querySelector("[data-quantum-audit]")?.textContent).toBe(
+      "The account contract hasn't finished its security audit.",
+    );
     click(app, '[data-quantum-scheme="2"]');
     await tick();
     click(app, "#quantum-turn-on");
@@ -273,6 +277,9 @@ describe("quantum protection turn-on", () => {
           return "SN_SEPOLIA:0x1";
         },
       },
+    );
+    expect(app.querySelector("[data-quantum-audit]")?.textContent).toBe(
+      "The account contract hasn't finished its security audit.",
     );
     click(app, '[data-quantum-scheme="2"]');
     await tick();

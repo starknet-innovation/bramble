@@ -25,7 +25,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bramble.core.CoreException
 import org.bramble.core.IntentState
 import org.bramble.core.MultisigIntent
@@ -54,6 +56,7 @@ import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.TokenMark
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.design.weight
+import org.bramble.wallet.refreshPageAccounts
 import org.bramble.wallet.ui.CopyButton
 import org.bramble.wallet.ui.QrCode
 import org.bramble.wallet.ui.wallet.QrCard
@@ -319,8 +322,14 @@ private fun StopWatching(
             RowTitle("Stop watching this shared account?")
             PillButton("Stop watching", kind = PillKind.DANGER) {
                 scope.launch {
-                    runCatching { store.coordination.removeShared(record.id) }.onFailure(store::showError)
-                    back()
+                    // Removing the record recomposes this home without it, which drops this scope:
+                    // finish under NonCancellable so the page refresh and back() still run.
+                    withContext(NonCancellable) {
+                        runCatching { store.coordination.removeShared(record.id) }
+                            .onSuccess { store.refreshPageAccounts() }
+                            .onFailure(store::showError)
+                        back()
+                    }
                 }
             }
             PillButton("Cancel", kind = PillKind.GHOST) { confirming = false }

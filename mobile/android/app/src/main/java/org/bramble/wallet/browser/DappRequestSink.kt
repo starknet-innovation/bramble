@@ -111,9 +111,31 @@ class DappRequestSink(
     private val deniedAt = mutableMapOf<String, Double>()
     private var lastRequestId: ULong = 0u
 
+    /** Held account requests, whose settled result gives the page its accounts. */
+    private val accountRequests = mutableSetOf<ULong>()
+
+    /**
+     * The open page's origin and the accounts it was last given; its `refresh` is the one entry
+     * point for `accountsChanged`. Its re-read takes a request number like any other request.
+     */
+    internal val page =
+        DappPageAccounts { origin, shown ->
+            lastRequestId += 1u
+            val reply =
+                try {
+                    session.request(origin, ACCOUNTS_METHOD, DappPageAccounts.SILENT_PARAMS, shown, lastRequestId)
+                } catch (ignored: CoreException) {
+                    null
+                }
+            (reply as? DappReply.Result)?.let { DappPageAccounts.addresses(it.json) }
+        }
+
     /** The cards waiting, oldest first. */
     var cards by mutableStateOf(emptyList<Card>())
         private set
+
+    /** Settings › Connected sites over this session; a revoke then tells the open page. */
+    internal val sites = DappSiteGrants(session, page)
     internal val decisions = DappDecisions(session, core, rpc, now, ::finish, ::reload, signer = signer)
     internal val nftWatch = NftWatchDecision(session, core, endpoints, now, ::finish, ::reload)
     internal val invoking: Card? get() = decisions.invoking
@@ -138,6 +160,7 @@ class DappRequestSink(
             } catch (ignored: CoreException) {
                 null
             }
+        val gives = request.method in DappPageAccounts.METHODS
         return when (reply) {
             null -> {
                 Answer.Now(errorJson(request.id, UNKNOWN_ERROR, UNKNOWN_ERROR_MESSAGE, null))
@@ -145,6 +168,7 @@ class DappRequestSink(
 
             is DappReply.Pending -> {
                 pageIds[requestId] = request.id
+                if (gives) accountRequests += requestId
                 reload()
                 // Cards with no screen yet are declined on arrival, never shown (see [isUnshown]).
                 cards
@@ -160,7 +184,12 @@ class DappRequestSink(
                 Answer.Held(requestId)
             }
 
-            is DappReply.Result, is DappReply.Error -> {
+            is DappReply.Result -> {
+                if (gives) page.gave(DappPageAccounts.addresses(reply.json))
+                Answer.Now(json(request.id, reply))
+            }
+
+            is DappReply.Error -> {
                 Answer.Now(json(request.id, reply))
             }
         }
@@ -237,13 +266,20 @@ class DappRequestSink(
         if (!decisions.submitting) decisions.closeInvoke()
         decisions.closeSigning()
         pageIds.clear()
+        accountRequests.clear()
         reload()
     }
 
     private fun finish(settled: List<DappSettled>): List<Settled> {
         reload()
         return settled.mapNotNull { item ->
-            pageIds.remove(item.requestId)?.let { Settled(item.requestId, json(it, item.reply)) }
+            pageIds.remove(item.requestId)?.let { pageId ->
+                val reply = item.reply
+                if (accountRequests.remove(item.requestId) && reply is DappReply.Result) {
+                    page.gave(DappPageAccounts.addresses(reply.json))
+                }
+                Settled(item.requestId, json(pageId, reply))
+            }
         }
     }
 
@@ -262,6 +298,7 @@ class DappRequestSink(
         private const val UNKNOWN_ERROR_MESSAGE = "The wallet request failed"
         private const val USER_REFUSED = 113L
         private const val USER_REFUSED_MESSAGE = "The user refused the operation"
+        private const val ACCOUNTS_METHOD = "wallet_requestAccounts"
 
         /**
          * The extension's `SURFACE_COOLDOWN_MS` (`approval-surface.ts`): after the person cancels a
