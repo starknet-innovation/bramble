@@ -128,7 +128,7 @@ final class BoundedHttp: NSObject, PortfolioTransport, URLSessionTaskDelegate, @
 }
 
 extension HttpOutcome {
-    /// Nothing usable arrived: a transport failure or a refused redirect.
+    /// Nothing usable arrived: a transport failure. A refused redirect ends with its 3xx response.
     static var unanswered: HttpOutcome { HttpOutcome(status: 0, retryAfter: nil, body: nil, timedOut: false) }
 }
 
