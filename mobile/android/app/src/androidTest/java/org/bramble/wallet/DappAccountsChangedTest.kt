@@ -34,7 +34,7 @@ class DappAccountsChangedTest {
         core.createWallet(password, 12u)
         val account = core.activeAccount() ?: core.addRegularAccount(NetworkId.MAINNET)
         val sink = DappRequestSink(core, http = PortfolioTransport { HttpOutcome(0u, null, null, false) })
-        sink.page.origin = origin
+        sink.page.committed(origin)
         sink.page.emit = { at, accounts ->
             assertEquals(origin, at)
             sent += accounts
@@ -72,7 +72,7 @@ class DappAccountsChangedTest {
     fun neverGivenToldOnceItHasSome() {
         val (core, sink, address) = connected()
         sink.pageGone()
-        sink.page.origin = origin
+        sink.page.committed(origin)
         core.lock()
         sink.page.refresh(NetworkId.MAINNET)
         assertEquals(emptyList<List<String>>(), sent)

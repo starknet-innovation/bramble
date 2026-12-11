@@ -24,7 +24,7 @@ class DappPageAccountsTest {
             assertEquals(origin, at)
             reads
         }.apply {
-            origin = this@DappPageAccountsTest.origin
+            committed(this@DappPageAccountsTest.origin)
             gave(given)
             emit = { at, accounts -> sent += at to accounts }
         }
@@ -84,13 +84,21 @@ class DappPageAccountsTest {
     @Test
     fun newPageStartsOver() {
         val page = page()
-        page.origin = null
+        page.committed(null)
         page.after(second)
         assertEquals("no page, no read", emptyList<List<String>>(), sentLists())
-        page.origin = origin
+        page.committed(origin)
         page.after(emptyList())
         assertEquals("a new page was never given accounts", emptyList<List<String>>(), sentLists())
         page.after(first)
         assertEquals(listOf(first), sentLists())
+    }
+
+    @Test
+    fun sameOriginCommitStartsOver() {
+        val page = page()
+        page.committed(origin)
+        page.after(emptyList())
+        assertEquals("the new document was never given accounts", emptyList<List<String>>(), sentLists())
     }
 }

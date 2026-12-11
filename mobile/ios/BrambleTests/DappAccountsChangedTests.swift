@@ -45,7 +45,7 @@ final class DappAccountsChangedTests: XCTestCase {
         let active = try XCTUnwrap(store.activeRecord)
         let other = try XCTUnwrap(store.records.first { $0.id != active.id })
         let sink = store.dappRequests
-        sink.page.origin = origin
+        sink.page.committed(origin)
         sink.page.emit = { [weak self] origin, accounts in
             XCTAssertEqual(origin, self?.origin)
             self?.sent.append(accounts)
@@ -67,6 +67,22 @@ final class DappAccountsChangedTests: XCTestCase {
         XCTAssertEqual(sent, [[]], "the newly active account is not connected")
         await store.select(id: active.id)
         XCTAssertEqual(sent, [[], [active.address]])
+    }
+
+    /// A navigation that starts and then fails leaves the document on screen: it still hears changes.
+    func testAFailedNavigationKeepsThePageListening() async throws {
+        let connected = try await connectedStore()
+        connected.store.dappRequests.pageGone()
+        await connected.store.select(id: connected.other.id)
+        XCTAssertEqual(sent, [[]])
+    }
+
+    /// A new document on the same origin starts with nothing given.
+    func testASameOriginCommitStartsOver() async throws {
+        let connected = try await connectedStore()
+        connected.store.dappRequests.page.committed(origin)
+        await connected.store.select(id: connected.other.id)
+        XCTAssertEqual(sent, [], "the new document was never given accounts and has none")
     }
 
     func testAddingAnAccountTellsThePage() async throws {
@@ -110,7 +126,7 @@ final class DappAccountsChangedTests: XCTestCase {
         let (store, active) = (connected.store, connected.active)
         // A new page at the same site: it was never given accounts.
         store.dappRequests.pageGone()
-        store.dappRequests.page.origin = origin
+        store.dappRequests.page.committed(origin)
         store.lock()
         XCTAssertEqual(sent, [], "locked: nothing to tell a page that has nothing")
         try await store.unlock(password: password)
@@ -120,7 +136,7 @@ final class DappAccountsChangedTests: XCTestCase {
     func testNoPageHearsNothing() async throws {
         let connected = try await connectedStore()
         let (store, other) = (connected.store, connected.other)
-        store.dappRequests.pageGone()
+        store.dappRequests.page.committed(nil)
         await store.select(id: other.id)
         store.lock()
         XCTAssertEqual(sent, [])

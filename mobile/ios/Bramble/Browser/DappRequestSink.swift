@@ -353,7 +353,6 @@ final class DappRequestSink {
         reads.removeAll()
         pageIds.removeAll()
         accountRequests.removeAll()
-        page.origin = nil
         reload()
     }
 

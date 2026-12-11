@@ -369,7 +369,7 @@ internal class BrowserBridge(
     fun commit(url: String?) {
         navigating = false
         page = url
-        sink.page.origin = DappOrigin.origin(url)
+        sink.page.committed(DappOrigin.origin(url))
         if (url != null) committed(url)
     }
 

@@ -14,10 +14,9 @@ final class DappPageAccounts {
     /// The re-read the host sends after a wallet change: it never queues a card.
     static let silentParams = #"{"silent_mode":true}"#
 
-    /// The committed page's origin, nil while no page is open. Another origin starts over.
-    var origin: String? {
-        didSet { if origin != oldValue { given = false } }
-    }
+    /// The committed document's origin, nil before the first. A failed navigation leaves the
+    /// document on screen, so only a commit changes it.
+    private(set) var origin: String?
     /// Posts `accountsChanged` with a list to the page at an origin; the browser sets it.
     var emit: ((_ origin: String, _ accounts: [String]) -> Void)?
     /// The core's silent `wallet_requestAccounts` for an origin on the shown network: its result
@@ -26,6 +25,13 @@ final class DappPageAccounts {
     /// The list the page was last given; meaningful only once `given` is true.
     private var accounts: [String] = []
     private var given = false
+
+    /// A new document committed at `origin`: it starts with nothing given, even on the same origin.
+    func committed(_ origin: String?) {
+        self.origin = origin
+        accounts = []
+        given = false
+    }
 
     /// The page was answered `result` (the core's JSON) to one of `methods`.
     func gave(_ result: String) {

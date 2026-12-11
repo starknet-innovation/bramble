@@ -305,11 +305,6 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     private static let refused = "refused"
     /// Posts `accountsChanged` the way `inpage.ts` listens for it, and only while the page is still
     /// at the origin the list was read for.
-    private static let accountsChangedScript = """
-        if (window.location.origin === origin) {
-          window.postMessage({ target: "bramble:page", event: "accountsChanged", data: accounts }, origin);
-        }
-        """
     private static let tickSeconds = 1
     /// The feed check runs every 30 minutes. The core skips a fresh list.
     private static let feedIntervalSeconds = 1_800
@@ -339,15 +334,25 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         sink.page.emit = { [weak self] origin, accounts in self?.emitAccounts(origin, accounts) }
     }
 
-    /// Sends the page `accountsChanged`. The arguments travel as values, never as script text.
+    /// Sends the page `accountsChanged`. Both values go in as JSON literals, never as script text.
+    /// Plain `evaluateJavaScript`: `callAsyncJavaScript`'s Swift overlay links `libswiftWebKit`,
+    /// which the iOS 18 runtime does not ship, and the app then fails to launch.
     private func emitAccounts(_ origin: String, _ accounts: [String]) {
-        webView?.callAsyncJavaScript(
-            Self.accountsChangedScript,
-            arguments: ["origin": origin, "accounts": accounts],
-            in: nil,
-            in: .page,
-            completionHandler: nil
-        )
+        guard let data = try? JSONSerialization.data(withJSONObject: [origin, accounts]),
+              let args = String(data: data, encoding: .utf8) else { return }
+        webView?.evaluateJavaScript(Self.accountsChangedScript(args), completionHandler: nil)
+    }
+
+    /// Posts `accountsChanged` the way `inpage.ts` listens for it, only while the page is still at
+    /// the origin the list was read for. `args` is the JSON array `[origin, accounts]`.
+    nonisolated static func accountsChangedScript(_ args: String) -> String {
+        """
+        (function (origin, accounts) {
+          if (window.location.origin === origin) {
+            window.postMessage({ target: "bramble:page", event: "accountsChanged", data: accounts }, origin);
+          }
+        }).apply(null, \(args));
+        """
     }
 
     /// Settles cards while the browser is open. A slow feed fetch cannot delay expiry.
@@ -423,7 +428,7 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         release()
         navigating = false
         page = webView.url
-        sink.page.origin = DappOrigin.origin(of: webView.url)
+        sink.page.committed(DappOrigin.origin(of: webView.url))
         if let url = webView.url { committed(url) }
     }
 

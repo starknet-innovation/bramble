@@ -16,18 +16,24 @@ import org.json.JSONTokener
 internal class DappPageAccounts(
     private val read: (origin: String, shown: NetworkId) -> List<String>?,
 ) {
-    /** The committed page's origin, null while no page is open. Another origin starts over. */
+    /**
+     * The committed document's origin, null before the first. A failed navigation leaves the
+     * document on screen, so only a commit changes it.
+     */
     var origin: String? = null
-        set(value) {
-            if (value != field) given = null
-            field = value
-        }
+        private set
 
     /** Posts `accountsChanged` with a list to the page at an origin; the browser sets it. */
     var emit: ((origin: String, accounts: List<String>) -> Unit)? = null
 
     /** The list the page was last given, null until it was given one. */
     private var given: List<String>? = null
+
+    /** A new document committed at [origin]: it starts with nothing given, even on the same origin. */
+    fun committed(origin: String?) {
+        this.origin = origin
+        given = null
+    }
 
     /** The page was answered [addresses] (read by [addresses]) to one of [METHODS]; null changes nothing. */
     fun gave(addresses: List<String>?) {

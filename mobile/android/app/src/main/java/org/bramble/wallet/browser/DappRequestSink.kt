@@ -264,7 +264,6 @@ class DappRequestSink(
         decisions.closeSigning()
         pageIds.clear()
         accountRequests.clear()
-        page.origin = null
         reload()
     }
 
