@@ -62,6 +62,8 @@ final class ConnectedSitesModel {
             notify(accountId == nil ? DappCopy.sitesSiteDisconnected : DappCopy.sitesAccountDisconnected)
         } catch {
             fail(DappCopy.sitesRevokeFailed)
+            // Half a revoke may have landed: show what the core holds now.
+            load()
         }
     }
 

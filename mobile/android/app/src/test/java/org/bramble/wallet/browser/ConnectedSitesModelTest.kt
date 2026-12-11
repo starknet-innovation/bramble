@@ -24,6 +24,7 @@ class ConnectedSitesModelTest {
 
     private var stored = listOf(ConnectedSite(alpha, listOf(first, second)), ConnectedSite(beta, listOf(first)))
     private var readFails = false
+    private var halfFails = false
     private val revoked = mutableListOf<Pair<String, String?>>()
     private val notices = mutableListOf<String>()
     private val failures = mutableListOf<String>()
@@ -43,6 +44,7 @@ class ConnectedSitesModelTest {
                             site.accounts.filter { site.origin != origin || (accountId != null && it.id != accountId) }
                         site.copy(accounts = kept).takeIf { kept.isNotEmpty() }
                     }
+                if (halfFails) throw CoreException.InvalidInput("side file")
                 stored
             },
             notify = { notices += it },
@@ -81,6 +83,15 @@ class ConnectedSitesModelTest {
         assertEquals(before, model.sites)
         assertEquals(listOf("Revoke failed"), failures)
         assertTrue(notices.isEmpty())
+    }
+
+    @Test
+    fun halfARevokeShowsWhatLanded() {
+        val model = model()
+        halfFails = true
+        model.disconnect(alpha, first.id)
+        assertEquals(listOf("Revoke failed"), failures)
+        assertEquals("the vault half landed", listOf(second), model.sites?.first()?.accounts)
     }
 
     @Test

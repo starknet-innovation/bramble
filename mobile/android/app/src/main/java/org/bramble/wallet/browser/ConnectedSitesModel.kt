@@ -27,7 +27,14 @@ internal class DappSiteGrants(
         origin: String,
         accountId: String?,
         shown: NetworkId,
-    ): List<ConnectedSite> = session.revokeOrigin(origin, accountId).also { page.refresh(shown) }
+    ): List<ConnectedSite> =
+        // The vault half commits before the multisig side file, so the page is re-read even when
+        // the revoke throws.
+        try {
+            session.revokeOrigin(origin, accountId)
+        } finally {
+            page.refresh(shown)
+        }
 }
 
 /**
@@ -71,6 +78,8 @@ internal class ConnectedSitesModel(
             notify(if (accountId == null) DappCopy.sitesSiteDisconnected else DappCopy.sitesAccountDisconnected)
         } catch (ignored: CoreException) {
             fail(DappCopy.sitesRevokeFailed)
+            // Half a revoke may have landed: show what the core holds now.
+            load()
         }
     }
 
