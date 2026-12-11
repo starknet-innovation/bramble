@@ -229,14 +229,13 @@ const runRecoveryDiscovery = async (
     // `maxScannedIndexes` far below it and a manual index is refused at input,
     // so this only holds the line if either bound ever moves.
     if (accountIndex === RESERVED_AGENT_ACCOUNT_INDEX) continue;
-    // The plain shapes and the protected addresses at one index are independent
-    // reads, so they overlap; indices stay sequential to bound the fan-out and
-    // keep the lock check between them. The protected scan runs whatever the
+    // The plain shapes, then the protected addresses: run together they burst
+    // past a public node's rate limit and its cooldown stops the whole search
+    // (issue 1126). Indices stay sequential to bound the fan-out and keep the
+    // lock check between them. The protected scan runs whatever the
     // pq.accounts flag says, so a protected account is never missed.
-    const [plain, protectedAccounts] = await Promise.all([
-      scanRecoveryIndex(deps, input, accountIndex, tokens, rpcUrls, poolAddress),
-      scanPqRecoveryIndex(deps, input, accountIndex, tokens, rpcUrls),
-    ]);
+    const plain = await scanRecoveryIndex(deps, input, accountIndex, tokens, rpcUrls, poolAddress);
+    const protectedAccounts = await scanPqRecoveryIndex(deps, input, accountIndex, tokens, rpcUrls);
     const candidates = [...plain, ...protectedAccounts];
     discovered.push(
       ...candidates.filter((candidate) =>
