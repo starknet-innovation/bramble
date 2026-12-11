@@ -208,16 +208,17 @@ Trigger: every **`pull_request` into `main`**, and every **`push` to `main`**
 - **`changes`** — reads the PR's changed-file list (no checkout). When every
   changed path is documentation (`*.md`, `docs/**`) or a standalone app
   (`apps/ui-lab`, `apps/website`), `release-validation` is
-  skipped: none of those reach the extension build, package or E2E. A Terminal
-  change still runs it, because its production build is checked only there. If this job
-  fails or reports nothing, `release-validation` runs.
-- **`release-validation`** — the **heavy pipeline** on the self-hosted
-  CodeBuild runner: `vendor:argent`, `vendor:privacy`, `build`,
-  `package:extension`, the Firefox package and AMO validation (`check:firefox`),
-  the `apps/terminal` build, and the dependency audit (`check:audit`). On a
+  skipped. The file list also scopes the required Terminal production build to
+  changes to Terminal, shared packages, or relevant root and CI configuration.
+  Missing or incomplete scope runs both builds. A hosted Terminal build covers
+  matching fork and Dependabot PRs.
+- **`release-validation`** — the heavy pipeline on the self-hosted CodeBuild
+  runner. It vendors Argent and Privacy, builds both extension targets together,
+  packages those outputs, validates Firefox (`check:firefox`), and runs the
+  dependency audit (`check:audit`). On a
   **push to `main`** it also runs the full `bun run check` (every gate and every
-  test, with the coverage floor) and the Playwright E2E suite (`test:e2e`), so
-  the merged commit is validated in full. On
+  test, with the coverage floor), the Terminal production build, and the
+  Playwright E2E suite (`test:e2e`). The separate fast jobs run only on PRs. On
   a **same-repository PR** it runs `check:vendored` instead: the fast gates have
   already run the rest of `check` on that commit, so only the Krusty, Argent,
   Privacy and Ledger pin checks and the test suites that need the vendored

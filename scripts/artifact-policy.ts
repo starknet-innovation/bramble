@@ -17,7 +17,9 @@ export const artifactPolicyFailures = (
 ): string[] => {
   const failures: string[] = [];
   const ciLines = ciWorkflow.split("\n").map((line) => line.trim());
-  const packageCommandIndex = ciLines.indexOf("- run: bun run package:extension");
+  const packageCommandIndex = ciLines.indexOf(
+    "- run: bun run package:extension:firefox --from-build",
+  );
   // Pin grammar comes from ./workflow-inventory so this gate cannot drift from
   // the workflow security policy; 0 (absent) sorts before every found index.
   const uploadActionIndex = pinnedActionLine(ciWorkflow, "actions/upload-artifact@") - 1;
@@ -26,6 +28,7 @@ export const artifactPolicyFailures = (
   const uploadChecksumIndex = ciLines.indexOf("artifacts/*.zip.sha256");
   const uploadRequiredIndex = ciLines.indexOf("if-no-files-found: error");
   if (
+    packageCommandIndex === -1 ||
     uploadActionIndex <= packageCommandIndex ||
     uploadNameIndex <= uploadActionIndex ||
     uploadZipIndex <= uploadNameIndex ||
