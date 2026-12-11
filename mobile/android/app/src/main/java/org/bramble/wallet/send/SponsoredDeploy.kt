@@ -14,6 +14,7 @@ import org.bramble.core.SponsoredDeploymentInterface
 import org.bramble.core.StepReply
 import org.bramble.core.TransferPlan
 import org.bramble.core.TransferReview
+import org.bramble.wallet.errors.friendlyError
 import org.bramble.wallet.portfolio.BoundedHttp
 import org.bramble.wallet.portfolio.PortfolioTransport
 import org.bramble.wallet.privacy.strk20Allowed
@@ -37,6 +38,14 @@ data class SponsoredRoute(
     val http: PortfolioTransport = BoundedHttp,
     val deployed: suspend () -> Boolean,
 )
+
+/**
+ * What a sponsored deploy's ending [step] reads when it is not a hold or "already deployed": the
+ * core's sentence as the extension shows it (`errorLine`), else "Deployment failed".
+ */
+fun sponsoredDeployFailure(step: SponsoredDeployStep?): String =
+    (step as? SponsoredDeployStep.Failed)?.message?.let { friendlyError(it, SendCopy.deployFailed) }
+        ?: SendCopy.deployFailed
 
 /** HTTPS under the sponsor's route, with no credentials, query or `..` (the proof driver's rules). */
 fun sponsoredDeployAllowed(url: String): Boolean = strk20Allowed(url, SPONSORED_DEPLOY_ROUTE)
@@ -139,8 +148,8 @@ class SponsoredDeploySession(
 
     /**
      * One re-check while held: [plan] (opened afresh) is quoted, then the core's hold is read.
-     * Returns its review once the hold is over (the account deployed, or a fee quoted while no
-     * hold stands); null while it stands or nothing could be read.
+     * Returns its review once the hold is over (the account deployed, or no hold stands; its fee
+     * may be missing); null while it stands or nothing could be read.
      */
     suspend fun recheck(
         plan: TransferPlan,
@@ -154,7 +163,7 @@ class SponsoredDeploySession(
                 null
             }
         val review = (step as? SendStep.Review)?.let { plan.currentReview() }
-        return review?.takeIf { it.alreadyDeployed || (it.deploymentFee != null && !held(plan, driver)) }
+        return review?.takeIf { it.alreadyDeployed || !held(plan, driver) }
     }
 
     /**

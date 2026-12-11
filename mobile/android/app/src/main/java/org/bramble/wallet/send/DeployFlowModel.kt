@@ -219,7 +219,7 @@ class DeployFlowModel(
             else -> {
                 close(leaving = false)
                 fee = null
-                problem = SendCopy.deployFailed
+                problem = sponsoredDeployFailure(step)
                 stage = Stage.READY
             }
         }
@@ -254,8 +254,11 @@ class DeployFlowModel(
                     stage = Stage.ALREADY_DEPLOYED
                 }
 
+                // The hold is over: the fresh self-paid quote, or the quote-failed state as iOS and
+                // the extension's `quote(false)` show it.
                 else -> {
                     fee = review.deploymentFee
+                    problem = if (fee == null) SendCopy.deployEstimateFailed else null
                     stage = Stage.READY
                 }
             }

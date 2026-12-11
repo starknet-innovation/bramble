@@ -111,6 +111,13 @@ class SponsoredDeployTest {
         }
 
     @Test
+    fun unknownStatusReadsAsWritten() {
+        val unknown = "Couldn't confirm whether this account is deployed. Check your connection and try again."
+        assertEquals(unknown, sponsoredDeployFailure(SponsoredDeployStep.Failed(unknown)))
+        assertEquals(SendCopy.deployFailed, sponsoredDeployFailure(SponsoredDeployStep.Failed("unexpected reply")))
+    }
+
+    @Test
     fun routeRulesMatchProofDriver() {
         assertTrue(sponsoredDeployAllowed("https://wallet.nodes.starknet.org/api/sponsored-deploy/sepolia"))
         listOf(

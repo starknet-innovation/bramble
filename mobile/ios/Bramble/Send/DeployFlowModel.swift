@@ -278,6 +278,12 @@ final class DeployFlowModel {
         case let .failed(message) where message == Self.alreadyDeployedMessage:
             await quote()
 
+        case let .failed(message):
+            // The core's sentence as the extension shows it (`errorLine`), else "Deployment failed".
+            release()
+            failureMessage = FriendlyError.message(message, context: SendCopy.deployFailed)
+            stage = .failed
+
         default:
             release()
             failureMessage = SendCopy.deployFailed

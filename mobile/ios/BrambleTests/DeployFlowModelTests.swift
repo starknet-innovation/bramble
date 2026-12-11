@@ -252,6 +252,19 @@ final class DeployFlowModelTests: XCTestCase {
         model.close()
     }
 
+    func testAnUnknownDeploymentStatusReadsTheCoresSentence() async throws {
+        let unknown = "Couldn't confirm whether this account is deployed. Check your connection and try again."
+        let offer = ScriptedOffer([
+            .offer(sponsorship: .available, sponsor: "Starknet Foundation"),
+            .failed(message: unknown)
+        ])
+        let model = try sponsoredModel(offer)
+        await model.quote()
+        await model.deploy()
+        XCTAssertEqual(model.stage, .failed)
+        XCTAssertEqual(model.status, unknown)
+    }
+
     func testAHeldAttemptOffersNoDeploy() async throws {
         let model = try sponsoredModel(ScriptedOffer([.offer(sponsorship: .held, sponsor: "Starknet Foundation")]))
         await model.quote()
