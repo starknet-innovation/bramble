@@ -29,8 +29,17 @@ internal class DappPageAccounts(
     /** The list the page was last given, null until it was given one. */
     private var given: List<String>? = null
 
-    /** A new document committed at [origin]: it starts with nothing given, even on the same origin. */
-    fun committed(origin: String?) {
+    /**
+     * The main frame committed [origin]. A new document starts with nothing given, even on the same
+     * origin. A same-document navigation ([newDocument] false: `pushState`, a hash change, which is
+     * how a single-page app changes route) keeps what the page was given, so a later lock or revoke
+     * still reaches it; one that somehow lands on another origin starts over.
+     */
+    fun committed(
+        origin: String?,
+        newDocument: Boolean = true,
+    ) {
+        if (!newDocument && origin == this.origin) return
         this.origin = origin
         given = null
     }

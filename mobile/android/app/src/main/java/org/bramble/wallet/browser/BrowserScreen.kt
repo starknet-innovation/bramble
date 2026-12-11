@@ -293,10 +293,9 @@ internal class BrowserBridge(
     private val held = mutableMapOf<ULong, JavaScriptReplyProxy>()
     private var view: WebView? = null
 
-    init {
-        sink.page.emit = { origin, accounts ->
-            view?.evaluateJavascript(accountsChangedScript(origin, accounts), null)
-        }
+    /** Posts `accountsChanged` to this browser's page; set on the sink only while attached. */
+    private val emit: (String, List<String>) -> Unit = { origin, accounts ->
+        view?.evaluateJavascript(accountsChangedScript(origin, accounts), null)
     }
 
     /** Settles cards while the browser is open. A slow feed fetch cannot delay expiry. */
@@ -339,6 +338,7 @@ internal class BrowserBridge(
         }
         view.webViewClient = BrowserClient(this, gone)
         this.view = view
+        sink.page.emit = emit
         // Every origin may post: the host binds each message itself, and the script is inert outside
         // the top frame.
         WebViewCompat.addWebMessageListener(view, BRIDGE_NAME, setOf("*"), this)
@@ -350,6 +350,8 @@ internal class BrowserBridge(
     fun detach(view: WebView) {
         newPage()
         this.view = null
+        // The sink outlives the browser: drop this bridge's emitter so it does not hold the screen.
+        if (sink.page.emit === emit) sink.page.emit = null
         WebViewCompat.removeWebMessageListener(view, BRIDGE_NAME)
         view.stopLoading()
         view.clearCache(true)
@@ -365,11 +367,15 @@ internal class BrowserBridge(
         sink.pageGone()
     }
 
-    /** The main frame committed [url]. */
+    /**
+     * The main frame committed [url]. WebView also reports same-document navigations here
+     * (`pushState`, hash changes); only one after [newPage] is a new document.
+     */
     fun commit(url: String?) {
+        val newDocument = navigating
         navigating = false
         page = url
-        sink.page.committed(DappOrigin.origin(url))
+        sink.page.committed(DappOrigin.origin(url), newDocument)
         if (url != null) committed(url)
     }
 
