@@ -2,11 +2,13 @@ package org.bramble.wallet
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.bramble.core.ActivityEntry
 import org.bramble.core.CoreException
 import org.bramble.core.NetworkInfo
 import org.bramble.core.SendException
 import org.bramble.core.StepReply
 import org.bramble.core.activityNeedsObservation
+import org.bramble.core.activityObservationPeriodFor
 import org.bramble.core.activityObservationPeriodMs
 import org.bramble.wallet.send.DeployFlowModel
 import org.bramble.wallet.send.SendDriver
@@ -109,3 +111,21 @@ private suspend fun WalletStore.reconcile(
         plans -= plan
     }
 }
+
+/**
+ * The records one observation pass reads: those the core still observes and those it names for the
+ * fee backfill ([backfill]), each once, and each at most once per its period since [observedAtMs].
+ * [observed] and [periodFor] are the core's; tests pass their own, the JVM having no core.
+ */
+internal fun dueForObservation(
+    records: List<ActivityEntry>,
+    backfill: Set<String>,
+    observedAtMs: Map<String, ULong>,
+    now: ULong,
+    observed: (ActivityEntry, ULong) -> Boolean = ::activityNeedsObservation,
+    periodFor: (ActivityEntry) -> ULong = ::activityObservationPeriodFor,
+): List<ActivityEntry> =
+    records.filter { record ->
+        val last = observedAtMs[record.hash]
+        (observed(record, now) || record.hash in backfill) && (last == null || now - last >= periodFor(record))
+    }

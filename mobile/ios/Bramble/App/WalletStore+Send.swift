@@ -98,12 +98,18 @@ extension WalletStore {
     /// tier's period, through the core's status reconciliation (never signs; three not-found
     /// answers mark a record rejected). Then the core retires records that outlived their hour
     /// and hands out the notices owed, each shown once as an error toast, as the side panel does.
+    /// Beside them, the slow pass's fee backfill (`activityFeeBackfill`, audit A13): settled rows
+    /// still missing their receipt fee are refreshed the same way, at most once per slow period
+    /// (their `activityObservationPeriodFor`), so a failed read is retried on a later pass.
     func observeActivity() async {
         guard let account = activeRecord else { return }
         let network = networkInfo
         portfolio.reloadActivity()
         let now = UInt64(Date().timeIntervalSince1970 * millisecondsPerSecond)
-        for record in activity where activityNeedsObservation(record: record, nowMs: now) {
+        let backfill = Set((try? core.activityFeeBackfill(accountId: account.id, nowMs: now)) ?? [])
+        let log = (try? core.activity(accountId: account.id)) ?? []
+        for record in log
+            where activityNeedsObservation(record: record, nowMs: now) || backfill.contains(record.hash) {
             let period = activityObservationPeriodFor(record: record)
             if let last = observedAtMs[record.hash], now &- last < period { continue }
             observedAtMs[record.hash] = now

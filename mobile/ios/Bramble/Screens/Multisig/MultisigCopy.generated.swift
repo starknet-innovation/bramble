@@ -47,6 +47,7 @@ enum MultisigCopy {
     static let intentsDeleted = "Saved transaction deleted"
     static let intentsFeeUpdatedReady = "Fee updated. Ready to review."
     static let intentsInvalidSignature = "That signature isn't valid"
+    static let intentsReadyToReview = "Ready to review."
     static let intentsSignatureImported = "Signature verified and imported"
     static let intentsTapAgain = "Tap again to delete"
     static let noteAlreadySigned = "This wallet has already signed. Share the package to collect the remaining signature."

@@ -19,12 +19,16 @@ extension RpcTransport {
     }
 }
 
-enum RpcTransportFailure: Error { case unreachable, tooLarge }
+/// Why a post returned no reply text. `refusedWrite` carries a write's non-200 HTTP status and its
+/// body (empty past the budget): the core judges it (a gateway's coded refusal or a 429 proves
+/// nothing was sent), so the endpoint reports it as `StepReply.rpc` with `status` and `url`.
+enum RpcTransportFailure: Error { case unreachable, tooLarge, refusedWrite(status: UInt16, body: String) }
 
 /// The production transport, over the app's one bounded HTTP path (`BoundedHttp`: ephemeral
 /// session, no cookies or cache, every redirect refused, the whole exchange under one deadline,
-/// and the body cut off past its budget). Only a complete HTTP 200 reply is returned; anything else
-/// is a transport failure the core judges (a write is posted once and never retried here).
+/// and the body cut off past its budget). Only a complete HTTP 200 reply is returned; a write's
+/// other HTTP status is thrown as `refusedWrite` for the core to judge, and anything else is a
+/// transport failure (a write is posted once and never retried here).
 struct URLSessionRpcTransport: RpcTransport {
     /// The only HTTP status whose body is handed to the core.
     private static let httpOK: UInt16 = 200
@@ -35,7 +39,7 @@ struct URLSessionRpcTransport: RpcTransport {
         try await post(body, to: url, write: write, maxBytes: UInt64(maxRpcResponseBytes()))
     }
 
-    func post(_ body: String, to url: URL, write _: Bool, maxBytes: UInt64) async throws -> String {
+    func post(_ body: String, to url: URL, write: Bool, maxBytes: UInt64) async throws -> String {
         let started = ContinuousClock.now
         let outcome = await http.perform(HttpRequest(
             method: .post,
@@ -46,6 +50,10 @@ struct URLSessionRpcTransport: RpcTransport {
             deadlineMs: rpcLimits().deadlineMs
         ))
         ReliabilityDiagnostics.shared.recordRpc(url, outcome, elapsed: started.duration(to: .now))
+        if write, outcome.status != 0, outcome.status != Self.httpOK {
+            let text = outcome.body.map { String(decoding: $0, as: UTF8.self) } ?? ""
+            throw RpcTransportFailure.refusedWrite(status: outcome.status, body: text)
+        }
         guard outcome.status == Self.httpOK else { throw RpcTransportFailure.unreachable }
         guard let data = outcome.body else { throw RpcTransportFailure.tooLarge }
         return String(decoding: data, as: UTF8.self)

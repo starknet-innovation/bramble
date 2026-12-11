@@ -1,14 +1,19 @@
 import BrambleCore
 
 /// The extension's wording for each way a send can end without a confirmed transaction
-/// (`SendCopy`, generated from the extension). Node text is never shown.
+/// (`SendCopy`, generated from the extension). Node text is shown only as the core's bounded
+/// network-rejection sentence, and never logged.
 enum SendFailureText {
     /// The failure screen's body: "The transaction was not sent. <reason>". `{hash}` is the
     /// failure's hash and `{label}` the account class a Ready refusal names.
     /// A Ledger signature that did not verify (`deviceRefused`) is the Ledger catalogue's sentence
-    /// for its code.
+    /// for its code. A node's own refusal (`nodeError` with a `detail`, audit A12) reads as the
+    /// core's "The network rejected this transaction: …".
     static func message(_ failure: SendFailure) -> String {
         if failure.code == .deviceRefused { return FriendlyError.message(failure.detail ?? "signature-verify-failed") }
+        if failure.code == .nodeError, let detail = failure.detail {
+            return SendCopy.failurePrefix + networkRejectionMessage(reason: detail)
+        }
         // The core words these from the failure's closed `detail` code; anything else is the default.
         if failure.code == .gatewayRefused || failure.code == .recoveryRefused {
             let detail = failure.detail ?? ""

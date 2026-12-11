@@ -3,6 +3,7 @@ package org.bramble.wallet.send
 import org.bramble.core.SendFailure
 import org.bramble.core.SendFailureCode
 import org.bramble.core.gatewayRefusalMessage
+import org.bramble.core.networkRejectionMessage
 import org.bramble.core.recoveryRefusalMessage
 import org.bramble.wallet.errors.friendlyError
 
@@ -49,10 +50,12 @@ object SendFailureText {
 
     /**
      * The failure line for [failure], with its hash and (for a Ready refusal) the account class
-     * filled in; the generic line for other codes.
+     * filled in; a node's own refusal (`NODE_ERROR` with a `detail`, audit A12) as the core's
+     * "The network rejected this transaction: …", never logged; the generic line for other codes.
      */
     fun message(failure: SendFailure): String {
         val reason = reasons[failure.code]
+        val nodeReason = failure.detail?.takeIf { failure.code == SendFailureCode.NODE_ERROR }
         return when {
             // A Ledger signature that did not verify reads as the Ledger catalogue's sentence.
             failure.code == SendFailureCode.DEVICE_REFUSED -> {
@@ -68,6 +71,10 @@ object SendFailureText {
             failure.code == SendFailureCode.RECOVERY_REFUSED -> {
                 recoveryRefusalMessage(failure.detail.orEmpty())?.let { SendCopy.failurePrefix + it }
                     ?: SendCopy.failureDefault
+            }
+
+            nodeReason != null -> {
+                SendCopy.failurePrefix + networkRejectionMessage(nodeReason)
             }
 
             reason == null -> {
