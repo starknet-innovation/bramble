@@ -26,3 +26,8 @@ test("a flag bundled on is kill-only", () => {
     }
   }
 });
+
+test("quantum protection ships off and only the publisher turns it on", () => {
+  // Issue 1140: a document that does not name the flag leaves it off.
+  expect(BUNDLED_FLAGS["pq.accounts"]).toEqual({ enabled: false, remote: "toggle" });
+});

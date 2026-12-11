@@ -44,9 +44,11 @@ const schemeFee = (scheme: QuantumScheme): string =>
   t(scheme === 1 ? "settings.quantum.feeSlh" : "settings.quantum.feeFalcon");
 
 /**
- * The protection-type choice and the STRK to keep for its fee, shared by
- * Settings and the Add account sheet so the fee copy lives in one place. Each segment
- * carries `data-quantum-scheme`; the caller binds the clicks.
+ * The protection-type choice, the STRK to keep for its fee and the audit
+ * status, shared by Settings and the Add account sheet so the copy lives in one
+ * place: wherever a scheme is chosen, the reader learns the account contract
+ * is not yet audited (issue 1141). Each segment carries `data-quantum-scheme`;
+ * the caller binds the clicks.
  */
 export const schemeChoice = (selected: QuantumScheme, disabled: boolean): string =>
   `<div class="stack-tight">
@@ -60,6 +62,7 @@ export const schemeChoice = (selected: QuantumScheme, disabled: boolean): string
       })),
     )}
     <span class="hint">${escapeHtml(schemeFee(selected))}</span>
+    <span class="hint" data-quantum-audit>${escapeHtml(t("settings.quantum.audit"))}</span>
   </div>`;
 
 const body = (state: QuantumProtectionState): string => {

@@ -44,11 +44,13 @@ export type FlagCatalog = Readonly<Record<string, KnownFlag>>;
  * can kill it but never resurrect it past this build.
  */
 export const BUNDLED_FLAGS: FlagCatalog = {
-  // Quantum protection (issue 1140): will gate the Settings screen and the
-  // create switch. Bundled off and kill-only until a release opts it in
-  // (remote toggle and local override are that release's decision); it gates
-  // UI only, never the post-quantum signing paths.
-  "pq.accounts": { enabled: false },
+  // Quantum protection (issue 1140): gates the Settings screen and the create
+  // switch, never the post-quantum signing paths. Bundled off; the publisher
+  // turns it on (remote toggle), since its on-path is reviewed and E2E-tested
+  // in this build (tests/e2e/quantum-protection.e2e.ts). A remote "on" lasts
+  // only while its signed document is valid: once that expires the screen is
+  // hidden again, so a later release should bundle it on as kill-only.
+  "pq.accounts": { enabled: false, remote: "toggle" },
   "swap.enabled": { enabled: true, remote: "kill-only" },
 };
 

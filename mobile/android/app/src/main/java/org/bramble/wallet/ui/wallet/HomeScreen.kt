@@ -17,6 +17,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
+import org.bramble.wallet.FeatureFlagStore
 import org.bramble.wallet.Tab
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleControl
@@ -118,12 +119,15 @@ private fun ActionRow(
         ActionTile("Send", BrambleIconName.SEND, enabled = active != null) {
             actions.send()
         }
-        ActionTile(
-            org.bramble.wallet.swap.SwapCopy.homeAction,
-            BrambleIconName.SWAP,
-            enabled = active != null,
-            onClick = actions.swap,
-        )
+        // Hidden while the remote `swap.enabled` kill switch is on for this network.
+        if (store.flags.enabled(FeatureFlagStore.SWAP, store.network)) {
+            ActionTile(
+                org.bramble.wallet.swap.SwapCopy.homeAction,
+                BrambleIconName.SWAP,
+                enabled = active != null,
+                onClick = actions.swap,
+            )
+        }
         ActionTile("Receive", BrambleIconName.QR_CODE, onClick = actions.receive)
         org.bramble.wallet.privacy.ShieldActionTile(
             org.bramble.core.shieldTile(

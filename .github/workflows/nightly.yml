@@ -55,6 +55,8 @@ jobs:
       build: ${{ steps.build.outcome }}
       audit: ${{ steps.audit.outcome }}
       properties: ${{ steps.properties.outcome }}
+      property_seed: ${{ steps.properties.outputs.seed }}
+      property_runs: ${{ steps.properties.outputs.runs }}
       packages: ${{ steps.packages.outcome }}
       build_firefox: ${{ steps.build_firefox.outcome }}
       firefox_smoke: ${{ steps.firefox_smoke.outcome }}
@@ -168,10 +170,16 @@ jobs:
           retention-days: 7
           overwrite: true # a re-run attempt reuses the name
           if-no-files-found: ignore
-      - name: Deterministic security property suite
+      # PR CI runs the fixed seed; the nightly explores a fresh one and prints it.
+      - name: Security property suite
         id: properties
         continue-on-error: true
-        run: bun test tests/property
+        run: |
+          set -euo pipefail
+          export BRAMBLE_PROPERTY_SEED="$(od -An -N4 -tu4 /dev/urandom | tr -d ' ')"
+          export BRAMBLE_PROPERTY_RUNS=3000
+          printf 'seed=%s\nruns=%s\n' "$BRAMBLE_PROPERTY_SEED" "$BRAMBLE_PROPERTY_RUNS" | tee -a "$GITHUB_OUTPUT"
+          bun test tests/property
       # Run each package's suite without the root coverage run's shared preload.
       - { name: Per-package test suites, id: packages, continue-on-error: true, run: "bun run --filter './packages/**' test" }
       - { name: Build Firefox extension, id: build_firefox, continue-on-error: true, run: bun run build:firefox }
@@ -334,6 +342,8 @@ jobs:
           BUILD: ${{ needs.nightly.outputs.build }}
           AUDIT: ${{ needs.nightly.outputs.audit }}
           PROPERTIES: ${{ needs.nightly.outputs.properties }}
+          PROPERTY_SEED: ${{ needs.nightly.outputs.property_seed }}
+          PROPERTY_RUNS: ${{ needs.nightly.outputs.property_runs }}
           PACKAGES: ${{ needs.nightly.outputs.packages }}
           BUILD_FIREFOX: ${{ needs.nightly.outputs.build_firefox }}
           FIREFOX_SMOKE: ${{ needs.nightly.outputs.firefox_smoke }}
@@ -378,15 +388,23 @@ jobs:
             const failedTests = strings(parse(env.E2E_FAILED));
             const flakyTests = strings(parse(env.E2E_FLAKY));
 
-            const failing = [
-              ...failingGates.map((g) => `gate: ${g.name}`),
-              ...failedTests.map((t) => `test: ${t}`),
-            ];
-            const show = (key) => {
-              const name = key.slice(6); // after "gate: " or "test: "
-              if (key.startsWith("test: ")) return `- ${code(name)}`;
-              const gate = failingGates.find((g) => g.name === name);
-              return gate ? `- ${name} (${gate.outcome || "no result"})` : `- ${name}`;
+            // Only digits reach a key or the summary. A failing property run is
+            // keyed by its seed, and that key stays until a human closes the issue.
+            const PROP = "gate: Security property suite";
+            const seeded = /^gate: Security property suite \(seed (\d{1,10}), runs (\d{1,7})\)$/;
+            const validSeed = /^\d{1,10}$/.test(env.PROPERTY_SEED || "") && /^\d{1,7}$/.test(env.PROPERTY_RUNS || "");
+            const seed = validSeed ? env.PROPERTY_SEED : "";
+            const key = (g) => (seed && `gate: ${g.name}` === PROP ? `${PROP} (seed ${seed}, runs ${env.PROPERTY_RUNS})` : `gate: ${g.name}`);
+            const current = [...failingGates.map(key), ...failedTests.map((t) => `test: ${t}`)];
+            // Each seeded key reproduces with its own seed and run count, not tonight's.
+            const reproduce = (s, r) => ` (reproduce: \`BRAMBLE_PROPERTY_SEED=${s} BRAMBLE_PROPERTY_RUNS=${r} bun test tests/property\`)`;
+            // slice(6) drops the "gate: " / "test: " prefix.
+            const show = (k) => {
+              const name = k.slice(6);
+              if (k.startsWith("test: ")) return `- ${code(name)}`;
+              const gate = failingGates.find((g) => key(g) === k);
+              const m = seeded.exec(k);
+              return (gate ? `- ${name} (${gate.outcome || "no result"})` : `- ${name}`) + (m ? reproduce(m[1], m[2]) : "");
             };
 
             // The open tracking issue is the baseline: a hidden state line lists
@@ -397,7 +415,12 @@ jobs:
             });
             const existing = open.find((item) => item.title === title && !item.pull_request);
             const stateLine = /<!-- nightly-state: (.*) -->\s*$/; // last line; titles sit above it
-            const known = existing ? strings(parse(stateLine.exec(existing.body || "")?.[1]), 100) : [];
+            const stored = existing ? strings(parse(stateLine.exec(existing.body || "")?.[1]), Infinity) : [];
+            // Seeded keys are digits-only and wait for a human, so the cap never drops them.
+            const known = [...stored.filter((k) => !seeded.test(k)).slice(0, 100), ...stored.filter((k) => seeded.test(k))];
+            // An earlier seeded failure stays failing: a green run on another seed does not fix it.
+            const carried = known.filter((k) => seeded.test(k) && !current.includes(k));
+            const failing = [...current, ...carried];
             const newly = failing.filter((key) => !known.includes(key));
             const still = failing.filter((key) => known.includes(key));
             const fixed = known.filter((key) => !failing.includes(key));
@@ -408,6 +431,10 @@ jobs:
             const section = (heading, lines) => (lines.length ? ["", `### ${heading}`, ...lines] : []);
             const report = [
               `Nightly run for \`main\` at ${code(revision)}: ${runUrl}`,
+              ...(seed ? ["", `Property seed: ${seed}${reproduce(seed, env.PROPERTY_RUNS)}`] : []),
+              ...(failing.some((k) => seeded.test(k))
+                ? ["", "A seeded property failure needs a fixed-seed regression test committed; then a human closes this issue."]
+                : []),
               ...section("New failures", newly.map(show)),
               ...section("Still failing", still.map(show)),
               ...section("Fixed since last run", fixed.map(show)),

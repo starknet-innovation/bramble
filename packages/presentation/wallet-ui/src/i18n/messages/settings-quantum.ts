@@ -9,6 +9,7 @@
 import type { Catalog } from "@bramble/core/i18n";
 
 const en = {
+  "settings.quantum.audit": "The account contract hasn't finished its security audit.",
   "settings.quantum.cancel": "Cancel",
   "settings.quantum.confirm": "Turn on",
   "settings.quantum.create": "Create protected account",
@@ -39,6 +40,7 @@ const en = {
 export const settingsQuantumMessages = {
   en,
   "zh-Hans": {
+    "settings.quantum.audit": "账户合约尚未完成安全审计。",
     "settings.quantum.cancel": "取消",
     "settings.quantum.confirm": "开启",
     "settings.quantum.create": "创建受保护账户",
