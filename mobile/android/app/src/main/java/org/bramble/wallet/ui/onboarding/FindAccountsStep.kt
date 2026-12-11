@@ -25,6 +25,7 @@ import org.bramble.core.InternalException
 import org.bramble.core.RecoveryCandidate
 import org.bramble.core.recoveryLimits
 import org.bramble.wallet.RecoveryScanDriver
+import org.bramble.wallet.RestoreInterrupted
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleField
 import org.bramble.wallet.design.BrambleIconName
@@ -72,7 +73,7 @@ fun FindAccountsStep(
     val driver = remember { RecoveryScanDriver(store.walletCore, store.recoveryTransport) }
     var result by remember { mutableStateOf<String?>(null) }
     var restoring by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { driver.start(store.networkInfo) }
+    LaunchedEffect(Unit) { driver.run(scope, store.networkInfo) }
     DisposableEffect(Unit) { onDispose { driver.cancel() } }
 
     OnboardingStep(
@@ -113,7 +114,8 @@ fun FindAccountsStep(
 
 /**
  * Restores the checked rows, then [done]. A refusal from the core runs [failed] with it in the
- * reader's words ([recoveryFailure]); a Rust panic with the fixed line. Cancellation propagates.
+ * reader's words ([recoveryFailure]); a Rust panic or an interrupted write ([RestoreInterrupted])
+ * with the fixed line. Cancellation propagates.
  */
 private suspend fun restoreSelected(
     store: WalletStore,
@@ -122,7 +124,7 @@ private suspend fun restoreSelected(
     failed: (String) -> Unit,
 ) {
     try {
-        val count = store.restoreRecoveredAccounts(driver.selections)
+        val count = driver.restore(store.network) { network, picks -> store.restoreRecoveredAccounts(picks, network) }
         store.showNotice(restoredNotice(count))
         done()
     } catch (cancelled: CancellationException) {
@@ -130,6 +132,8 @@ private suspend fun restoreSelected(
     } catch (refused: CoreException) {
         failed(recoveryFailure(refused, RECOVERY_FAILED))
     } catch (ignored: InternalException) {
+        failed(RECOVERY_FAILED)
+    } catch (ignored: RestoreInterrupted) {
         failed(RECOVERY_FAILED)
     }
 }
@@ -150,7 +154,7 @@ internal fun RecoveryScanFields(
     driver: RecoveryScanDriver,
 ) {
     val scope = rememberCoroutineScope()
-    ScanStatus(store, driver) { scope.launch { driver.start(store.networkInfo) } }
+    ScanStatus(store, driver) { driver.run(scope, store.networkInfo) }
     FAMILIES.forEach { (family, title) -> FamilyDisclosure(store, driver, family, title) }
     ManualIndex(store, driver)
 }
@@ -171,7 +175,7 @@ private fun ScanStatus(
             BrambleIconName.REFRESH,
             "Retry account search",
             tint = skin.muted,
-            enabled = !driver.scanning,
+            enabled = !driver.scanning && !driver.restoring,
             onClick = retry,
         )
     }
@@ -254,12 +258,16 @@ private fun ManualIndex(
             modifier = Modifier.fillMaxWidth(),
             kind = SecretKind.AMOUNT,
         )
-        PillButton("Check this index", kind = PillKind.SECONDARY, enabled = !driver.scanning) {
+        PillButton(
+            "Check this index",
+            kind = PillKind.SECONDARY,
+            enabled = !driver.scanning && !driver.restoring,
+        ) {
             val index = manual.toUIntOrNull()
             if (index == null || index > recoveryLimits().maxIndex) {
                 store.showToast("Enter a valid non-negative account index")
             } else {
-                scope.launch { driver.scan(store.networkInfo, index) }
+                driver.run(scope, store.networkInfo, index)
             }
         }
     }

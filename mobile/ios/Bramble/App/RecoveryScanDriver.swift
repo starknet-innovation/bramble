@@ -13,9 +13,13 @@ final class RecoveryScanDriver {
     private(set) var complete = false
     private(set) var scanning = false
     private(set) var failed = false
+    /// True while the picks are written; the scan controls wait.
+    private(set) var restoring = false
     private(set) var selected: Set<String> = []
     private var seen: Set<String> = []
     private var generation = 0
+    /// The scan the driver runs (`run`), so `cancel` can stop it and a new one can wait for it.
+    private var work: Task<Void, Never>?
     private let core: WalletCore
     private let rpc: RpcClient
     private let limits = recoveryLimits()
@@ -37,10 +41,49 @@ final class RecoveryScanDriver {
         await scan(on: network, manual: nil)
     }
 
-    /// Stops applying results from a scan in flight (the screen went away or the app locked).
-    func cancel() {
+    /// The write was not made: another is running, or the search restarted under it.
+    struct RestoreInterrupted: Error {}
+
+    private static let paused = "Account search paused. Check the network and retry."
+
+    /// Runs a fresh search, or with `manual` checks one index, as the driver's one task. It starts
+    /// only once the scan before it (this driver's, or `after`, a replaced driver's) has stopped, so
+    /// two scans never share the core's scan state and its request ids.
+    func run(on network: NetworkInfo, manual: UInt32? = nil, after replaced: Task<Void, Never>? = nil) {
+        let previous = work
+        previous?.cancel()
+        work = Task { [weak self] in
+            await replaced?.value
+            await previous?.value
+            guard let self, !Task.isCancelled else { return }
+            if let manual {
+                await scan(on: network, manual: manual)
+            } else {
+                await start(on: network)
+            }
+        }
+    }
+
+    /// Stops the scan in flight (the screen went away, the app left the foreground, or the search
+    /// is being replaced) and drops its rows and picks; the person retries to search again. Returns
+    /// the stopped scan, for a replacement to wait on.
+    @discardableResult
+    func cancel() -> Task<Void, Never>? {
         generation += 1
+        work?.cancel()
         scanning = false
+        candidates = []
+        selected = []
+        seen = []
+        complete = false
+        failed = true
+        status = Self.paused
+        return work
+    }
+
+    /// Whether a scan of generation `active` may still touch the core's scan state.
+    private func live(_ active: Int) -> Bool {
+        active == generation && !Task.isCancelled
     }
 
     /// Runs the default scan to completion, or checks one manual index.
@@ -53,20 +96,24 @@ final class RecoveryScanDriver {
         defer { if active == generation { scanning = false } }
         do {
             repeat {
+                // Checked before every core call: a stopped scan's replies must never be handed to
+                // the core, whose reset scan reuses the same request ids.
+                guard live(active) else { return }
                 var step = try await Task.detached {
                     try walletCore.recoveryScanNext(network: id, manualIndex: manual)
                 }.value
                 while !step.requests.isEmpty {
                     let responses = try await client.send(step.requests, on: network)
+                    guard live(active) else { return }
                     step = try await Task.detached { try walletCore.recoveryScanSubmit(responses: responses) }.value
                 }
-                guard active == generation else { return }
+                guard live(active) else { return }
                 apply(step)
             } while manual == nil && !complete
         } catch {
-            guard active == generation else { return }
+            guard live(active) else { return }
             failed = true
-            status = "Account search paused. Check the network and retry."
+            status = Self.paused
         }
     }
 
@@ -122,12 +169,16 @@ final class RecoveryScanDriver {
     /// (`restoreRecoveredAccounts`, which ends recovery); `own` is "Find my other accounts" on an
     /// unlocked wallet (`importOwnAccounts`, which refuses while recovery is pending). Both make
     /// the first pick active.
-    func restore(on network: NetworkId, own: Bool = false) async throws -> Int {
-        let walletCore = core, picks = selections
+    /// Throws `RestoreInterrupted` while another write runs.
+    func restore(on network: NetworkInfo, own: Bool = false) async throws -> Int {
+        guard !restoring else { throw RestoreInterrupted() }
+        restoring = true
+        defer { restoring = false }
+        let walletCore = core, picks = selections, id = network.network
         let restored = try await Task.detached {
             own
-                ? try walletCore.importOwnAccounts(network: network, selections: picks)
-                : try walletCore.restoreRecoveredAccounts(network: network, selections: picks)
+                ? try walletCore.importOwnAccounts(network: id, selections: picks)
+                : try walletCore.restoreRecoveredAccounts(network: id, selections: picks)
         }.value
         return restored.count
     }

@@ -10,6 +10,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -17,6 +18,7 @@ import kotlinx.coroutines.launch
 import org.bramble.core.CoreException
 import org.bramble.core.InternalException
 import org.bramble.wallet.RecoveryScanDriver
+import org.bramble.wallet.RestoreInterrupted
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleIconName
 import org.bramble.wallet.design.BrambleSpace
@@ -51,11 +53,14 @@ fun FindAccountsScreen(
     var driver by remember { mutableStateOf<RecoveryScanDriver?>(null) }
     var result by remember { mutableStateOf<String?>(null) }
     var adding by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     fun search() {
-        driver?.cancel()
+        val replaced = driver?.cancel()
         result = null
-        driver = RecoveryScanDriver(store.walletCore, store.recoveryTransport)
+        val next = RecoveryScanDriver(store.walletCore, store.recoveryTransport)
+        driver = next
+        next.run(scope, store.networkInfo, after = replaced)
     }
 
     DisposableEffect(Unit) {
@@ -85,7 +90,6 @@ fun FindAccountsScreen(
         } else {
             // A new search is a new driver: the fields' own state (open groups, index) resets too.
             key(current) {
-                LaunchedEffect(Unit) { current.start(store.networkInfo) }
                 RecoveryScanFields(store, current)
             }
             PillButton(
@@ -119,7 +123,7 @@ private suspend fun addSelected(
     driver: RecoveryScanDriver,
 ): String? =
     try {
-        val count = store.importOwnAccounts(driver.selections)
+        val count = driver.restore(store.network) { network, picks -> store.importOwnAccounts(network, picks) }
         store.showNotice(restoredNotice(count))
         null
     } catch (cancelled: CancellationException) {
@@ -127,5 +131,7 @@ private suspend fun addSelected(
     } catch (refused: CoreException) {
         recoveryFailure(refused, RECOVERY_FAILED)
     } catch (ignored: InternalException) {
+        RECOVERY_FAILED
+    } catch (ignored: RestoreInterrupted) {
         RECOVERY_FAILED
     }

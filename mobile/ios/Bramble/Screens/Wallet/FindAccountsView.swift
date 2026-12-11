@@ -22,7 +22,7 @@ struct FindAccountsView: View {
             content
         }
         .scrollDismissesKeyboard(.interactively)
-        .onAppear { store.core.recoveryScanReset() }
+        .onAppear { if driver == nil { store.core.recoveryScanReset() } }
         .onDisappear(perform: stop)
         .onChange(of: phase) { _, next in if next == .background { driver?.cancel() } }
         .onChange(of: store.network) { _, _ in if driver != nil { search() } }
@@ -52,11 +52,11 @@ struct FindAccountsView: View {
 
     /// Starts (or restarts) the scan on the current network with a fresh driver and empty picks.
     private func search() {
-        driver?.cancel()
+        let replaced = driver?.cancel()
         result = nil
         let next = RecoveryScanDriver(core: store.core, rpc: store.rpc)
         driver = next
-        Task { await next.start(on: store.networkInfo) }
+        next.run(on: store.networkInfo, after: replaced)
     }
 
     private func stop() {
@@ -71,7 +71,7 @@ struct FindAccountsView: View {
         Task {
             defer { adding = false }
             do {
-                let count = try await driver.restore(on: store.network, own: true)
+                let count = try await driver.restore(on: store.networkInfo, own: true)
                 store.scheduleIdleLock()
                 await store.reloadAccounts()
                 await store.refreshBalances(reset: true)

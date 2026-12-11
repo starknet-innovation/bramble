@@ -42,7 +42,7 @@ final class OwnAccountsTests: XCTestCase {
         await driver.scan(on: try network(.sepolia), manual: 1)
         let next = try XCTUnwrap(driver.candidates.first { $0.family == .openZeppelin && $0.accountIndex == 1 })
         XCTAssertTrue(driver.toggle(next))
-        let added = try await driver.restore(on: .sepolia, own: true)
+        let added = try await driver.restore(on: try network(.sepolia), own: true)
         XCTAssertEqual(added, 1)
         XCTAssertEqual(try core.activeAccount()?.address, next.address)
         XCTAssertEqual(try core.allAccountRecords().count, 2)
@@ -55,7 +55,7 @@ final class OwnAccountsTests: XCTestCase {
         let row = try XCTUnwrap(driver.candidates.first { $0.family == .openZeppelin && $0.accountIndex == 0 })
         XCTAssertTrue(driver.toggle(row))
         do {
-            _ = try await driver.restore(on: .sepolia, own: true)
+            _ = try await driver.restore(on: try network(.sepolia), own: true)
             XCTFail("an own import during first-run recovery must be refused")
         } catch CoreError.InvalidInput(let reason) {
             XCTAssertEqual(reason, "finish finding your accounts first")

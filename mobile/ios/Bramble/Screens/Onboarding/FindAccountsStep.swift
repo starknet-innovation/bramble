@@ -33,7 +33,7 @@ struct FindAccountsStep: View {
             guard driver == nil else { return }
             let next = RecoveryScanDriver(core: store.core, rpc: store.rpc)
             driver = next
-            await next.start(on: store.networkInfo)
+            next.run(on: store.networkInfo)
         }
         .onChange(of: phase) { _, next in if next == .background { driver?.cancel() } }
         .onDisappear { driver?.cancel() }
@@ -45,7 +45,7 @@ struct FindAccountsStep: View {
         result = "Restoring the selected accounts into your encrypted vault…"
         Task {
             do {
-                let count = try await driver.restore(on: store.network)
+                let count = try await driver.restore(on: store.networkInfo)
                 store.notify("\(count) account\(count == 1 ? "" : "s") restored")
                 done()
             } catch {
@@ -77,9 +77,9 @@ struct RecoveryScanFields: View {
                 )
                 .accessibilityIdentifier("recovery-scan-status")
                 IconButton(icon: .refresh, label: "Retry account search", tint: skin.muted) {
-                    Task { await driver?.start(on: store.networkInfo) }
+                    driver?.run(on: store.networkInfo)
                 }
-                .disabled(driver?.scanning == true)
+                .disabled(busy)
             }
             StatusLine(
                 text: "The search asks \(store.networkInfo.name)’s RPC endpoint about each derived address."
@@ -90,6 +90,9 @@ struct RecoveryScanFields: View {
             Disclosure(title: "Advanced manual index", isOpen: $manualOpen) { manual }
         }
     }
+
+    /// A scan or a write is running: the scan controls wait.
+    private var busy: Bool { driver?.scanning == true || driver?.restoring == true }
 
     private func rows(_ family: AccountFamily) -> [RecoveryCandidate] {
         (driver?.candidates ?? [])
@@ -127,9 +130,9 @@ struct RecoveryScanFields: View {
                     store.toast = "Enter a valid non-negative account index"
                     return
                 }
-                Task { await driver?.scan(on: store.networkInfo, manual: index) }
+                driver?.run(on: store.networkInfo, manual: index)
             }
-            .disabled(driver?.scanning == true)
+            .disabled(busy)
         }
     }
 }
