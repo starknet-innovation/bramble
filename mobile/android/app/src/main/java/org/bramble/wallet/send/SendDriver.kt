@@ -13,6 +13,7 @@ import org.bramble.core.StepReply
 import org.bramble.core.TransferPlan
 import org.bramble.core.rpcChainIdRequest
 import org.bramble.core.rpcVerifyChainId
+import org.bramble.wallet.RefusedWriteException
 import org.bramble.wallet.RpcClient
 import org.bramble.wallet.RpcPost
 import org.bramble.wallet.ledger.DeviceSigning
@@ -156,7 +157,11 @@ class RpcEndpoint(
 
     private fun now(): ULong = System.currentTimeMillis().toULong()
 
-    /** Sends one step and returns the reply the plan reads; every failure is a `TransportFailure`. */
+    /**
+     * Sends one step and returns the reply the plan reads. A write's non-200 HTTP reply goes back as
+     * `Rpc` with its status and URL, so the core can tell a gateway refusal or a 429 (nothing sent)
+     * from a lost reply; every other failure is a `TransportFailure`.
+     */
     suspend fun exchange(
         id: ULong,
         body: String,
@@ -193,7 +198,13 @@ class RpcEndpoint(
         if (write) writesSent += 1
         return runCatching { transport.post(url, body, write) }
             .map { StepReply.Rpc(id, it, now()) as StepReply }
-            .getOrElse { StepReply.TransportFailure(id, now()) }
+            .getOrElse { failure ->
+                if (write && failure is RefusedWriteException) {
+                    StepReply.Rpc(id, failure.body, now(), failure.status.toUShort(), url.toString())
+                } else {
+                    StepReply.TransportFailure(id, now())
+                }
+            }
     }
 
     private fun probe() {
