@@ -50,6 +50,7 @@ final class MainnetPrivacyTests: XCTestCase {
             core: core,
             network: mainnet(),
             accountId: account.id,
+            preferences: TokenPreferences(persisted: nil),
             rpc: rpc,
             transports: (recorder, rpc)
         )

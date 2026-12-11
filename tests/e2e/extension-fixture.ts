@@ -21,7 +21,8 @@ export type LoadedExtension = {
 };
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const distPath = resolve(repoRoot, "dist");
+/** The built extension every suite loads unless it names another copy. */
+export const distPath = resolve(repoRoot, "dist");
 
 // BRAMBLE_E2E_LIVE_NETWORK is set by playwright.mainnet.config.ts and rejected by
 // tests/e2e/global-setup.ts.
@@ -61,6 +62,8 @@ const isWalletServiceWorker = (worker: Worker): boolean =>
 export type LaunchExtensionOptions = {
   /** Extra Chromium switches appended to the extension-loading ones. */
   readonly args?: readonly string[];
+  /** The unpacked extension to load; `dist/` unless a suite built a copy of it. */
+  readonly extensionPath?: string;
   readonly headless?: boolean;
   /**
    * A profile directory to reuse. When supplied it is treated as the caller's
@@ -78,7 +81,7 @@ export type LaunchExtensionOptions = {
 
 /**
  * Launches bundled Chromium (or the browser `BRAMBLE_E2E_CHANNEL` selects)
- * with the built extension loaded from dist/.
+ * with the built extension loaded from dist/ (or `extensionPath`).
  *
  * Throws on an unknown `BRAMBLE_E2E_CHANNEL`, and if the extension's background service worker never appears, which is
  * how a missing or broken `dist/` surfaces.
@@ -88,10 +91,11 @@ export const launchExtension = async (
 ): Promise<LoadedExtension> => {
   const ownedProfile = options.userDataDir === undefined;
   const userDataDir = options.userDataDir ?? (await mkdtemp(resolve(tmpdir(), "bramble-e2e-")));
+  const extensionPath = options.extensionPath ?? distPath;
   const context = await chromium.launchPersistentContext(userDataDir, {
     args: [
-      `--disable-extensions-except=${distPath}`,
-      `--load-extension=${distPath}`,
+      `--disable-extensions-except=${extensionPath}`,
+      `--load-extension=${extensionPath}`,
       ...(options.args ?? []),
       ...(liveNetworkAllowed() ? [] : NETWORK_BLOCK_ARGS),
     ],

@@ -5,7 +5,7 @@ four must-fix items (held-package trust, checkpoint semantics, the stored record
 frame judge) are resolved in §1, §2.4, §3, §4 and §5. Section 11 records what was implemented, what was not, and where the implementation deliberately differs from this text.
 Scope: bring the extension's Nostr coordination identity, the wallet contact card, Argent (Ready)
 Multisig 0.2 shared accounts, and the coordination relay settings to the Rust core and the iOS app,
-with Android written against the generated Kotlin bindings (uncompiled, see the last section).
+with Android over the generated Kotlin bindings (compiled and tested since, see §10).
 
 ## 0. Two corrections to the brief
 
@@ -483,11 +483,11 @@ Moved to [nostr-multisig-status.md](nostr-multisig-status.md) with the implement
 
 ## 10. Android and remaining scope
 
-- **Android.** Compose screens mirroring §2 are written against the generated Kotlin bindings, with
-  an OkHttp `WebSocket` transport added as an exact-pinned dependency only if the existing stack
-  lacks one, justified in the PR. Card copy uses `ClipboardManager` without `EXTRA_IS_SENSITIVE`,
-  because the value is public. **This code is uncompiled**: there is no Android SDK on this machine.
-- **Out of scope here**: single-signer sends (transactions); multisig DEPLOY_ACCOUNT; intent prepare, sign,
+- **Android.** Compose screens under `coordination/` mirror §2 over the Kotlin bindings, with an
+  OkHttp `WebSocket` transport (`CoordinationTransport.kt`, OkHttp pinned exactly). Copies use the
+  shared `AddressClipboard`, not `EXTRA_IS_SENSITIVE`: the values are public. CI builds and tests
+  it (`NostrMultisigFlowTest`, `MultisigTransactionsTest`, `MultisigIntentSectionsTest`).
+- **Out of scope here** (as first scoped; several have since landed, see §11): single-signer sends (transactions); multisig DEPLOY_ACCOUNT; intent prepare, sign,
   import, share, submit; config changes; signer discovery from events; multisig balances beyond STRK/ETH;
   camera scanning; biometric re-auth (vault-security — coordination reuses the core's session checks, so it
   inherits back-off when that lands).

@@ -106,14 +106,23 @@ object BrambleLayout {
     /** Horizontal gutter of the onboarding screens. */
     val onboardingGutter = 28.dp
 
+    /** Horizontal gutter of a full-bleed onboarding step (iOS `Onboarding.paddingInlinePhone`). */
+    val onboardingGutterPhone = 16.dp
+
     /** Top padding of an onboarding screen. */
     val onboardingTop = 38.dp
 
     /** Top padding of an onboarding heading when a back button sits above it. */
     val onboardingHeadTopWithBack = 46.dp
 
+    /** The same on a short window (iOS `Onboarding.headTopShort`). */
+    val onboardingHeadTopWithBackShort = 32.dp
+
     /** Bottom padding of an onboarding screen. */
     val onboardingFoot = 30.dp
+
+    /** Bottom padding of an onboarding screen on a short window (iOS `Onboarding.paddingBottomShort`). */
+    val onboardingFootShort = 24.dp
 
     /** Top padding of the welcome step. */
     val welcomeTop = 26.dp

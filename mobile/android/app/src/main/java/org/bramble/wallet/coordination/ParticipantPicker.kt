@@ -81,7 +81,12 @@ internal fun ParticipantPicker(
         result = select(participant)
         if (result == null) close()
     }
-    FlowHeader(MultisigSetupCopy.signersAddParticipant, MultisigSetupCopy.participantLede, back = close)
+    FlowHeader(
+        MultisigSetupCopy.signersAddParticipant,
+        MultisigSetupCopy.participantLede,
+        backLabel = MultisigSetupCopy.participantBack,
+        back = close,
+    )
     if (known.isNotEmpty()) {
         Disclosure(
             MultisigSetupCopy.participantChooseKnown,
@@ -97,6 +102,7 @@ internal fun ParticipantPicker(
             MultisigSetupCopy.participantWalletCard to Method.WALLET_CARD,
         ),
         method,
+        label = MultisigSetupCopy.participantMethodType,
     ) {
         method = it
         result = null

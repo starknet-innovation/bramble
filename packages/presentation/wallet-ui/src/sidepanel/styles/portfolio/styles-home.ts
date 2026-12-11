@@ -230,6 +230,9 @@ export const HOME_STYLES = `
   .drawer-account-row > button.drawer-account:not(:disabled):active { background: transparent; transform: none; }
   .drawer-copy { display: grid; flex: 1; gap: 1px; min-width: 0; }
   .drawer-copy strong { font-size: ${TYPE.body.size}; font-weight: 650; overflow: hidden; text-overflow: ellipsis; text-wrap: nowrap; }
+  /* The badge sits beside the name, not inside it, so a long name is what gets
+     cut short and the Hardware badge always shows. */
+  .drawer-name { align-items: center; display: flex; min-width: 0; }
   .drawer-copy code { color: var(--bramble-muted); font-size: ${TYPE.caption.size}; }
   .drawer-foot { display: grid; gap: ${SPACE.sm}; margin-top: auto; padding-top: ${SPACE.sm}; }
   /* Row stagger is gated behind .is-opening (added only on a genuine open) so a

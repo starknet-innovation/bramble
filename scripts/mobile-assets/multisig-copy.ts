@@ -47,6 +47,7 @@ const SINGLES = [
   "multisig.intents.tapAgain",
   "multisig.intents.deleted",
   "multisig.intents.feeUpdatedReady",
+  "multisig.intents.readyToReview",
   "multisig.intents.invalidSignature",
   "multisig.intents.signatureImported",
 ] as const;

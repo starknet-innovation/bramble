@@ -19,7 +19,7 @@ import java.net.URL
  */
 class Strk20Node(
     private val base: FixtureNode,
-    /** Whether the pool already holds a key for the account. */
+    /** Whether the pool already holds this wallet's own key for the account. */
     private val registered: Boolean = false,
     /** The registered account whose private balance a spend reads; null for a proof session. */
     private val owner: String? = null,
@@ -82,8 +82,13 @@ class Strk20Node(
             listOf(
                 when {
                     calldata == null || calldata.length() == 0 -> POOL_FEE
+
                     owner != null -> if (canonical(calldata.getString(0)) == canonical(owner)) OWN_POOL_KEY else "0x456"
-                    registered -> "0x7"
+
+                    // The core compares the pool's key with its own before anything else (wallet-core
+                    // v0.15.0, audit A5): any other key is another wallet's.
+                    registered -> OWN_POOL_KEY
+
                     else -> "0x0"
                 },
             ),

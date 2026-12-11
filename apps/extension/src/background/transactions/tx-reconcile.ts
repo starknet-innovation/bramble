@@ -32,6 +32,7 @@ import {
 } from "@bramble/wallet-model/networks";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
 import { networkRpcUrls } from "../runtime/runtime-state";
+import { chargedGaslessFees, wantsChargedFee } from "./gasless-charged-activity";
 import {
   expiredObservations,
   isObserved,
@@ -124,9 +125,10 @@ const wantsFee = (entry: ActivityEntry, status: ActivityOutcome["status"]): bool
   hasReceipt(status);
 
 /**
- * Wallet rows read for a missing fee per slow pass beyond those a status read
- * already covers. A reverted or L1-final row is never observed again, so
- * without this a single failed fee read would lose its fee for good.
+ * Wallet rows read for a missing fee or an unread gasless charge per slow
+ * pass beyond those a status read already covers. A reverted or L1-final row
+ * is never observed again, so without this a single failed read would lose
+ * its fee for good.
  */
 const FEE_BACKFILL_LIMIT = TRANSACTION_STATUS_CONCURRENCY;
 
@@ -139,7 +141,7 @@ const feeBackfill = (
     .filter(
       (entry) =>
         !due.includes(entry) &&
-        wantsFee(entry, entry.status) &&
+        (wantsFee(entry, entry.status) || wantsChargedFee(entry, entry.status)) &&
         nowMs - entry.submittedAt < L1_FINALITY_WINDOW_MS,
     )
     .slice(0, FEE_BACKFILL_LIMIT);
@@ -160,10 +162,11 @@ const receiptFees = async (
 };
 
 // Reads one network's transactions: the status of every due entry, then the
-// fee of each wallet row that now has a receipt and of each backfill row. A
+// fee of each wallet row that now has a receipt and of each backfill row, and
+// the charged fee of each accepted gasless row whose receipt is unread. A
 // failed status query contributes nothing, so those transactions simply stay
 // under observation rather than being misread as gone; a backfill row
-// contributes only when its fee is found.
+// contributes only when its fee or receipt is found.
 const networkOutcomes = async (
   deps: ReconcileDeps,
   preferences: WalletPreferences,
@@ -188,18 +191,27 @@ const networkOutcomes = async (
       .map(([entry]) => entry),
     ...backfill,
   ]);
+  const charged = await chargedGaslessFees(deps.runtimeRpc.getTransactionEvents, rpcUrls, [
+    ...outcomes
+      .filter(([entry, outcome]) => wantsChargedFee(entry, outcome.status))
+      .map(([entry]) => entry),
+    ...backfill.filter((entry) => wantsChargedFee(entry, entry.status)),
+  ]);
   const withFee = (entry: ActivityEntry, outcome: ActivityOutcome): ActivityOutcome => {
     const feePaid = fees[entry.hash];
-    return feePaid === undefined ? outcome : { ...outcome, feePaid };
+    return {
+      ...outcome,
+      ...(feePaid === undefined ? {} : { feePaid }),
+      ...charged[entry.hash],
+    };
   };
   return [
     ...outcomes.map(([entry, outcome]) => [entry.hash, withFee(entry, outcome)] as const),
-    ...backfill.flatMap((entry) => {
-      const feePaid = fees[entry.hash];
-      return feePaid === undefined
+    ...backfill.flatMap((entry) =>
+      fees[entry.hash] === undefined && charged[entry.hash] === undefined
         ? []
-        : [[entry.hash, { feePaid, status: entry.status }] as const];
-    }),
+        : [[entry.hash, withFee(entry, { status: entry.status })] as const],
+    ),
   ];
 };
 

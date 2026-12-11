@@ -62,6 +62,7 @@ const idleConnector: LedgerConnector = {
 const mountRuntime = (
   surface: "popup" | "side-panel",
   connector: LedgerConnector = idleConnector,
+  switchOutcome: () => Promise<void> = () => Promise.resolve(),
 ) => {
   document.body.replaceChildren();
   document.body.className = surface === "popup" ? "popup-surface" : "";
@@ -71,10 +72,15 @@ const mountRuntime = (
   let pending: readonly LedgerSignRequestSummary[] = [];
   let loads = 0;
   const reports: LedgerSignOutcome[] = [];
+  let switches = 0;
   const runtime = createLedgerSignRuntime({
     connector,
     mount,
     status: () => status,
+    switchToSidePanel: () => {
+      switches += 1;
+      return switchOutcome();
+    },
     wallet: {
       completeLedgerSign: (outcome) => {
         reports.push(outcome);
@@ -88,6 +94,7 @@ const mountRuntime = (
   });
   return {
     loads: () => loads,
+    switches: () => switches,
     mount,
     reports,
     runtime,
@@ -280,23 +287,142 @@ describe("a request that arrives while a dismissed operation winds down", () => 
 });
 
 describe("the toolbar popup never starts a device sign", () => {
-  test("a parked request is left for the side panel", async () => {
-    const host = mountRuntime("popup", {
-      openConnected: () => {
-        throw new Error("the device must not be reached from the popup surface");
-      },
-      request: () => {
-        throw new Error("the device must not be reached from the popup surface");
-      },
-    });
+  const hostile: LedgerConnector = {
+    openConnected: () => {
+      throw new Error("the device must not be reached from the popup surface");
+    },
+    request: () => {
+      throw new Error("the device must not be reached from the popup surface");
+    },
+  };
+
+  test("a parked request is left for the side panel, and the popup says so (issue 1135)", async () => {
+    const host = mountRuntime("popup", hostile);
     host.setPending([FIRST]);
 
     await host.runtime.poll();
     await tick();
 
-    expect(host.loads()).toBe(0);
+    // Before issue 1135 the popup returned here without a word: the send
+    // screen read "Waiting for your Ledger" while nothing reached the device.
+    expect(host.mount.hidden).toBe(false);
+    expect(host.mount.textContent).toContain("Ledger needs the side panel");
+    // Sign wording, not the onboarding "Connecting a Ledger…" copy.
+    expect(host.mount.textContent).toContain("Your request is waiting there");
+    expect(host.mount.textContent).not.toContain("Connecting a Ledger");
+    expect(host.mount.querySelector("[data-ledger-surface-switch]")).not.toBeNull();
+    expect(host.reports).toEqual([]);
+  });
+
+  test("nothing parked shows nothing", async () => {
+    const host = mountRuntime("popup", hostile);
+
+    await host.runtime.poll();
+    await tick();
+
+    expect(host.mount.hidden).toBe(true);
+  });
+
+  test("the switch makes the side panel the surface and says where to go", async () => {
+    const host = mountRuntime("popup", hostile);
+    host.setPending([FIRST]);
+    await host.runtime.poll();
+    await tick();
+
+    host.mount.querySelector<HTMLButtonElement>("[data-ledger-surface-switch]")?.click();
+    await tick();
+
+    expect(host.switches()).toBe(1);
+    expect(host.mount.textContent).toContain("Switched to the side panel");
+    expect(host.mount.textContent).toContain("approve the request on your Ledger");
+    // A repaint keeps the confirmation rather than offering the switch again.
+    await host.runtime.poll();
+    await tick();
+    expect(host.mount.textContent).toContain("Switched to the side panel");
+    expect(host.reports).toEqual([]);
+  });
+
+  test("cancel hides the notice without rejecting the parked request", async () => {
+    const host = mountRuntime("popup", hostile);
+    host.setPending([FIRST]);
+    await host.runtime.poll();
+    await tick();
+
+    host.mount.querySelector<HTMLButtonElement>("[data-ledger-onboard-cancel]")?.click();
+    await host.runtime.poll();
+    await tick();
+
     expect(host.mount.hidden).toBe(true);
     expect(host.reports).toEqual([]);
+  });
+
+  test("a refused switch keeps the notice and says so, so the user can try again", async () => {
+    const host = mountRuntime("popup", hostile, () => Promise.reject("refused"));
+    host.setPending([FIRST]);
+    await host.runtime.poll();
+    await tick();
+
+    host.mount.querySelector<HTMLButtonElement>("[data-ledger-surface-switch]")?.click();
+    await tick();
+
+    expect(host.switches()).toBe(1);
+    expect(document.querySelector(".toast.error")).not.toBeNull();
+    expect(host.mount.querySelector("[data-ledger-surface-switch]")).not.toBeNull();
+    expect(host.mount.textContent).not.toContain("Switched to the side panel");
+  });
+
+  test("a request parked while the popup is already open gets the notice", async () => {
+    const host = mountRuntime("popup", hostile);
+    await host.runtime.poll();
+    await tick();
+    expect(host.mount.hidden).toBe(true);
+
+    // The queue's broadcast re-renders the popup, which polls again.
+    host.setPending([FIRST]);
+    await host.runtime.poll();
+    await tick();
+
+    expect(host.mount.hidden).toBe(false);
+    expect(host.mount.querySelector("[data-ledger-surface-switch]")).not.toBeNull();
+  });
+
+  test("hiding one queued request still surfaces the next", async () => {
+    const host = mountRuntime("popup", hostile);
+    host.setPending([FIRST, SECOND]);
+    await host.runtime.poll();
+    await tick();
+
+    host.mount.querySelector<HTMLButtonElement>("[data-ledger-onboard-cancel]")?.click();
+    await host.runtime.poll();
+    await tick();
+
+    expect(host.mount.hidden).toBe(false);
+    expect(host.mount.querySelector("[data-ledger-surface-switch]")).not.toBeNull();
+    expect(host.reports).toEqual([]);
+  });
+
+  test("a lock takes the notice down", async () => {
+    const host = mountRuntime("popup", hostile);
+    host.setPending([FIRST]);
+    await host.runtime.poll();
+    await tick();
+
+    host.runtime.dismiss();
+
+    expect(host.mount.hidden).toBe(true);
+  });
+
+  test("the notice goes once the background no longer holds the request", async () => {
+    const host = mountRuntime("popup", hostile);
+    host.setPending([FIRST]);
+    await host.runtime.poll();
+    await tick();
+
+    host.setPending([]);
+    await host.runtime.poll();
+    await tick();
+
+    expect(host.mount.hidden).toBe(true);
   });
 });
 

@@ -1,0 +1,30 @@
+[package]
+name = "bramble_pq_account"
+version.workspace = true
+edition.workspace = true
+cairo-version.workspace = true
+
+[dependencies]
+starknet.workspace = true
+openzeppelin_account.workspace = true
+openzeppelin_interfaces.workspace = true
+openzeppelin_introspection.workspace = true
+openzeppelin_upgrades.workspace = true
+openzeppelin_utils.workspace = true
+oz_falcon = { path = "../../vendor/oz-shake-verifier" }
+bramble_slh_dsa_blake2s_128s = { path = "../slh_dsa_blake2s_128s" }
+
+[dev-dependencies]
+snforge_std.workspace = true
+assert_macros.workspace = true
+openzeppelin_presets.workspace = true
+openzeppelin_token.workspace = true
+
+[[target.starknet-contract]]
+build-external-contracts = ["openzeppelin_presets::account::AccountUpgradeable", "openzeppelin_presets::erc20::ERC20Upgradeable"]
+allowed-libfuncs-list.name = "audited"
+sierra = true
+casm = true
+
+[tool]
+scarb.workspace = true

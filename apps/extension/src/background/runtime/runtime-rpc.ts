@@ -69,6 +69,7 @@ import {
   getNftTokenUri,
   type getTokenBalances,
   getTokenMetadata,
+  getTransactionEvents,
   getTransactionFees,
   getTransactionStatuses,
   type InvokeInput,
@@ -304,6 +305,7 @@ export type RuntimeRpc = {
   readonly getTransactionFees?: (
     input: TransactionStatusInput,
   ) => ReturnType<typeof getTransactionFees>;
+  readonly getTransactionEvents?: typeof getTransactionEvents; // optional: stubs stay valid
   readonly getTransactionStatuses: (
     input: TransactionStatusInput,
   ) => ReturnType<typeof getTransactionStatuses>;
@@ -448,6 +450,7 @@ export const createDefaultRuntimeRpc = ({ readPreferences }: RuntimeRpcOptions):
     clientFor: configuredStarkscanClient,
     readPreferences,
   }),
+  getTransactionEvents,
   getTransactionFees,
   getTransactionStatuses,
   multisig: {

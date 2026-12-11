@@ -108,7 +108,7 @@ const cases = [
   {
     name: "rejects a skip condition on fast-checks",
     workflow: "ci.yml",
-    search: "  fast-checks:\n    if: always()\n",
+    search: "  fast-checks:\n    if: always() && github.event_name == 'pull_request'\n",
     replacement: "  fast-checks:\n    if: github.event.action != 'edited'\n",
     failure: "fast-checks is a required gate and must never report a skip",
   },
@@ -129,7 +129,7 @@ const cases = [
   {
     name: "rejects a fast gate that can skip",
     workflow: "ci.yml",
-    search: "  fast-tests:\n",
+    search: "  fast-tests:\n    if: github.event_name == 'pull_request'\n",
     replacement: "  fast-tests:\n    if: github.event.action != 'edited'\n",
     failure: "fast-checks is a required gate and must never report a skip",
   },
@@ -204,6 +204,14 @@ const cases = [
     failure: "release-validation must run the full check on every push to main",
   },
   {
+    name: "rejects skipping the Terminal production build on main or unknown PR scope",
+    workflow: "ci.yml",
+    search: "if: github.event_name == 'push' || needs.changes.outputs.terminal != 'false'\n",
+    replacement: "if: needs.changes.outputs.terminal == 'true'\n",
+    failure:
+      "release-validation must build Terminal on main and when PR scope does not rule it out",
+  },
+  {
     name: "rejects release validation without a timeout",
     workflow: "ci.yml",
     search: "    timeout-minutes: 45\n    steps:\n",
@@ -224,6 +232,29 @@ const cases = [
     search: 'if (!/- \\[x\\] `bun run test:e2e` passes/i.test(pr.body || "")) {',
     replacement: "if (false) {",
     failure: "pr-guards must warn when a pull request does not report a local E2E run",
+  },
+  {
+    name: "rejects a pr-guards that lets a pull request merge over a red main",
+    workflow: "ci.yml",
+    search: "last && !RED.includes(last.conclusion)) {",
+    replacement: "true) {",
+    failure: "pr-guards must hold merges while the latest push run on main failed",
+  },
+  {
+    name: "rejects moving the red-main failure into the advisory step",
+    workflow: "ci.yml",
+    search: "      - name: Hold merges while main is red\n",
+    replacement: "",
+    failure: "pr-guards must stay advisory and never fail a pull request",
+  },
+  {
+    name: "rejects a pr-guards that exempts a red-main fix by branch name",
+    workflow: "ci.yml",
+    search: 'const isFix = pr.labels.some((l) => l.name === "fix-main");',
+    replacement:
+      'const isFix = pr.labels.some((l) => l.name === "fix-main") || pr.head.ref.startsWith("revert-");',
+    failure:
+      "pr-guards must exempt a red-main fix by its fix-main label only, never by branch name",
   },
 ] as const;
 

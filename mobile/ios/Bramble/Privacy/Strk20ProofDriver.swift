@@ -263,7 +263,7 @@ actor Strk20ProofDriver {
     private func rpc(id: UInt64, body: String, bindsChain: Bool, deadline: UInt64) async -> PrivacyReply {
         guard remaining(deadline) > 0 else { return .transportFailure(id: id, nowMs: clock.monotonicMs()) }
         switch await endpoint.exchange(id: id, body: body, bindsChain: bindsChain, write: false) {
-        case let .rpc(_, text, _):
+        case let .rpc(_, text, _, _, _):
             return .rpc(id: id, body: text, nowMs: clock.monotonicMs())
 
         default:

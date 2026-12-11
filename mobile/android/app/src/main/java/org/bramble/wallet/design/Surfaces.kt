@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
@@ -55,7 +56,10 @@ fun MenuDivider() {
     )
 }
 
-/** `button.menu-row`: icon, label, optional trailing value, chevron or check; 52dp tall. */
+/**
+ * `button.menu-row`: icon, label, optional trailing value, chevron or check; 52dp tall. [hint] is
+ * spoken after the title and value but never drawn, as iOS's `accessibilityHint`.
+ */
 @Composable
 fun MenuRow(
     icon: BrambleIconName?,
@@ -64,14 +68,17 @@ fun MenuRow(
     tone: Color? = null,
     selected: Boolean = false,
     chevron: Boolean = true,
+    hint: String? = null,
     onClick: () -> Unit,
 ) {
     val skin = LocalSkin.current
     Row(
         Modifier
             .fillMaxWidth()
-            .semantics(mergeDescendants = true) { this.selected = selected }
-            .fillPress(
+            .semantics(mergeDescendants = true) {
+                this.selected = selected
+                if (hint != null) contentDescription = listOfNotNull(title, value, hint).joinToString(", ")
+            }.fillPress(
                 if (selected) skin.accentSoft else Color.Transparent,
                 skin.softPress,
                 mdShape,
@@ -208,7 +215,8 @@ private fun TokenBadge(
 
 /**
  * `details > summary` (the recovery families, "Wallet identity"): an elevated section whose header
- * row toggles [content]; [detail] sits after the title (a count), and the chevron shows the state.
+ * row toggles [content]; an optional [icon] leads, [detail] sits after the title (a count), and the
+ * chevron shows the state.
  */
 @Composable
 fun Disclosure(
@@ -216,6 +224,7 @@ fun Disclosure(
     open: Boolean,
     onToggle: () -> Unit,
     detail: String? = null,
+    icon: BrambleIconName? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
     val skin = LocalSkin.current
@@ -230,6 +239,7 @@ fun Disclosure(
             horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            if (icon != null) BrambleIcon(icon, skin.muted, BrambleLayout.menuIcon)
             Text(title, color = skin.text, style = textStyle(BrambleTypeScale.row, BrambleWeight.semibold))
             Text(
                 detail ?: "",

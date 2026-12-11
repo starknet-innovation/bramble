@@ -11,7 +11,7 @@ struct PortfolioEndpoints: Sendable {
     private let limits = rpcLimits()
     /// The extension's read concurrency: calls in flight at once against one endpoint.
     private static let readConcurrency = 4
-    private static let httpOK: UInt16 = 200
+    static let httpOK: UInt16 = 200
 
     /// Runs `attempt` on each verified endpoint until one returns a value; `nil` from `attempt`
     /// means "transport failure here, try the next". `nil` overall: every endpoint failed.

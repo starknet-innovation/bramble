@@ -235,3 +235,53 @@ describe("deriveArgentLegacyPublicKey", () => {
     ).rejects.toThrow("Krusty KMS result missing");
   });
 });
+
+describe("post-quantum signers (issue 1140)", () => {
+  const felts = (count: number): string[] =>
+    Array.from({ length: count }, (_, index) => `0x0${(index + 1).toString(16)}`);
+  const pqModule = (key: unknown, signature: unknown) =>
+    createModule({ pqPublicKey: () => key, signPqHash: () => signature });
+
+  test("absent when the Krusty build has no post-quantum exports", () => {
+    const kms = createKrustyKms(createModule());
+    expect(kms.derivePqPublicKey).toBeUndefined();
+    expect(kms.signPqHash).toBeUndefined();
+  });
+
+  test("absent when only one of the two exports exists", () => {
+    const kms = createKrustyKms(createModule({ pqPublicKey: () => felts(2) }));
+    expect(kms.derivePqPublicKey).toBeUndefined();
+    expect(kms.signPqHash).toBeUndefined();
+  });
+
+  test("returns canonical felts of the scheme's exact length", async () => {
+    const kms = createKrustyKms(pqModule(felts(2), felts(491)));
+    await expect(kms.derivePqPublicKey?.(MNEMONIC, 1, 0)).resolves.toEqual(["0x1", "0x2"]);
+    const signature = await kms.signPqHash?.(MNEMONIC, 1, 0, "0x5");
+    expect(signature).toHaveLength(491);
+    expect(signature?.[0]).toBe("0x1");
+  });
+
+  test("refuses a result of another scheme's length", async () => {
+    const kms = createKrustyKms(pqModule(felts(29), felts(60)));
+    await expect(kms.derivePqPublicKey?.(MNEMONIC, 1, 0)).rejects.toThrow(
+      "Krusty KMS returned an invalid post-quantum public key",
+    );
+    await expect(kms.signPqHash?.(MNEMONIC, 1, 0, "0x5")).rejects.toThrow(
+      "Krusty KMS returned an invalid post-quantum signature",
+    );
+  });
+
+  test("refuses bad inputs before calling Krusty", async () => {
+    const kms = createKrustyKms(pqModule(felts(2), felts(491)));
+    await expect(kms.derivePqPublicKey?.(MNEMONIC, 3 as 1, 0)).rejects.toThrow(
+      "Invalid post-quantum key input",
+    );
+    await expect(kms.derivePqPublicKey?.(MNEMONIC, 1, -1)).rejects.toThrow(
+      "Invalid post-quantum key input",
+    );
+    await expect(kms.signPqHash?.(MNEMONIC, 1, 0, "not a felt")).rejects.toThrow(
+      "Invalid post-quantum signing input",
+    );
+  });
+});

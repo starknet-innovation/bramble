@@ -3,7 +3,8 @@
  * workflow policy, which was at its size limit.
  *
  * CI runs on pull requests into `main` and on pushes to `main` only, never
- * re-runs on a title or body edit, and keeps `pr-guards` advisory. The heavy
+ * re-runs on a title or body edit, and keeps `pr-guards` advisory apart from
+ * one step that holds merges while `main` is red. The heavy
  * `release-validation` pipeline runs on same-repository PRs and pushes to
  * `main`, never on a fork PR's code on the self-hosted runner. A PR skips it
  * only when `changes` positively reports that no changed path can affect the
@@ -15,10 +16,11 @@
 import { forbidText, jobBody, requireText } from "./workflow-policy-text";
 
 const GITHUB_EXPRESSION = "$" + "{{";
+const RED_MAIN_STEP = "      - name: Hold merges while main is red\n";
 // The whole aggregator job, pinned: it runs even when a gate fails, and fails
 // unless every gate succeeded.
 const FAST_CHECKS_JOB = `  fast-checks:
-    if: always()
+    if: always() && github.event_name == 'pull_request'
     needs: [fast-static, fast-types, fast-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -47,23 +49,39 @@ export const ciFailures = (source: string): string[] => {
     `types: [opened, synchronize, reopened]\n    branches: [main]\n  push:\n    branches: [main]\n\n# A new push to a PR cancels its superseded run, so the self-hosted pipeline\n# does not queue stale work. Pushes to \`main\` group by commit and are never\n# cancelled: each one is the post-merge validation of what actually landed.\nconcurrency:\n  group: ci-${GITHUB_EXPRESSION} github.event.pull_request.number || github.sha }}\n  cancel-in-progress: ${GITHUB_EXPRESSION} github.event_name == 'pull_request' }}\n`,
     "CI must run on pull requests into main and on pushes to main only",
   );
-  // `fast-checks` is the required status. A skip would count as a pass, and so
-  // would a gate or the aggregator allowed to fail.
-  const jobs = ["fast-static", "fast-types", "fast-tests", "fast-checks"].map((job) =>
-    jobBody(source, job),
-  );
+  // Every fast job runs on every PR. Only the full check runs on main.
+  const gates = ["fast-static", "fast-types", "fast-tests"].map((job) => jobBody(source, job));
+  const aggregate = jobBody(source, "fast-checks");
   if (
-    jobs.slice(0, 3).some((body) => body.includes("\n    if:")) ||
-    jobs.some((body) => body.includes("continue-on-error")) ||
-    !(jobs[3] ?? "").startsWith(FAST_CHECKS_JOB)
+    gates.some(
+      (body) =>
+        !body.includes("\n    if: github.event_name == 'pull_request'\n") ||
+        body.split("\n    if:").length !== 2,
+    ) ||
+    [...gates, aggregate].some((body) => body.includes("continue-on-error")) ||
+    !aggregate.startsWith(FAST_CHECKS_JOB)
   ) {
     failures.push("fast-checks is a required gate and must never report a skip");
   }
+  // The advisory step never fails; only the red-main step after it may.
+  const [advisory = "", redMain = ""] = guards.split(RED_MAIN_STEP);
   forbidText(
     failures,
-    guards,
+    advisory,
     "setFailed",
     "pr-guards must stay advisory and never fail a pull request",
+  );
+  requireText(
+    failures,
+    redMain,
+    "last && !RED.includes(last.conclusion)) {\n              core.info(`main is green",
+    "pr-guards must hold merges while the latest push run on main failed",
+  );
+  forbidText(
+    failures,
+    redMain,
+    "pr.head.ref",
+    "pr-guards must exempt a red-main fix by its fix-main label only, never by branch name",
   );
   requireText(
     failures,
@@ -107,9 +125,9 @@ export const ciFailures = (source: string): string[] => {
   requireText(
     failures,
     changes,
-    `            const light =
-              files.length > 0 &&
-              files.length < FILE_LIST_CAP &&
+    `            const complete = files.length > 0 && files.length < FILE_LIST_CAP;
+            const light =
+              complete &&
               files.every((f) => isLight(f.filename) && isLight(f.previous_filename ?? f.filename));
             core.setOutput("heavy", light ? "false" : "true");
 `,
@@ -137,6 +155,14 @@ export const ciFailures = (source: string): string[] => {
         if: github.event_name == 'push'
 `,
     "release-validation must run the full check on every push to main",
+  );
+  requireText(
+    failures,
+    validation,
+    `      - run: bun run --filter @bramble/terminal build
+        if: github.event_name == 'push' || needs.changes.outputs.terminal != 'false'
+`,
+    "release-validation must build Terminal on main and when PR scope does not rule it out",
   );
   // E2E left pull-request CI for a local run by the author, so the push to
   // `main` is the first place CI runs it and must never lose it.

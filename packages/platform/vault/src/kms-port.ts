@@ -1,6 +1,7 @@
 /**
  * Privileged cryptographic capability required by the encrypted vault.
  */
+import type { PqScheme } from "@bramble/wallet-model/post-quantum";
 import type { StarkSignature } from "@bramble/wallet-model/signing";
 
 /** Authenticated public application data recovered inside Krusty. */
@@ -67,6 +68,30 @@ export type KmsPort = {
   readonly generateMnemonic: (wordCount?: number) => Promise<string>;
   readonly getAccountClassHashes: () => Promise<string>;
   readonly signStarkHash: (privateKey: string, messageHash: string) => Promise<StarkSignature>;
+  /**
+   * Post-quantum public key felts for `scheme` and the account's ladder index,
+   * derived inside Krusty from the phrase (never from the Stark key). Absent
+   * when the loaded Krusty build has no post-quantum signers: every caller
+   * treats absence as "quantum protection unavailable" and fails closed.
+   */
+  readonly derivePqPublicKey?: (
+    mnemonic: string,
+    scheme: PqScheme,
+    ladderIndex: number,
+    passphrase?: string,
+  ) => Promise<readonly string[]>;
+  /**
+   * Post-quantum signature felts over a Starknet hash, in the exact layout the
+   * account contract verifies (without its `[version, scheme]` header). SLH-DSA
+   * takes seconds. Absent exactly when {@link KmsPort.derivePqPublicKey} is.
+   */
+  readonly signPqHash?: (
+    mnemonic: string,
+    scheme: PqScheme,
+    ladderIndex: number,
+    messageHash: string,
+    passphrase?: string,
+  ) => Promise<readonly string[]>;
   readonly openNostrApplicationData: (
     mnemonic: string,
     addressIndex: number,

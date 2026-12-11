@@ -44,6 +44,7 @@ const preview: Preview = {
             "08 Collectibles",
             "09 Multisig",
             "10 Settings and security",
+            "11 Quantum protection",
           ],
           "Wallet UI Lab",
         ],

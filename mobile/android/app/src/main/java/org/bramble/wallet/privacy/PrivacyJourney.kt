@@ -39,6 +39,7 @@ import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.TaskList
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.portfolio.tokensChanged
 import org.bramble.wallet.refreshBalances
 import org.bramble.wallet.send.RpcEndpoint
 import org.bramble.wallet.strkFunded
@@ -82,6 +83,12 @@ suspend fun resolvePrivacyJourney(
                     PrivacyJourneyBlock(entry.blocker, journeyHint(entry.blocker))
                 }
 
+                // The core's own answers once its `CAPABILITIES` allow the write (wallet-core
+                // v0.15.0); Unsupported stands if the screen cannot be opened.
+                is PrivacyEntry.Shield, is PrivacyEntry.Activate -> {
+                    PrivacyJourneyBlock(PrivacyBlocker.UNSUPPORTED, null, opens = entry)
+                }
+
                 is PrivacyEntry.CheckDeployment -> {
                     known = reads.checkDeployment()
                     PrivacyJourneyBlock(PrivacyBlocker.SERVICE, PrivacyCopy.deploymentUnchecked)
@@ -108,10 +115,12 @@ suspend fun resolvePrivacyJourney(
  *
  * @property blocker the core's blocker for this account and network.
  * @property hint the reason line under it, or null when the blocker's own copy says it all.
+ * @property opens the core's Shield or Activate answer, when it named the screen to open.
  */
 data class PrivacyJourneyBlock(
     val blocker: PrivacyBlocker,
     val hint: String?,
+    val opens: PrivacyEntry? = null,
 )
 
 /**
@@ -136,7 +145,9 @@ suspend fun WalletStore.refreshPrivacy(quiet: Boolean = false) {
         privacy.reset()
     } else {
         privacy.retain(network, account.id)
-        privacy.refresh(walletCore, networkInfo, account.id, quiet)
+        val finished = privacy.refresh(walletCore, networkInfo, account.id, portfolio.preferences, quiet)
+        // A finished read may have tracked a privately held curated token: save and redraw Home.
+        if (finished) portfolio.tokensChanged()
     }
     portfolio.setPrivacy(privacy.reading, privacy.state)
 }
@@ -177,13 +188,30 @@ fun WalletStore.makeActivation(): Strk20Activation? {
 }
 
 /**
- * Where Unsupported means "open the shield": a token screen's Shield (whose first shield also
- * activates), or a registered account; only when the build offers shielding.
+ * The shield [stop] opens: the core's Shield answer, or Unsupported read as "open the shield" (a
+ * token screen's Shield, whose first shield also activates, or a registered account; only when
+ * the build offers shielding).
  */
-private fun WalletStore.opensShield(token: String?): Strk20Shield? =
-    makeShield(token).takeIf {
-        PrivacyWrites.capabilities.canShield &&
-            (token != null || privacy.reading == PrivacyReading.Settled(PrivacyRegistration.REGISTERED))
+private fun WalletStore.shieldFor(
+    stop: PrivacyJourneyBlock,
+    token: String?,
+): Strk20Shield? =
+    when (stop.opens) {
+        is PrivacyEntry.Shield -> {
+            makeShield(token)
+        }
+
+        null -> {
+            makeShield(token).takeIf {
+                stop.blocker == PrivacyBlocker.UNSUPPORTED &&
+                    PrivacyWrites.capabilities.canShield &&
+                    (token != null || privacy.reading == PrivacyReading.Settled(PrivacyRegistration.REGISTERED))
+            }
+        }
+
+        else -> {
+            null
+        }
     }
 
 /**
@@ -260,14 +288,14 @@ fun PrivacyJourneyScreen(
         val token = store.shieldToken
         store.shieldToken = null
         val stop = store.privacyJourney()
-        shield = store.opensShield(token).takeIf { stop.blocker == PrivacyBlocker.UNSUPPORTED }
+        shield = store.shieldFor(stop, token)
         // The core folds "activate" into Unsupported (docs/privacy.md §11): an unregistered
         // reading there is activation, offered when the build allows it.
         val started =
             store.makeActivation().takeIf {
                 shield == null &&
                     stop.blocker == PrivacyBlocker.UNSUPPORTED &&
-                    store.activates()
+                    (stop.opens is PrivacyEntry.Activate || (stop.opens == null && store.activates()))
             }
         if (started == null) {
             block = stop

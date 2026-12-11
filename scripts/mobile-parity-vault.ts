@@ -37,7 +37,7 @@ import {
   type EncryptedStore,
   isEncryptedEnvelope,
 } from "@bramble/vault/encrypted-store";
-import { isVaultV13 } from "@bramble/vault/schema";
+import { isVaultV13, isVaultV14 } from "@bramble/vault/schema";
 import { createWalletVaultService } from "@bramble/vault/service";
 import { VAULT_MIGRATION_STORE_KEY, VAULT_STORE_KEY } from "@bramble/vault/store-migration";
 import { BRAAVOS_DEPLOYMENT_CLASS_HASH } from "@bramble/wallet-model/account-families";
@@ -152,10 +152,27 @@ export type VaultParity = {
   readonly sealed: unknown;
 };
 
-/** The schema-13 vault a v14 payload came from: no `accountProvenance`, key order kept. */
+/**
+ * The schema-14 vault a v15 payload came from: v15 only adds the optional post-quantum
+ * `pqSigners` and `pqPending` (issue 1140), which mobile does not read. Throws when either holds
+ * an entry, so a fixture never drops a protected account's signer.
+ */
+export const asV14 = (payload: unknown): unknown => {
+  const { pqPending, pqSigners, ...rest } = payload as Record<string, unknown>;
+  for (const map of [pqPending, pqSigners]) {
+    if (map !== undefined && Object.keys(map as object).length > 0) {
+      throw new Error("the vault holds post-quantum signers, which schema 14 cannot carry");
+    }
+  }
+  const v14 = { ...rest, schemaVersion: 14 };
+  if (!isVaultV14(v14)) throw new Error("the v15 vault does not reduce to a valid v14 vault");
+  return v14;
+};
+
+/** The schema-13 vault a v15 payload came from: no `accountProvenance`, key order kept. */
 export const asV13 = (payload: unknown): unknown => {
   const v13 = Object.fromEntries(
-    Object.entries(payload as Record<string, unknown>)
+    Object.entries(asV14(payload) as Record<string, unknown>)
       .filter(([key]) => key !== "accountProvenance")
       .map(([key, value]) => [key, key === "schemaVersion" ? 13 : value]),
   );

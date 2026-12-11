@@ -58,6 +58,10 @@ const en = {
   "ledger.reading.title": "Reading accounts",
   "ledger.surface.copy":
     "Connecting a Ledger opens a browser tab to reach the device, and that closes this popup before the connection finishes. The side panel stays open, so Ledger works there.",
+  "ledger.surface.signCopy":
+    "Ledger signing works in the side panel. Your request is waiting there.",
+  "ledger.surface.signSwitchedCopy":
+    "Click the Bramble icon in your browser toolbar to open the side panel, then approve the request on your Ledger.",
   "ledger.surface.switch": "Switch to the side panel",
   "ledger.surface.switchFailed": "Could not switch surface",
   "ledger.surface.switchedCopy":
@@ -118,6 +122,9 @@ export const ledgerMessages = {
     "ledger.reading.title": "正在读取账户",
     "ledger.surface.copy":
       "连接 Ledger 需要打开一个浏览器标签页来访问设备，这会在连接完成前关闭此弹出窗口。侧边栏会保持打开，因此可以在侧边栏中使用 Ledger。",
+    "ledger.surface.signCopy": "Ledger 签名需在侧边栏中进行。你的请求正在那里等待。",
+    "ledger.surface.signSwitchedCopy":
+      "点击浏览器工具栏中的 Bramble 图标打开侧边栏，然后在 Ledger 上批准该请求。",
     "ledger.surface.switch": "切换到侧边栏",
     "ledger.surface.switchFailed": "无法切换显示位置",
     "ledger.surface.switchedCopy":

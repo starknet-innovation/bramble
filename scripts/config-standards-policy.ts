@@ -65,7 +65,7 @@ export const EXPECTED_DEPENDENCIES: Readonly<Record<string, string>> = {
   "@bramble/wallet-ui": "workspace:*",
   "@bramble/wallet-model": "workspace:*",
   "@bramble/wallet-protocol": "workspace:*",
-  "@starknetfoundation/krusty-kms-wasm": "3.1.0",
+  "@starknetfoundation/krusty-kms-wasm": "4.1.0",
   starknet: "10.8.0",
 };
 
@@ -111,6 +111,8 @@ export const EXPECTED_BIOME_INCLUDES = [
   "!apps/ui-lab",
   "!apps/website",
   "!bun.lock",
+  "!contracts/pq-account/.snfoundry_cache",
+  "!contracts/pq-account/target",
   "!dist",
   "!dist-firefox",
   "!mobile/.tools",
@@ -198,6 +200,8 @@ export const EXPECTED_PACKAGE_SCRIPTS: Readonly<Record<string, string>> = {
   "check:lint": "biome check .",
   "check:argent": "bun run scripts/check-argent-contracts.ts",
   "check:privacy": "bun run scripts/check-privacy-sdk.ts",
+  "check:pr":
+    "bun run check:lint && bun run check:files && bun run check:extension && bun run check:imports && bun run check:cycles && bun run check:deadcode && bun run check:types && bun run check:workspaces && bun run check:coverage",
   "check:release-version": "bun run scripts/release-version.ts",
   "check:types": "tsc --noEmit",
   // What `check` adds over the fast CI gates: the pin checks and the test suites

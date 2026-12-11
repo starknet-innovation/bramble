@@ -138,7 +138,7 @@ final class NostrMultisigBridgeTests: XCTestCase {
             try read.acceptResponse(id: request.id, body: #"{"jsonrpc":"2.0","id":\#(request.id),"result":\#(answer)}"#)
         }
         XCTAssertEqual(read.status(), .available)
-        let record = try core.addMultisig(read: read)
+        let record = try core.addMultisig(read: read, signers: nil)
         XCTAssertTrue(record.hasCurrentConfig)
         XCTAssertEqual(record.localSignerAccountIds, [account.id])
         XCTAssertEqual(try core.multisigs(network: .sepolia).map(\.id), ["SN_SEPOLIA:0x123"])

@@ -44,6 +44,7 @@ import org.bramble.wallet.design.SegmentedControl
 import org.bramble.wallet.design.ThemeChoice
 import org.bramble.wallet.design.fillPress
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.hasRecoveryPhrase
 import org.bramble.wallet.privacy.PrivacyCopy
 import org.bramble.wallet.privacy.PrivacyWrites
 import org.bramble.wallet.securityCopy
@@ -67,6 +68,8 @@ fun SettingsHubScreen(
         Text("Settings", color = skin.text, style = textStyle(BrambleTypeScale.title, BrambleWeight.bold))
         Eyebrow("Accounts & networks")
         MenuGroup {
+            MenuRow(BrambleIconName.WALLET, "Accounts & groups") { open(Flow.MANAGE_ACCOUNTS) }
+            MenuDivider()
             MenuRow(BrambleIconName.GLOBE, "Network", value = store.networkInfo.name) { open(Flow.NETWORK) }
             MenuDivider()
             MenuRow(BrambleIconName.BOOK, "Address book") { open(Flow.ADDRESS_BOOK) }
@@ -94,22 +97,7 @@ fun SettingsHubScreen(
                 open(Flow.APPEARANCE)
             }
         }
-        Eyebrow("Backup & recovery")
-        MenuGroup {
-            MenuRow(BrambleIconName.LOCK, "Reveal recovery secrets") { open(Flow.REVEAL) }
-        }
-        Eyebrow("Security")
-        MenuGroup {
-            MenuRow(
-                BrambleIconName.SHIELD,
-                BrambleCopy.securityTitle,
-                value = securityValue(store),
-            ) { open(Flow.SECURITY) }
-            MenuDivider()
-            MenuRow(BrambleIconName.LOCK_KEYHOLE, "Lock wallet", chevron = false) { store.lock() }
-            MenuDivider()
-            MenuRow(BrambleIconName.ALERT, "Remove wallet from this device", tone = skin.danger) { open(Flow.REMOVE) }
-        }
+        BackupAndSecuritySections(store, open)
         Text(
             "Bramble core ${info.coreVersion} · Krusty KMS ${info.krustyVersion}",
             color = skin.muted,
@@ -119,6 +107,42 @@ fun SettingsHubScreen(
         )
     }
 }
+
+/** "Backup & recovery" (only with a recovery phrase) and "Security", as iOS's `backupSection` and `securitySection`. */
+@Composable
+private fun BackupAndSecuritySections(
+    store: WalletStore,
+    open: (Flow) -> Unit,
+) {
+    val skin = LocalSkin.current
+    // A Ledger-only wallet has no phrase to reveal, so it has no backup section.
+    if (store.hasRecoveryPhrase) {
+        Eyebrow("Backup & recovery")
+        MenuGroup {
+            MenuRow(BrambleIconName.LOCK, "Reveal recovery secrets", hint = PASSPHRASE_FIRST) { open(Flow.REVEAL) }
+        }
+    }
+    Eyebrow("Security")
+    MenuGroup {
+        MenuRow(
+            BrambleIconName.SHIELD,
+            BrambleCopy.securityTitle,
+            value = securityValue(store),
+        ) { open(Flow.SECURITY) }
+        MenuDivider()
+        MenuRow(BrambleIconName.LOCK_KEYHOLE, "Lock wallet", chevron = false) { store.lock() }
+        MenuDivider()
+        MenuRow(
+            BrambleIconName.ALERT,
+            "Remove wallet from this device",
+            tone = skin.danger,
+            hint = PASSPHRASE_FIRST,
+        ) { open(Flow.REMOVE) }
+    }
+}
+
+/** The spoken hint on the rows whose screen re-asks for the vault passphrase. */
+private const val PASSPHRASE_FIRST = "Asks for your passphrase first"
 
 /** The Security row's value: "Fingerprint on" or "Passphrase only". */
 private fun securityValue(store: WalletStore): String =

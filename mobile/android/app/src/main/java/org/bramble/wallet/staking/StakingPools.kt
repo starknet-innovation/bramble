@@ -40,11 +40,13 @@ import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.errors.friendlyError
+import org.bramble.wallet.send.CopyableMessage
 import org.bramble.wallet.send.CostBox
 import org.bramble.wallet.send.Outcome
 import org.bramble.wallet.send.ReceiptCard
 import org.bramble.wallet.send.RisksPanel
 import org.bramble.wallet.send.SendCopy
+import org.bramble.wallet.send.TransactionHash
 import org.bramble.wallet.send.reviewCost
 
 /** Starts an action on a row: the action, the row, and the amount typed (stake and unstake). */
@@ -241,7 +243,10 @@ private fun ActionReview(model: StakingActionModel) {
     ) { scope.launch { model.confirm() } }
 }
 
-/** Submitted (Activity follows it) or failed (the reason, and the hash if one exists). */
+/**
+ * Submitted (Activity follows it) or failed (the reason with its copy control, then the hash if
+ * one exists), as iOS `StakingActionView`'s `SendOutcomeLayout`.
+ */
 @Composable
 private fun ActionOutcome(
     store: WalletStore,
@@ -255,8 +260,15 @@ private fun ActionOutcome(
         if (submitted) BrambleIconName.CHECK else BrambleIconName.ALERT,
         if (submitted) skin.positive else skin.danger,
         if (submitted) StakingCopy.reviewSubmitted else StakingCopy.reviewFailed,
-        message = if (submitted) StakingCopy.reviewSubmittedFollow else model.message,
-        detail = { ReceiptCard(store, summary = null, hash = model.hash) },
+        message = StakingCopy.reviewSubmittedFollow.takeIf { submitted },
+        detail = {
+            if (submitted) {
+                ReceiptCard(store, summary = null, hash = model.hash)
+            } else {
+                model.message?.let { CopyableMessage(store, it, SendCopy.copyError) }
+                model.hash?.let { TransactionHash(store, it) }
+            }
+        },
     ) {
         PillButton(SendCopy.viewActivity, icon = BrambleIconName.ACTIVITY) {
             close()

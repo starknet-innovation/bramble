@@ -84,7 +84,8 @@ enum MultisigTxText {
     /// be read also is, offers nothing to sign or submit, only the current signers, as the
     /// extension's card; `.reading` offers nothing yet. A stale card offers "Update network fee"
     /// (or "Continue fee-updated transaction" once `hasReplacement`, "Create current transaction"
-    /// while short of the threshold) and, when fully signed, the unchanged-fee retry beside it.
+    /// while short of the threshold) and, when fully signed, the unchanged-fee retry beside it; one
+    /// the chain rejected or reverted (`staleOutcome`) offers only "Propose again", never a retry.
     /// `isReplacement` (a fee-updated version of a stale one) says its approvals start again.
     static func action(
         _ intent: MultisigIntent,
@@ -121,6 +122,9 @@ enum MultisigTxText {
         case .ready:
             return (.submit, nil)
 
+        case .stale where intent.staleOutcome != nil:
+            return settledStaleAction(intent, hasReplacement: hasReplacement)
+
         case .stale:
             let full = intent.signedPublicKeys.count == Int(intent.threshold)
             // Only a fee refusal at an unmoved nonce reads as refused; anything else may have
@@ -147,6 +151,34 @@ enum MultisigTxText {
         case .submitted, .accepted, .rejected:
             return (.nothing, MultisigCopy.noteNothingLeft)
         }
+    }
+
+    /// `settledStaleAction`: a stale version whose own hash the chain answered for (rejected, so
+    /// never included, or reverted, spending its nonce and fee). It is never retried as signed;
+    /// its calls go out again only as a new proposal collecting fresh approvals.
+    private static func settledStaleAction(_ intent: MultisigIntent, hasReplacement: Bool) -> (IntentAction, String?) {
+        let lead = switch intent.staleOutcome {
+        case .reverted:
+            MultisigCopy.staleReverted
+
+        case .rejected:
+            MultisigCopy.staleNotSentOther
+
+        default:
+            MultisigCopy.staleNotSent
+        }
+        let note = fill(hasReplacement ? MultisigCopy.noteContinueNewProposal : MultisigCopy.noteProposeAgain, [
+            "lead": lead,
+            "fresh": freshApprovals(intent.threshold)
+        ])
+        let label = hasReplacement ? MultisigCopy.actionContinueNewProposal : MultisigCopy.actionProposeAgain
+        return (.updateFee(label: label, retry: false), note)
+    }
+
+    /// The notice once a stale card's version opens: "Ready to review." after "Propose again" (a
+    /// version the chain answered for), else the fee-updated one (`data-ms-propose-again`).
+    static func updatedNotice(_ stale: MultisigIntent) -> String {
+        stale.staleOutcome == nil ? MultisigCopy.intentsFeeUpdatedReady : MultisigCopy.intentsReadyToReview
     }
 
     /// What a stale card says first about why it went stale.
@@ -313,7 +345,8 @@ enum SignerCheck: Equatable {
 }
 
 /// The one action an intent card offers. `updateFee` is a stale card's: proposing its calls again
-/// at the current fee under `label`, with the unchanged-fee retry beside it when `retry`.
+/// at the current fee under `label`, with the unchanged-fee retry beside it when `retry` (never for
+/// a version the chain rejected or reverted, whose label is "Propose again").
 enum IntentAction: Equatable {
     case sign, submit, copyPackage, reviewSigners, nothing
     case updateFee(label: String, retry: Bool)

@@ -23,15 +23,17 @@ sandboxes:
 Without the package and vendored outputs, `check:krusty`, `check:argent`, `check:privacy`, and `build` fail;
 that is expected offline. Run the rest of the gates and say so.
 
-Contributors can enable the local hooks — a pre-push hook running the
-offline-fast checks (types, lint, file/config standards, extension manifest,
-unit tests):
+Run the offline PR checks locally with `bun run check:pr`. To run them
+automatically before each push, opt in after installing dependencies:
 
 ```bash
-git config core.hooksPath .githooks
+git config --local core.hooksPath .githooks
 ```
 
-Bypass a single commit or push with `--no-verify`.
+Use `git push --no-verify` to skip the hook once. Set your previous
+`core.hooksPath` again to restore custom hooks, or use
+`git config --local --unset core.hooksPath` to remove this setting. The full
+checks below still apply before opening a PR.
 
 ## Required Gates
 

@@ -80,6 +80,9 @@ final class MockNode: RpcTransport, @unchecked Sendable {
     var deployed = true
     var failEstimate = false
     var failWrites = false
+    /// When set, every write is answered with this non-200 HTTP status and body, as the production
+    /// transport reports one (`RpcTransportFailure.refusedWrite`).
+    var refuseWrites: (status: UInt16, body: String)?
     var unreachable: Set<URL> = []
     var wrongChain: Set<URL> = []
     /// The chain every endpoint not in `wrongChain` proves: Sepolia unless a test sends on Mainnet.
@@ -106,6 +109,9 @@ final class MockNode: RpcTransport, @unchecked Sendable {
         lock.withLock { _posts.append(Post(url: url, method: method, write: write)) }
         if unreachable.contains(url) { throw RpcTransportFailure.unreachable }
         if write, failWrites { throw RpcTransportFailure.unreachable }
+        if write, let refusal = refuseWrites {
+            throw RpcTransportFailure.refusedWrite(status: refusal.status, body: refusal.body)
+        }
         if write, let onWrite { await onWrite() }
         if method == "starknet_call", let onCall { await onCall() }
         if method == "starknet_estimateFee", let onEstimate { await onEstimate() }

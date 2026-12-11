@@ -11,6 +11,10 @@ import { routeFor, type ValueBucket } from "@bramble/transactions/send-routes";
 import {
   PRIVACY_DEPLOY_REQUIRED,
   PRIVACY_FUNDS_REQUIRED,
+  PRIVACY_OTHER_WALLET,
+  PRIVACY_OTHER_WALLET_ACTION,
+  PRIVACY_OTHER_WALLET_NEXT,
+  PRIVACY_REGISTRATION_UNCHECKED,
 } from "@bramble/wallet-protocol/privacy-blocker";
 import { t, type UiMessageKey } from "../packages/presentation/wallet-ui/src/i18n/messages";
 import type { WalletStatus } from "../packages/presentation/wallet-ui/src/popup/responses/responses";
@@ -179,6 +183,9 @@ export const computePrivacyCopy = (gates: {
     heroShielded: pick(hero, /<p class="hero-stale">[\s\S]*?<span>([^<]*)<\/span>/),
     lineDiscovering: rowLine("loading"),
     lineUnavailable: rowLine("failed"),
+    otherWallet: PRIVACY_OTHER_WALLET,
+    otherWalletAction: PRIVACY_OTHER_WALLET_ACTION,
+    otherWalletNext: PRIVACY_OTHER_WALLET_NEXT,
     noticeDeployFirstBody: deployBody ?? "",
     noticeFundFirstBody: fundBody ?? "",
     noticeRegisterAction: registerAction ?? "",
@@ -195,6 +202,7 @@ export const computePrivacyCopy = (gates: {
       registeredHome,
       /<span class="token-breakdown-label">(Public balance)<\/span>/,
     ),
+    registrationUnchecked: PRIVACY_REGISTRATION_UNCHECKED,
     registerToStart: pick(
       rowHtml("unregistered"),
       /token-breakdown-register[\s\S]*?<\/span>\s*<span>([^<]*)<\/span>/,
@@ -265,6 +273,7 @@ const WRITE_KEYS: Readonly<Record<string, UiMessageKey>> = {
   liveness: "privacy.liveness",
   phaseBuildingProofRequest: "privacy.phase.buildingProofRequest",
   phaseProving: "privacy.phase.proving",
+  phaseRelayingPrivately: "privacy.phase.relayingPrivately",
   phaseStarting: "privacy.phase.starting",
   phaseWaitingPoolMaturity: "privacy.phase.waitingPoolMaturity",
   progressLine: "privacy.progress.line",
@@ -279,6 +288,7 @@ const WRITE_KEYS: Readonly<Record<string, UiMessageKey>> = {
   reviewMaxFee: "review.privacy.maxFee",
   reviewNetwork: "review.privacy.network",
   reviewOutcome: "review.privacy.outcome",
+  reviewOutcomeWithPoolFee: "review.privacy.outcomeWithPoolFee",
   reviewPoolFee: "review.privacy.poolFee",
   reviewPoolFeeValue: "review.privacy.poolFeeValue",
   reviewPool: "review.privacy.pool",

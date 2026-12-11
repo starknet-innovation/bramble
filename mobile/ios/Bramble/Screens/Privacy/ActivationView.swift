@@ -110,6 +110,9 @@ struct ActivationView: View {
 
         case .proving:
             PrivacyCopy.phaseProving
+
+        case .relayingPrivately:
+            PrivacyCopy.phaseRelayingPrivately
         }
         let seconds = max(0, Int(elapsed))
         let minute = 60
@@ -148,7 +151,7 @@ private struct ActivationReviewView: View {
             }
             VStack(alignment: .leading, spacing: BrambleSpace.xs) {
                 Eyebrow(text: PrivacyCopy.reviewWhatWillHappen)
-                Text(PrivacyCopy.reviewOutcome)
+                Text(review.poolFee == nil ? PrivacyCopy.reviewOutcome : PrivacyCopy.reviewOutcomeWithPoolFee)
                     .brambleText(BrambleTypeScale.body)
             }
             Text(PrivacyCopy.reviewRegistrationPublic)
@@ -171,10 +174,15 @@ private struct ActivationReviewView: View {
     }
 
     private var cost: [SendReceipt.Row] {
-        [
-            SendReceipt.Row(PrivacyCopy.reviewMaxFee, review.maxFee ?? PrivacyCopy.reviewUnavailable),
-            SendReceipt.Row(PrivacyCopy.reviewSubmission, PrivacyCopy.reviewPublicAccountTransaction)
-        ]
+        var rows = [SendReceipt.Row(PrivacyCopy.reviewMaxFee, review.maxFee ?? PrivacyCopy.reviewUnavailable)]
+        if let poolFee = review.poolFee {
+            rows.append(.init(
+                PrivacyCopy.reviewPoolFee,
+                PrivacyCopy.reviewPoolFeeValue.replacingOccurrences(of: "{amount}", with: poolFee)
+            ))
+        }
+        rows.append(.init(PrivacyCopy.reviewSubmission, PrivacyCopy.reviewPublicAccountTransaction))
+        return rows
     }
 
     private var technical: [SendReceipt.Row] {

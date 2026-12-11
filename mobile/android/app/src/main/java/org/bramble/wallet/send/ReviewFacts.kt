@@ -7,6 +7,7 @@ import org.bramble.core.GaslessOffer
 import org.bramble.core.ReviewFlag
 import org.bramble.core.TransferReview
 import org.bramble.core.formatTokenAmount
+import org.bramble.core.networkRejectionMessage
 import java.math.BigInteger
 
 // What the Send review's confirm face says beyond its facts list, as the extension's
@@ -72,16 +73,19 @@ sealed interface ReviewCost {
  * The Cost box for [review]. A first send quotes one combined figure, the transaction plus the
  * deployment ([total], `sumFeeEstimates` then `formatFeeEstimate`), with the deployment's share
  * under it; a pair [total] cannot add (unlike units) fails closed as "both fees" rather than
- * quoting half the cost.
+ * quoting half the cost. A fee the node refused (`feeRejection`, audit A12) reads as the core's
+ * network-rejection sentence ([reject]) instead of the generic failure; node text, never logged.
  */
 fun reviewCost(
     review: TransferReview,
+    reject: (String) -> String = ::networkRejectionMessage,
     total: (FeeAmount, FeeAmount) -> String? = ::feeTotal,
 ): ReviewCost {
     val fee = review.fee
     val deployment = review.deploymentFee
     val shortfall = review.affordability == FeeAffordability.INSUFFICIENT
     val combined = if (fee != null && deployment != null) total(fee, deployment) else null
+    val rejection = review.feeRejection?.let(reject)
     return when {
         review.requiresDeployment && deployment != null && combined != null -> {
             ReviewCost.Figure(
@@ -92,7 +96,7 @@ fun reviewCost(
         }
 
         review.requiresDeployment -> {
-            ReviewCost.Failed(SendCopy.feesFailed)
+            ReviewCost.Failed(rejection ?: SendCopy.feesFailed)
         }
 
         fee != null -> {
@@ -100,7 +104,7 @@ fun reviewCost(
         }
 
         else -> {
-            ReviewCost.Failed(SendCopy.feeFailed)
+            ReviewCost.Failed(rejection ?: SendCopy.feeFailed)
         }
     }
 }

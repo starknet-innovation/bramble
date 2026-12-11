@@ -191,6 +191,12 @@ private final class HandedOffSession: Strk20SpendSessionProtocol, @unchecked Sen
         return .submitted(transactionHash: "0xabc")
     }
 
+    func progress() -> Strk20Progress? { nil }
+
+    func confirmMultisig() throws -> Strk20CallSetPreparation {
+        throw Strk20SpendError.ReviewChanged
+    }
+
     func confirm(unixMs _: UInt64) -> Strk20SpendStep {
         .relayExecute(
             id: 1,

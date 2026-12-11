@@ -220,6 +220,7 @@ describe("dapp invoke from an undeployed account (issue 851)", () => {
         calls: [{ calldata: [], contractAddress: "0x123", entrypoint: "apply_actions" }],
         preferences: defaultWalletPreferences(),
         proof: {} as Strk20Proof,
+        gaslessSigning: async () => "stark",
         signer: () => async () => ({ publicKey: invokeAccount.publicKeyX, r: "0x1", s: "0x2" }),
       },
     );

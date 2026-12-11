@@ -142,6 +142,7 @@ const mountRuntime = (
       signatureReports += 1;
     },
     status: () => status,
+    switchToSidePanel: () => Promise.resolve(),
     wallet: {
       completeLedgerSign: (outcome) => {
         reports.push(outcome);
