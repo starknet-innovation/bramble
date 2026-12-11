@@ -13,6 +13,11 @@ final class ActivityBackfillTests: XCTestCase {
         let core = try unlockedCore(in: dir)
         let node = MockNode()
         let store = WalletStore(core: core, rpc: RpcClient(transport: node))
+        // MockNode answers as Sepolia; the store restores the last saved network, which a fresh
+        // simulator leaves at Mainnet.
+        let previous = store.network
+        store.network = .sepolia
+        defer { store.network = previous }
         let account = try ozRecord(core, store.network)
         let now = UInt64((Date().timeIntervalSince1970 * 1_000).rounded(.down))
         let hash = "0xb001"
