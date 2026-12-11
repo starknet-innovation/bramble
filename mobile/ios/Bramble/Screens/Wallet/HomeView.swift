@@ -7,6 +7,7 @@ import SwiftUI
 /// account: the first send deploys it, and Settings › This account opens Deploy account.
 struct HomeView: View {
     @Environment(WalletStore.self) private var store
+    @Environment(FeatureFlagStore.self) private var flags
     let receive: () -> Void
     let open: (WalletShell.Flow) -> Void
     var send: () -> Void = { /* No action unless the shell wires the send flow. */ }
@@ -27,7 +28,10 @@ struct HomeView: View {
             }
             HomeActionLayout {
                 ActionTile(title: "Send", icon: .send, action: send).disabled(store.account == nil)
-                ActionTile(title: SwapCopy.homeAction, icon: .swap, action: swap).disabled(store.account == nil)
+                // Hidden while the remote `swap.enabled` kill switch is on for this network.
+                if flags.enabled(FeatureFlagStore.swap, on: store.network) {
+                    ActionTile(title: SwapCopy.homeAction, icon: .swap, action: swap).disabled(store.account == nil)
+                }
                 ActionTile(title: "Receive", icon: .qrCode, action: receive)
                 ShieldActionTile(journey: privacy)
             }

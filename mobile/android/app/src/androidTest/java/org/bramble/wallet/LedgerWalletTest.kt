@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.runBlocking
 import org.bramble.core.AccountFamily
+import org.bramble.core.FeatureFlags
 import org.bramble.core.LedgerAccountRequest
 import org.bramble.core.LedgerKey
 import org.bramble.core.LedgerScheme
@@ -111,7 +112,15 @@ class LedgerWalletTest {
             runBlocking(Dispatchers.Main) {
                 WalletCore(directory.absolutePath, DeviceClock(context.contentResolver)).use { core ->
                     val prefs = context.getSharedPreferences(id, 0)
-                    val store = WalletStore(core, prefs, BiometricVault(context), scope, File(directory, "portfolio"))
+                    val store =
+                        WalletStore(
+                            core,
+                            prefs,
+                            BiometricVault(context),
+                            scope,
+                            File(directory, "portfolio"),
+                            FeatureFlags(directory.absolutePath),
+                        )
                     // Add on Sepolia while Home is on Mainnet, so Home has no balances to refresh.
                     store.network = NetworkId.MAINNET
                     store.block()

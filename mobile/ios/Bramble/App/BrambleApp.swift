@@ -6,6 +6,7 @@ struct BrambleApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var delegate
     @Environment(\.scenePhase) private var phase
     @State private var store: WalletStore
+    @State private var flags: FeatureFlagStore
 
     init() {
         #if DEBUG
@@ -24,7 +25,15 @@ struct BrambleApp: App {
         do { core = try WalletCore(dataDir: directory.path, clock: DeviceClock()) } catch {
             preconditionFailure("wallet core could not be opened: \(error)")
         }
-        _store = State(initialValue: WalletStore(core: core))
+        let walletStore = WalletStore(core: core)
+        _store = State(initialValue: walletStore)
+        _flags = State(
+            initialValue: FeatureFlagStore(
+                flags: FeatureFlags(dataDir: directory.path),
+                transport: walletStore.portfolio.transport,
+                clock: walletStore.portfolio.clock
+            )
+        )
     }
 
     var body: some Scene {
@@ -32,6 +41,7 @@ struct BrambleApp: App {
             SkinProvider {
                 RootView()
                     .environment(store)
+                    .environment(flags)
                     // Covers the app-switcher snapshot so a phrase or balance never lands in it.
                     .overlay { if phase != .active { PrivacyCover() } }
             }
@@ -42,6 +52,11 @@ struct BrambleApp: App {
                 if next == .background { store.lock() }
                 // Coming back: biometric enrolment and the idle deadline are re-checked.
                 if next == .active { store.sceneBecameActive() }
+            }
+            // Remote flags refresh on entering the foreground and every 30 minutes there; leaving
+            // for the background cancels the loop.
+            .task(id: phase == .background) {
+                if phase != .background { await flags.whileForeground() }
             }
         }
     }
