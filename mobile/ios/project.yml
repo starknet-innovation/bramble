@@ -85,6 +85,9 @@ targets:
       - path: BrambleTests
       - path: ../core/tests/fixtures/extension-parity.json
         buildPhase: resources
+      # The recovery model replays the extension's recorded recovery reviews.
+      - path: ../core/tests/fixtures/extension-account-recovery.jsonl
+        buildPhase: resources
       # The send tests reach the app's send model through `@testable import Bramble` and replay
       # the same transaction fixture as the Rust suite.
       - path: ../core/tests/fixtures/extension-transactions-wire.json

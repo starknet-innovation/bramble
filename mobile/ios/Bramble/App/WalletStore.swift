@@ -58,6 +58,10 @@ final class WalletStore {
     @ObservationIgnored private var idleTimer: Task<Void, Never>?
     /// The core's judgement of the selected account's deployment, for the privacy gates.
     var deployment: DeploymentState = .unknown
+    /// Home's read-only verdict and the account it was read for (WalletStore+Recovery.swift).
+    var signability: (accountId: String, verdict: Signability)?
+    /// Home's recovery action, held here so a submission outlives Home (`RecoveryNoticeView`).
+    var recovery: RecoveryFlowModel?
     /// Open transfer plans, closed on lock (defence in depth: the core refuses them anyway).
     var nftGallery: AccountNftGallery?
     var plans: [TransferPlan] = []
@@ -216,6 +220,8 @@ final class WalletStore {
         LedgerSigner.shared.close()
         observedAtMs = [:]
         deployment = .unknown
+        signability = nil
+        recovery = nil
         core.lock()
         refreshPageAccounts()
         refreshSecurity()
@@ -446,26 +452,6 @@ func describe(_ error: Error) -> String {
     default:
         "Something went wrong. Try again."
     }
-}
-
-/// Unit sizes for the throttle countdown.
-private enum ThrottleClock {
-    static let millisecondsPerSecond: UInt64 = 1_000
-    static let secondsPerMinute = 60
-    static let secondsPerHour = 3_600
-}
-
-/// "Too many attempts. Try again in 1:59." for a remaining delay.
-func throttledText(ms milliseconds: UInt64) -> String {
-    // Rounds up, so a partial second still shows as one.
-    let perSecond = ThrottleClock.millisecondsPerSecond
-    let seconds = Int((milliseconds + perSecond - 1) / perSecond)
-    let minute = ThrottleClock.secondsPerMinute, hour = ThrottleClock.secondsPerHour
-    let clockSeconds = String(format: "%02d", seconds % minute)
-    let time = seconds >= hour
-        ? "\(seconds / hour):\(String(format: "%02d", seconds % hour / minute)):\(clockSeconds)"
-        : "\(seconds / minute):\(clockSeconds)"
-    return BrambleCopy.throttled.replacingOccurrences(of: "{time}", with: time)
 }
 
 extension WalletStore {

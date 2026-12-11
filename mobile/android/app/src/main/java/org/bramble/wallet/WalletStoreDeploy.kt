@@ -60,6 +60,7 @@ suspend fun WalletStore.refreshSendState(ticket: Long = session.ticket()) {
     val judged = rpc.deploymentState(account.address, network)
     if (session.isCurrent(ticket) && activeRecord?.id == account.id) {
         deployment = judged
+        refreshSignability(account, network, ticket)
         settlePendingActivity(account.id, network, ticket)
     }
 }

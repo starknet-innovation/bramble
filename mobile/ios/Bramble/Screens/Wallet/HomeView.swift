@@ -2,9 +2,12 @@ import SwiftUI
 
 /// `homeView()` from `portfolio/home-view.ts`: hero total, the four major actions, and the token
 /// list (`PortfolioHeroView`, `PortfolioTokens`: prices, tracked tokens, balances and their states
-/// all from the core, read once through the portfolio store), and the extension's notice for a
-/// pre-fix Ready key (`ReadyKeyNotice`). Home no longer flags an undeployed
-/// account: the first send deploys it, and Settings › This account opens Deploy account.
+/// all from the core, read once through the portfolio store), the read-only flag and its recovery
+/// action (`RecoveryNoticeView`, `readOnlyNotice`), and the extension's notice for a pre-fix Ready
+/// key (`ReadyKeyNotice`). A read-only account greys Send and Swap, and Shield unless it is an
+/// undeployed Braavos account. Home flags an undeployed account only when it is a Braavos one
+/// ("Not deployed"); any other's first send deploys it, and Settings › This account opens Deploy
+/// account.
 struct HomeView: View {
     @Environment(WalletStore.self) private var store
     @Environment(FeatureFlagStore.self) private var flags
@@ -18,19 +21,22 @@ struct HomeView: View {
         VStack(alignment: .leading, spacing: BrambleMetrics.Screen.gap) {
             PortfolioHeroView()
             ShieldedHeroLabel()
+            RecoveryNoticeView()
             if ReadyKeyNotice.shows(for: store.activeRecord) {
                 Callout(
                     icon: .alert,
                     title: ReadyKeyNotice.title,
                     message: ReadyKeyNotice.body,
-                    action: (ReadyKeyNotice.moveFunds, send)
+                    // `canMoveFunds`: no Move funds while the account is read-only.
+                    action: store.readOnly ? nil : (ReadyKeyNotice.moveFunds, send)
                 )
             }
             HomeActionLayout {
-                ActionTile(title: "Send", icon: .send, action: send).disabled(store.account == nil)
+                ActionTile(title: "Send", icon: .send, action: send).disabled(store.account == nil || store.readOnly)
                 // Hidden while the remote `swap.enabled` kill switch is on for this network.
                 if flags.enabled(FeatureFlagStore.swap, on: store.network) {
-                    ActionTile(title: SwapCopy.homeAction, icon: .swap, action: swap).disabled(store.account == nil)
+                    ActionTile(title: SwapCopy.homeAction, icon: .swap, action: swap)
+                        .disabled(store.account == nil || store.readOnly)
                 }
                 ActionTile(title: "Receive", icon: .qrCode, action: receive)
                 ShieldActionTile(journey: privacy)
@@ -43,6 +49,10 @@ struct HomeView: View {
                 }
             }
         }
+        .onChange(of: store.activeSignability) { RecoveryNoticeView.drop(&store.recovery) }
+        .onChange(of: store.activeRecord?.id) { RecoveryNoticeView.drop(&store.recovery) }
+        .onChange(of: store.network) { RecoveryNoticeView.drop(&store.recovery) }
+        .onDisappear { RecoveryNoticeView.drop(&store.recovery) }
     }
 }
 

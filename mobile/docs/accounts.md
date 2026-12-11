@@ -267,6 +267,10 @@ standalone deployment on both networks; 0.3.0 and 0.3.1 upgraded to 0.4.0) and e
 `BrambleTests/ReadyTransferBridgeTests.swift` replay it request by request and require the same
 bodies, signature arrays and hashes; `bun run check` fails when the fixture drifts.
 
+### 2.7b Read-only flag and second-factor recovery (audit A14)
+
+See [recovery.md](recovery.md).
+
 ### 2.8 Copy affordance (new `DesignSystem/CopyButton.swift`, `App/Clipboard.swift`)
 
 - **SCOPE.md amendment (made in this workstream):** the clipboard line changes from "Addresses

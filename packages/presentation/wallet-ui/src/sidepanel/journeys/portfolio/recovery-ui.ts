@@ -21,6 +21,12 @@ import { buildRecoveryConfirm } from "./recovery-view";
 /** How long an armed confirmation stays up before it resets to the flag. */
 export const RECOVERY_CONFIRM_TTL_MS = 60_000;
 
+/** Toast when the recovery review can't be fetched (the error's own detail wins when it has one). */
+export const RECOVERY_REVIEW_FAILED = "Couldn't review the recovery. Try again.";
+
+/** Toast when the recovery submission fails (the error's own detail wins when it has one). */
+export const RECOVERY_SUBMIT_FAILED = "Couldn't start recovery. Try again.";
+
 /** Timer seam so the expiry is testable without waiting a minute. */
 export type RecoveryTimers = {
   readonly clear: (handle: ReturnType<typeof setTimeout>) => void;
@@ -85,7 +91,7 @@ export const bindRecoverAccount = (
         : deps.wallet.recoverBraavosAccount(review));
       showToast(submittedCopy(kind, review), "success", body);
     } catch (error) {
-      showToast(errorDetails(error, "Couldn't start recovery. Try again."), "error", body);
+      showToast(errorDetails(error, RECOVERY_SUBMIT_FAILED), "error", body);
     }
     // Whatever happened, the panel is spent: a retry starts from a new review,
     // and the forced refresh re-reads the chain's recovery state.
@@ -102,7 +108,7 @@ export const bindRecoverAccount = (
           : await deps.wallet.reviewBraavosRecovery();
     } catch (error) {
       buttonBusy(button, false);
-      showToast(errorDetails(error, "Couldn't review the recovery. Try again."), "error", button);
+      showToast(errorDetails(error, RECOVERY_REVIEW_FAILED), "error", button);
       return;
     }
     // A re-render while the review was in flight has replaced this flag; a

@@ -51,6 +51,9 @@ const INVARIANT = /\binvariant\(\s*[^,]+,\s*(["`])((?:(?!\1)[^\\]|\\.)*)\1/g;
 // `errorDetails`, `errorLine`, or `errorMessage` (errors audit F6).
 const FALLBACK =
   /\b(?:responseError|errorText|errorDetails|errorLine|errorMessage)\(\s*[^,()]+(?:\([^()]*\))?\s*,\s*(["`])((?:(?!\1)[^\\]|\\.)*)\1/g;
+// The same fallback passed as a named string constant (`errorDetails(e, RECOVERY_REVIEW_FAILED)`).
+const FALLBACK_CONSTANT =
+  /\b(?:responseError|errorText|errorDetails|errorLine|errorMessage)\(\s*[^,()]+(?:\([^()]*\))?\s*,\s*([A-Z][A-Z0-9_]+)\s*[,)]/g;
 // A curated privacy prerequisite's sentence: `new PrivacyBlockerError(kind, "…")`.
 const BLOCKER = /new\s+PrivacyBlockerError\(\s*[^,]+,\s*(["`])((?:(?!\1)[^\\]|\\.)*)\1/g;
 // Literals that open with a guard prefix passed through a helper.
@@ -125,6 +128,12 @@ const resolver = (sources: readonly (readonly [string, string])[]) => {
   return { constants, resolve };
 };
 
+// Names of string constants passed as a reply's `error:` or as a fallback.
+const namedConstants = (src: string): readonly string[] =>
+  [...src.matchAll(REPLY_CONSTANT), ...src.matchAll(FALLBACK_CONSTANT)].flatMap((match) =>
+    match[1] ? [match[1]] : [],
+  );
+
 /**
  * Every distinct message the wallet's own code throws, replies with, or (in
  * REFUSAL_SOURCES) returns under `dirs`, with one file that mints it. A
@@ -153,9 +162,7 @@ export const thrownMessages = (dirs: readonly string[]): readonly ThrownMessage[
       for (const match of src.matchAll(pattern)) add(match[group], file);
     }
     for (const text of catalogFallbacks(src)) add(text, file);
-    for (const match of src.matchAll(REPLY_CONSTANT)) {
-      if (match[1]) add(constants.get(match[1]), file);
-    }
+    for (const name of namedConstants(src)) add(constants.get(name), file);
     if (REFUSAL_SOURCES.includes(file)) {
       // A refusal is a sentence; a one-word branch here is data ("route").
       for (const match of src.matchAll(RETURNED)) {

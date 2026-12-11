@@ -43,6 +43,7 @@ private suspend fun WalletStore.refreshAfterDappSwitch(ticket: Long) {
     portfolio.lock()
     network = active.network
     deployment = DeploymentState.UNKNOWN
+    signability = null
     prefs.edit().putString(NetworkPreference.KEY, NetworkPreference.stored(network)).apply()
     reloadAccounts(ticket, ensure = false)
     scheduleIdleLock()
