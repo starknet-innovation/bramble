@@ -58,11 +58,26 @@ const ownPhraseWallet = (
     readonly imports?: RecoverVaultAccountsInput[];
     readonly mnemonic?: string | null;
     readonly onPreview?: (input: AccountDerivationInput) => void;
+    readonly onPqPreview?: (accountIndex: number) => void;
   } = {},
 ) => {
   const base = createWallet();
   return {
     ...base,
+    ...(options.onPqPreview
+      ? {
+          async previewPqAccount(input: { readonly accountIndex: number }) {
+            options.onPqPreview?.(input.accountIndex);
+            const plain = recoveryAccountFor({
+              accountContractType: "openzeppelin",
+              accountIndex: input.accountIndex,
+              mnemonic: ownPhrase,
+              networkId: "SN_MAIN",
+            });
+            return { account: plain, publicKey: ["0x1"] };
+          },
+        }
+      : {}),
     async importSeedAccounts(input: RecoverVaultAccountsInput) {
       options.imports?.push(input);
       return [account];
@@ -186,6 +201,27 @@ describe("wallet.discoverOwnAccounts routing", () => {
     // Without the abort the walk would go on to derive indices 1..3 from the phrase.
     expect([...indices]).toEqual([0]);
     await expect(recoveryDiscovery.read()).resolves.toBeNull();
+  });
+
+  test("a lock during an index's plain reads stops its protected reads (issue 1126)", async () => {
+    const session = unlocked();
+    const pqPreviews: number[] = [];
+    let previews = 0;
+    const handler = createMessageHandler(
+      ownPhraseWallet({
+        onPqPreview: (accountIndex) => pqPreviews.push(accountIndex),
+        onPreview: () => {
+          previews += 1;
+          // The fingerprint preview comes first; lock on the walk's first shape.
+          if (previews === 2) session.lock();
+        },
+      }),
+      testExtension,
+      { runtimeRpc: quietRpc, session },
+    );
+    await expect(handler(discoverMessage, sender)).resolves.toEqual({ error: "wallet locked" });
+    expect(previews).toBeGreaterThan(2);
+    expect(pqPreviews).toEqual([]);
   });
 });
 

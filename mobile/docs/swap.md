@@ -24,6 +24,8 @@ never builds, edits or forwards a call. A refusal ends that `TokenSwap`; the nex
 iOS `Screens/Swap/SwapView.swift` and `SwapReviewSection.swift` over `Swap/SwapFlowModel.swift`;
 Android `swap/SwapScreen.kt` over `swap/SwapFlowModel.kt`. Entry points, as the extension's: the
 Home action row (opens ETH → STRK) and a token's screen (sells that token, `swapPresetPair`).
+Both are hidden while the remote `swap.enabled` flag reads off for the selected network
+(`FeatureFlagStore`, a kill-only switch that is bundled on; see SCOPE.md's Network bullet).
 
 - **Edit.** Sell panel (amount, Max, token menu), flip, Buy panel (the quoted amount), the rate and
   "Fee ≈ $…", Refresh quote, and Review swap. A quote is asked for 350 ms after the last edit
