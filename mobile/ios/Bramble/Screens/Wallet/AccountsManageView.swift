@@ -3,7 +3,7 @@ import SwiftUI
 
 /// "Accounts & groups" (`accountFlow` in `flows.ts`): pick an account (each row with its inline
 /// address copy and Hide), add one, show hidden ones again, see the ones mobile keeps unused,
-/// organise groups, then name the active account and inspect its
+/// rename each shared account, organise groups, then name the active account and inspect its
 /// identifiers as a receipt with copy controls, top to bottom: pick → organise → inspect.
 struct AccountsManageView: View {
     private enum Layout {
@@ -35,6 +35,7 @@ struct AccountsManageView: View {
                 }
                 HiddenAccountsSection()
                 UnusableAccountsSection(accounts: unusable)
+                SharedAccountNamesSection()
                 GroupsSection()
                 if let active = store.activeRecord { activeSection(active) }
             }

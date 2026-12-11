@@ -185,8 +185,37 @@ final class PortfolioStoreTests: XCTestCase {
         let added = await store.addToken("0xABC")
         XCTAssertNil(added)
         XCTAssertTrue(store.tracked.contains { $0.token.symbol == "TST" && $0.token.name == "Test Token" })
+        // The load tracked the held USDC itself; once removed, the person's scan finds it again.
+        let usdc = try XCTUnwrap(store.tracked.first { $0.token.symbol == "USDC" }).token
+        XCTAssertNil(store.removeToken(usdc.id))
         let found = await store.discoverTokens()
         XCTAssertEqual(try found.get().map(\.token.symbol), ["USDC"])
+    }
+
+    /// `curatedProbe`: the first live read of a session also reads the curated tokens, tracks the
+    /// held ones and shows their balances in the same read; the tracking persists.
+    func testHeldCuratedTokenIsTrackedOnLoad() async throws {
+        let first = try store("ready")
+        try await first.load(account: account(.mainnet), network: network(.mainnet))
+        XCTAssertTrue(first.tracked.contains { $0.token.symbol == "USDC" })
+        XCTAssertEqual(first.home?.visible.contains { $0.token.symbol == "USDC" && $0.formatted == "5" }, true)
+        let second = try store("ready")
+        XCTAssertTrue(second.preferences.tracked(network: .mainnet).contains { $0.token.symbol == "USDC" })
+    }
+
+    /// A held token the person removed stays removed: neither a refresh nor a new session's probe
+    /// tracks it again.
+    func testRemovedHeldTokenIsNotTrackedAgain() async throws {
+        let first = try store("ready")
+        try await first.load(account: account(.mainnet), network: network(.mainnet))
+        let usdc = try XCTUnwrap(first.tracked.first { $0.token.symbol == "USDC" }).token
+        XCTAssertNil(first.removeToken(usdc.id))
+        await first.refresh(force: true)
+        XCTAssertFalse(first.tracked.contains { $0.token.id == usdc.id })
+        let second = try store("ready")
+        try await second.load(account: account(.mainnet), network: network(.mainnet))
+        XCTAssertFalse(second.tracked.contains { $0.token.id == usdc.id })
+        XCTAssertEqual(second.home?.visible.contains { $0.token.id == usdc.id }, false)
     }
 
     func testRemoveTokenRefusesBuiltInsAndPersists() async throws {
