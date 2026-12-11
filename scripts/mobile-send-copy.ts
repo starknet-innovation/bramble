@@ -6,6 +6,7 @@
  * fails the drift gate in `tests/conformance/mobile-generated.test.ts`.
  */
 
+import { DEPLOYMENT_IN_PROGRESS } from "../packages/features/privacy/src/paymaster/sponsored-deploy";
 import { reviewFeeMessages } from "../packages/presentation/wallet-ui/src/i18n/messages/review-fees";
 import { sendMessages } from "../packages/presentation/wallet-ui/src/i18n/messages/send";
 import { ERROR_COPY } from "../packages/presentation/wallet-ui/src/sidepanel/runtime/friendly-error-copy";
@@ -26,6 +27,15 @@ const GASLESS_COPY: readonly (readonly [string, string])[] = [
   ["payUpTo", reviewFeeMessages.en["cost.fee.payUpTo"]],
   ["feeMoved", friendly("the fee changed since this request was reviewed")],
   ["statusUnknownTitle", sendMessages.en["send.failure.title.unknown"]],
+];
+
+// Failure reasons wallet-core v0.14–v0.16 added codes for, read from the extension's sources.
+const CORE_FAILURE_COPY: readonly (readonly [string, string])[] = [
+  ["failureDeploymentInProgress", DEPLOYMENT_IN_PROGRESS],
+  [
+    "failureMultisigAuthorityChanged",
+    friendly("this multisig changed since this request was reviewed."),
+  ],
 ];
 
 type Json = Record<string, unknown>;
@@ -202,6 +212,7 @@ export const sendCopyEntries = (copy: Json): readonly (readonly [string, string]
           [`failure${code.charAt(0).toUpperCase()}${code.slice(1)}`, at(failures, code)] as const,
       ),
     ...GASLESS_COPY,
+    ...CORE_FAILURE_COPY,
   ];
 };
 

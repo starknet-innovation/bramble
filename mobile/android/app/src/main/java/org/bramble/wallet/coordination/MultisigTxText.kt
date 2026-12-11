@@ -164,16 +164,12 @@ internal object MultisigTxText {
                     IntentAction.SIGN to null
                 } else {
                     IntentAction.COPY_PACKAGE to
-                        if (holdsSigner) {
-                            "This wallet has already signed. Share the package to collect the remaining signature."
-                        } else {
-                            "No eligible signer is available in this wallet. Share the package with a signer."
-                        }
+                        if (holdsSigner) MultisigCopy.noteAlreadySigned else MultisigCopy.noteNoSigner
                 }
             }
 
             else -> {
-                IntentAction.NONE to "Nothing left to do here."
+                IntentAction.NONE to MultisigCopy.noteNothingLeft
             }
         }
 

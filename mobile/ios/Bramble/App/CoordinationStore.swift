@@ -143,7 +143,7 @@ final class CoordinationStore {
         case .networkUnavailable, nil:
             throw Refusal(message: Self.authorityUnverified)
         }
-        let record = try await work { try walletCore.addMultisig(read: read) }
+        let record = try await work { try walletCore.addMultisig(read: read, signers: nil) }
         await refresh()
         if read.status() == .undeployed { return "Undeployed multisig added · complete setup to deploy" }
         let matched = record.localSignerAccountIds.count
@@ -161,10 +161,12 @@ final class CoordinationStore {
     ) async throws -> MultisigRecord {
         let walletCore = core, network = wallet.network
         let config = ArgentMultisigConfig(threshold: threshold, signerPublicKeys: signerKeys)
+        let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
         let record = try await work {
+            // Trimmed, a blank one sent as none, as the extension's form: the core refuses untrimmed.
             try walletCore.saveMultisigSetup(
                 network: network,
-                name: name,
+                name: trimmed.isEmpty ? nil : trimmed,
                 config: config,
                 salt: salt,
                 deployerAccountId: deployer

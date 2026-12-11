@@ -69,12 +69,14 @@ class ActivityScreenTest {
                 tokenAddress = STRK,
             )
         r.onMain {
-            walletCore.activityBook().scanApply(
-                accountId,
-                NetworkId.MAINNET,
-                listOf(entry, entry.copy(amount = "2000000000000000000", token = ETH, tokenAddress = ETH)),
-                System.currentTimeMillis().toDouble(),
-            )
+            walletCore
+                .activityBook()
+                .scanApply(
+                    accountId,
+                    NetworkId.MAINNET,
+                    listOf(entry, entry.copy(amount = "2000000000000000000", token = ETH, tokenAddress = ETH)),
+                    System.currentTimeMillis().toDouble(),
+                ).finish(emptyList())
             portfolio.reloadActivity()
         }
 

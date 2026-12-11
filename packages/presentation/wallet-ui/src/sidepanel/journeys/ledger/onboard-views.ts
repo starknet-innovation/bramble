@@ -204,17 +204,23 @@ export const ledgerDevicePicker = (devices: readonly LedgerDeviceChoice[]): stri
   );
 
 /**
+ * Why the toolbar popup is showing a surface notice: starting a Ledger
+ * connection, or a device sign the background has parked (issue 1135).
+ */
+export type LedgerSurfacePurpose = "connect" | "sign";
+
+/**
  * Shown instead of starting a Ledger flow when the wallet is running in the
- * toolbar popup. Connecting a Ledger opens a focused browser tab, which closes
+ * toolbar popup. Reaching a Ledger opens a focused browser tab, which closes
  * the popup and strands the flow, so the overlay explains that and offers the
  * one action that fixes it rather than letting the user start something that
- * cannot complete.
+ * cannot complete. `purpose` picks the wording; the controls are the same.
  */
-export const ledgerSurfaceNotice = (): string =>
+export const ledgerSurfaceNotice = (purpose: LedgerSurfacePurpose = "connect"): string =>
   onboardHero(
     icon("lock"),
     `<h1>${th("ledger.surface.title")}</h1>
-      <p class="hint">${th("ledger.surface.copy")}</p>`,
+      <p class="hint">${th(purpose === "sign" ? "ledger.surface.signCopy" : "ledger.surface.copy")}</p>`,
     `${button({
       attributes: { "data-ledger-surface-switch": true },
       icon: "link",
@@ -228,11 +234,13 @@ export const ledgerSurfaceNotice = (): string =>
  * that needs a toolbar gesture — so this says what to do next rather than
  * leaving the user on a dead end.
  */
-export const ledgerSurfaceSwitched = (): string =>
+export const ledgerSurfaceSwitched = (purpose: LedgerSurfacePurpose = "connect"): string =>
   onboardHero(
     icon("check"),
     `<h1>${th("ledger.surface.switchedTitle")}</h1>
-      <p class="hint">${th("ledger.surface.switchedCopy")}</p>`,
+      <p class="hint">${th(
+        purpose === "sign" ? "ledger.surface.signSwitchedCopy" : "ledger.surface.switchedCopy",
+      )}</p>`,
     ledgerOnboardCancel(),
   );
 

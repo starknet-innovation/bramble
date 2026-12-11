@@ -62,10 +62,18 @@ const closeQuietly = async (transport) => {
 // and a mid-sign reconnect tries again instead of waiting for good.
 const listBudgetMs = 2_000;
 
-const withinListBudget = (listing) => {
+// The budget once a family's lookup has gone unanswered: long enough for a
+// browser that answers at all, short enough that one that stays silent does
+// not cost the full budget on every lookup of a sign.
+const silentListBudgetMs = 250;
+
+const withinListBudget = (listing, budgetMs = listBudgetMs, onNoAnswer) => {
   let timer;
   const budget = new Promise((resolve) => {
-    timer = setTimeout(() => resolve([]), listBudgetMs);
+    timer = setTimeout(() => {
+      onNoAnswer?.();
+      resolve([]);
+    }, budgetMs);
   });
   return Promise.race([listing, budget]).finally(() => clearTimeout(timer));
 };
@@ -221,12 +229,41 @@ const isSupported = async (kind) => {
   }
 };
 
+// Whether a family's lookup ran out its budget with no answer since. One sign
+// asks several times (discovery, the silent reconnect, Connect), and a browser
+// that stays silent would otherwise cost the full budget each time. `asked`
+// and `answered` number the lookups, so one that runs out late is weighed
+// against what has been answered since it was asked.
+const lookups = {
+  hid: { answered: 0, asked: 0, silent: false },
+  usb: { answered: 0, asked: 0, silent: false },
+};
+
 const listedDevices = async (kind) => {
   if (!(await isSupported(kind))) {
     return [];
   }
   try {
-    const listed = await withinListBudget(transports[kind].list());
+    const family = lookups[kind];
+    family.asked += 1;
+    const ask = family.asked;
+    const listing = transports[kind].list();
+    const answered = () => {
+      family.answered = Math.max(family.answered, ask);
+      family.silent = false;
+    };
+    listing.then(answered, answered);
+    // A silent family still gets a short wait, so a browser that has started
+    // answering again is heard by this lookup: its device is found, and WebUSB
+    // keeps its place ahead of WebHID.
+    const budgetMs = family.silent ? silentListBudgetMs : listBudgetMs;
+    const listed = await withinListBudget(listing, budgetMs, () => {
+      // Silent only if nothing asked since has been answered either: a newer
+      // answer says the browser is answering now.
+      if (family.answered < ask) {
+        family.silent = true;
+      }
+    });
     // Ledger's transport lists by vendor id alone, so one physical Ledger can
     // arrive as several collections. Preferring the APDU collection keeps a
     // single device from reading as two and from binding its FIDO collection.
@@ -242,10 +279,12 @@ const connectedDevices = async () => {
   let kind;
   let devices = [];
   // Both families are asked at once, so an unanswered lookup costs one budget,
-  // not two; WebUSB still wins when both list the device.
+  // not two. WebUSB still wins when both list the device, and is not kept
+  // waiting for WebHID once it has listed one.
   const families = ["usb", "hid"];
-  const listings = await Promise.all(families.map(listedDevices));
-  for (const [index, listed] of listings.entries()) {
+  const listings = families.map(listedDevices);
+  for (const [index, listing] of listings.entries()) {
+    const listed = await listing;
     if (listed.length > 0) {
       kind = families[index];
       devices = listed;

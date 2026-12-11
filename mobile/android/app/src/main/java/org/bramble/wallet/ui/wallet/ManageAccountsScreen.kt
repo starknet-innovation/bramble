@@ -1,6 +1,5 @@
 package org.bramble.wallet.ui.wallet
 
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -21,22 +20,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
-import org.bramble.core.AccountGroup
 import org.bramble.core.accountLabel
-import org.bramble.core.groupIcons
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.addRegularAccount
-import org.bramble.wallet.createGroup
-import org.bramble.wallet.deleteGroup
 import org.bramble.wallet.design.BrambleField
 import org.bramble.wallet.design.BrambleIconName
 import org.bramble.wallet.design.BrambleLayout
 import org.bramble.wallet.design.BrambleSpace
 import org.bramble.wallet.design.BrambleTypeScale
 import org.bramble.wallet.design.BrambleWeight
-import org.bramble.wallet.design.CheckRow
 import org.bramble.wallet.design.Eyebrow
-import org.bramble.wallet.design.FilterChip
 import org.bramble.wallet.design.FlowHeader
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.MenuDivider
@@ -48,18 +41,15 @@ import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.hasRecoveryPhrase
 import org.bramble.wallet.ledger.LedgerRoute
-import org.bramble.wallet.networkName
 import org.bramble.wallet.saveLabel
 import org.bramble.wallet.select
-import org.bramble.wallet.toggleMember
 import org.bramble.wallet.ui.CopyButton
 import org.bramble.wallet.ui.ledger.LedgerAddAccountFlow
 import org.bramble.wallet.ui.ledger.LedgerCopy
-import org.bramble.wallet.updateGroup
 import org.bramble.wallet.visibleRecords
 
 /** A label or group name, as the core's `is_account_label` bounds it (1–64 characters, trimmed). */
-private const val NAME_LIMIT = 64
+internal const val NAME_LIMIT = 64
 
 /**
  * "Accounts & groups" (`accountFlow`, `docs/accounts.md` §2.4), port of the iOS
@@ -89,9 +79,7 @@ fun ManageAccountsScreen(
             PillButton("Add account", kind = PillKind.SECONDARY, icon = BrambleIconName.PLUS) { choosing = true }
             HiddenAccountsSection(store)
             UnusableAccountsSection(store)
-            Eyebrow("Groups")
-            NewGroupForm(store)
-            store.groups.forEach { group -> GroupEditor(store, group) }
+            GroupsSection(store)
         }
     }
 }
@@ -176,85 +164,6 @@ internal fun ReceiptRow(
             style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold, mono = mono),
         )
         trailing?.invoke()
-    }
-}
-
-/** Group create: a name and an icon from the core's `groupIcons()` (the extension's `GROUP_ICONS`). */
-@Composable
-private fun NewGroupForm(store: WalletStore) {
-    val scope = rememberCoroutineScope()
-    var name by remember { mutableStateOf("") }
-    var icon by remember { mutableStateOf("folder") }
-    GroupFields(name, { name = it }, icon, { icon = it }, label = "New group name")
-    PillButton("Create group", kind = PillKind.SECONDARY, icon = BrambleIconName.PLUS, busy = store.busy) {
-        if (name.isBlank()) {
-            store.showToast("Enter a group name")
-        } else {
-            scope.launch { if (store.createGroup(name, icon)) name = "" }
-        }
-    }
-}
-
-/** One group: rename and re-icon, its membership across every network, and delete. */
-@Composable
-private fun GroupEditor(
-    store: WalletStore,
-    group: AccountGroup,
-) {
-    val skin = LocalSkin.current
-    val scope = rememberCoroutineScope()
-    var name by remember(group.id, group.name) { mutableStateOf(group.name) }
-    var icon by remember(group.id, group.icon) { mutableStateOf(group.icon) }
-    val count = group.accountIds.size
-    Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
-        Text(
-            "${group.name} · $count account${if (count == 1) "" else "s"}",
-            color = skin.text,
-            style = textStyle(BrambleTypeScale.row, BrambleWeight.semibold),
-        )
-        GroupFields(name, { name = it }, icon, { icon = it }, label = "Group name")
-        PillButton(
-            "Save group",
-            kind = PillKind.SECONDARY,
-            enabled =
-                name.isNotBlank() && (name != group.name || icon != group.icon),
-        ) {
-            scope.launch { store.updateGroup(group.id, name, icon) }
-        }
-        store.allRecords.forEach { record ->
-            CheckRow(
-                "${record.displayName} · ${record.shortAddress} · ${networkName(record)}",
-                checked = record.id in group.accountIds,
-                onCheckedChange = { scope.launch { store.toggleMember(record.id, group.id) } },
-            )
-        }
-        PillButton("Delete ${group.name}", kind = PillKind.DANGER) { scope.launch { store.deleteGroup(group.id) } }
-    }
-}
-
-/** The flat name field and the icon picker a group form shares. */
-@Composable
-private fun GroupFields(
-    name: String,
-    setName: (String) -> Unit,
-    icon: String,
-    setIcon: (String) -> Unit,
-    label: String,
-) {
-    BrambleField(
-        label = label,
-        placeholder = "Group name",
-        value = name,
-        onValueChange = { if (it.length <= NAME_LIMIT) setName(it) },
-        kind = SecretKind.ADDRESS,
-    )
-    Row(
-        Modifier.horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(BrambleSpace.xs),
-    ) {
-        groupIcons().forEach { glyph ->
-            FilterChip(null, groupIcon(glyph), glyph == icon, description = "Icon $glyph") { setIcon(glyph) }
-        }
     }
 }
 

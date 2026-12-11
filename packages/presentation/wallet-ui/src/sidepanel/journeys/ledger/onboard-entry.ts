@@ -43,6 +43,12 @@ import type { LedgerConnector } from "./sign-session";
  */
 export type LedgerOnboardEntry = {
   readonly bindTriggers: (app: Element | null) => void;
+  /**
+   * True while a first-run Ledger setup is open. Its first add creates the
+   * vault, so the setup page must not take that as "setup finished" and close
+   * itself before the rest of the selected accounts are added.
+   */
+  readonly settingUp: () => boolean;
   readonly startAddAccount: () => void;
   readonly startLedgerSetup: (networkId: string, vaultPassphrase: string) => void;
 };
@@ -87,6 +93,7 @@ export const createLedgerOnboardEntry = (deps: {
     readonly networkId: string;
     readonly vaultPassphrase: string;
   } | null = null;
+  let settingUp = false;
 
   const create = async (account: LedgerAccountRef): Promise<void> => {
     const setup = ledgerSetup;
@@ -144,13 +151,23 @@ export const createLedgerOnboardEntry = (deps: {
     onCancel: () => {
       ledgerSetup = null;
       quantum.reset();
+      // A setup cancelled after its vault was created repaints into completion.
+      if (settingUp) {
+        settingUp = false;
+        void refresh().catch(() => undefined);
+      }
     },
     openImport,
     openImportSeed,
     openFindAccounts,
     openMultisig,
     quantum,
-    refresh,
+    // The overlay hides itself only once a batch has fully succeeded; after a
+    // failed add it stays open with the error, and setup must stay open too.
+    refresh: () => {
+      if (mount.hidden) settingUp = false;
+      return refresh();
+    },
     wallet,
   });
 
@@ -186,6 +203,7 @@ export const createLedgerOnboardEntry = (deps: {
 
   return {
     bindTriggers: (app) => runtime.bindTriggers(app),
+    settingUp: () => settingUp,
     startAddAccount: () => {
       if (blockedByPopupSurface()) {
         return;
@@ -201,6 +219,7 @@ export const createLedgerOnboardEntry = (deps: {
         return;
       }
       ledgerSetup = { networkId, vaultPassphrase };
+      settingUp = true;
       runtime.start();
     },
   };

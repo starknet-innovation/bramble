@@ -20,11 +20,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import org.bramble.core.Contact
 import org.bramble.core.ContactCardParse
 import org.bramble.core.CoreException
 import org.bramble.core.NetworkId
+import org.bramble.core.RelayPolicy
 import org.bramble.core.walletContactCardParse
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.describe
@@ -272,7 +274,11 @@ private const val RELAY_HINT =
     "Used across networks for encrypted intent handoffs. Every co-signer must select the same relay. " +
         "Leave empty for the reviewed defaults."
 
-/** Settings → Network → "Multisig coordination relay". */
+/**
+ * Settings → Network → "Multisig coordination relay", port of the iOS
+ * `CoordinationRelayDisclosure`: the field shows the saved custom relay, and empties once the
+ * reviewed defaults are back. A failed save is reported inline and as a toast.
+ */
 @Composable
 fun CoordinationRelaySettings(store: WalletStore) {
     val coordination = store.coordination
@@ -280,7 +286,12 @@ fun CoordinationRelaySettings(store: WalletStore) {
     var open by remember { mutableStateOf(false) }
     var relay by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(Unit) { coordination.refresh() }
+    var busy by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) {
+        coordination.refresh()
+        // As iOS: fill only a saved custom relay, so text typed during the read is kept.
+        relayFieldText(coordination.relayPolicy).takeIf { it.isNotEmpty() }?.let { relay = it }
+    }
     Disclosure(
         "Multisig coordination relay",
         open = open,
@@ -295,18 +306,30 @@ fun CoordinationRelaySettings(store: WalletStore) {
             kind = SecretKind.ADDRESS,
             hint = RELAY_HINT,
         )
-        PillButton("Save coordination relay", kind = PillKind.SECONDARY, icon = BrambleIconName.CHECK) {
+        PillButton("Save coordination relay", kind = PillKind.SECONDARY, icon = BrambleIconName.CHECK, busy = busy) {
+            busy = true
             scope.launch {
                 runCatching { coordination.setRelay(relay) }
                     .onSuccess {
                         store.showNotice(it)
                         error = null
-                    }.onFailure { error = relayError(it) }
+                        relay = relayFieldText(coordination.relayPolicy)
+                    }.onFailure {
+                        // Leaving the screen is not a failed save.
+                        if (it is CancellationException) throw it
+                        error = relayError(it)
+                        store.showToast(error.orEmpty())
+                    }
+                busy = false
             }
         }
         StatusLine(error, StatusTone.DANGER)
     }
 }
+
+/** What the relay field holds for [policy]: the saved custom relay, or empty on the reviewed defaults. */
+internal fun relayFieldText(policy: RelayPolicy?): String =
+    if (policy?.isCustom == true) policy.relayUrls.firstOrNull().orEmpty() else ""
 
 /** The relay form's error copy for a failed save. */
 private fun relayError(failure: Throwable): String =

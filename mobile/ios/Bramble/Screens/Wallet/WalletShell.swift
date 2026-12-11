@@ -258,6 +258,9 @@ struct WalletHeader: View {
 
         case .unavailable:
             PrivacyCopy.statusUnavailable
+
+        case .otherWallet:
+            PrivacyCopy.otherWallet
         }
     }
 

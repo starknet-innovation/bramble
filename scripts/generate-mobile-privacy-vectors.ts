@@ -21,6 +21,7 @@ import { renderStrk20Prepare, STRK20_PREPARE_PATH } from "./mobile-strk20-prepar
 import { computeStrk20Primitives, STRK20_PRIMITIVES_PATH } from "./mobile-strk20-primitives";
 import { renderStrk20Relay, STRK20_RELAY_PATH } from "./mobile-strk20-relay";
 import { computeStrk20Shadow, STRK20_SHADOW_PATH } from "./mobile-strk20-shadow";
+import { renderStrk20TypedRelay, STRK20_TYPED_RELAY_PATH } from "./mobile-strk20-typed-relay";
 
 const parts = await computePrivacyFixture();
 for (const [path, part] of parts) {
@@ -42,6 +43,8 @@ await writeFile(STRK20_RELAY_PATH, await renderStrk20Relay());
 await writeFile(STRK20_ACTIVITY_PATH, await renderStrk20Activity());
 // And the multisig relay rounds, through the background router.
 await writeFile(STRK20_MULTISIG_PATH, await renderStrk20Multisig());
+// And the typed-data relay authorization (wallet-core step 4c).
+await writeFile(STRK20_TYPED_RELAY_PATH, await renderStrk20TypedRelay());
 const copyDocument = parts.get(PRIVACY_FIXTURE_PATHS.copy) as {
   readonly copy: Parameters<typeof renderPrivacyCopy>[0];
 };
@@ -65,5 +68,5 @@ const formatted = Bun.spawnSync([
 ]);
 if (formatted.exitCode !== 0) throw new Error("biome could not format the privacy fixture");
 console.log(
-  `wrote ${[...parts.keys(), STRK20_PRIMITIVES_PATH, STRK20_SHADOW_PATH, STRK20_JOBS_PATH, STRK20_INVOKE_PATH, STRK20_PREPARE_PATH, STRK20_MULTISIG_PATH, STRK20_RELAY_PATH, STRK20_ACTIVITY_PATH, PRIVACY_COPY_SWIFT_PATH, PRIVACY_COPY_KOTLIN_PATH].join(", ")}`,
+  `wrote ${[...parts.keys(), STRK20_PRIMITIVES_PATH, STRK20_SHADOW_PATH, STRK20_JOBS_PATH, STRK20_INVOKE_PATH, STRK20_PREPARE_PATH, STRK20_MULTISIG_PATH, STRK20_TYPED_RELAY_PATH, STRK20_RELAY_PATH, STRK20_ACTIVITY_PATH, PRIVACY_COPY_SWIFT_PATH, PRIVACY_COPY_KOTLIN_PATH].join(", ")}`,
 );

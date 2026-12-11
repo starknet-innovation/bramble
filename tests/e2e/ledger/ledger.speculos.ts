@@ -220,6 +220,54 @@ test("blind-signs: the wallet's hash matches the device and a signature returns"
   });
 });
 
+// Issue 1135: the toolbar popup never drives the device (Sherlock 227), so a
+// sign approved there must say where to finish it rather than wait unseen, and
+// the side panel must then drive the same parked request to a signature.
+test("a sign approved in the popup is named there and finished in the side panel", async () => {
+  await withRig(async (rig) => {
+    const onboarding = await onboardToLedgerPicker(rig.extension);
+    await addLedgerAccount(onboarding, EXPECTED_LEDGER_ACCOUNTS.ledgerW);
+    const popup = await openUnlockedPanel(rig.extension, "popup.html");
+    const server = await startTestDapp();
+    try {
+      const dapp = await rig.extension.context.newPage();
+      await dapp.goto(server.url);
+      await dapp.getByTestId("connect").click();
+      await resolveConnectionApproval(popup, server.origin, "approve");
+      await expect(dapp.getByTestId("connect-result")).toContainText('"status":"resolved"');
+      await dapp.getByTestId("sign").click();
+      await expect(dapp.getByTestId("sign-result")).toHaveText("pending");
+      await resolvePendingApproval(popup, "Sign request", server.origin, "approve");
+
+      const notice = popup.locator(".ledger-sign-overlay");
+      await expect(
+        notice.getByRole("heading", { name: "Ledger needs the side panel" }),
+      ).toBeVisible({ timeout: 30_000 });
+      await expect(notice.locator("[data-ledger-surface-switch]")).toBeVisible();
+      // Nothing reached the device from the popup.
+      expect(signHashStatuses(rig.bridge)).toEqual([]);
+      await expect(dapp.getByTestId("sign-result")).toHaveText("pending");
+
+      const sidepanel = await openUnlockedPanel(rig.extension);
+      const overlay = sidepanel.locator(".ledger-sign-overlay");
+      const connect = overlay.locator("[data-ledger-connect]");
+      if (await connect.isVisible({ timeout: 5_000 }).catch(() => false)) {
+        await connect.click();
+      }
+      const check = overlay.locator("section.ledger-hash-check");
+      await expect(check).toBeVisible({ timeout: 60_000 });
+      const hash = (await check.locator("[data-copy]").getAttribute("data-copy")) ?? "";
+      const deviceScreens = await approveHashReview(rig.screen, rig.speculos.model);
+      expect(comparableScreen(deviceScreens)).toContain(comparableHash(hash));
+      await expect(dapp.getByTestId("sign-result")).toContainText('"status":"resolved"', {
+        timeout: 60_000,
+      });
+    } finally {
+      await server.close();
+    }
+  });
+});
+
 // Makes this page's granted-device lookup never answer, the leading
 // explanation for issue 1135 (Brave on Windows). Only this page: the grant tab
 // the extension opens later keeps the working lookup.

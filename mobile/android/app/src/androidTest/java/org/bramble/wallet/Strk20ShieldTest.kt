@@ -9,6 +9,7 @@ import org.bramble.core.NetworkId
 import org.bramble.core.RecoverySelection
 import org.bramble.core.WalletCore
 import org.bramble.core.supportedNetworks
+import org.bramble.wallet.privacy.PrivacyCopy
 import org.bramble.wallet.privacy.ShieldStage
 import org.bramble.wallet.privacy.Strk20ProofDriver
 import org.bramble.wallet.privacy.Strk20Shield
@@ -32,7 +33,10 @@ import java.util.UUID
 class Strk20ShieldTest {
     private val mainnet = supportedNetworks().first { it.network == NetworkId.MAINNET }
 
-    private fun shield(registered: Boolean): Strk20Shield {
+    private fun shield(
+        registered: Boolean,
+        owner: String? = null,
+    ): Strk20Shield {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val core =
             WalletCore(
@@ -45,7 +49,7 @@ class Strk20ShieldTest {
             listOf(RecoverySelection(AccountFamily.OPEN_ZEPPELIN, 0u, null)),
         )
         val account = requireNotNull(core.ensureNetworkAccount(NetworkId.MAINNET))
-        val node = Strk20Node(FixtureNode(deployed = true, funded = true), registered = registered)
+        val node = Strk20Node(FixtureNode(deployed = true, funded = true), registered = registered, owner = owner)
         val token = mainnet.tokens.first { it.symbol == "STRK" }
         return Strk20Shield(
             token,
@@ -86,10 +90,12 @@ class Strk20ShieldTest {
 
     @Test
     fun foreignPoolKeyIsRefused() {
-        val model = shield(registered = true)
+        // Another owner: the pool answers this account's key with someone else's.
+        val model = shield(registered = false, owner = "0x1")
         runBlocking { model.review() }
         val stage = model.stage
         assertTrue("$stage", stage is ShieldStage.Failure && !stage.unknown)
+        assertEquals(PrivacyCopy.otherWalletAction, (stage as ShieldStage.Failure).message)
     }
 
     @Test

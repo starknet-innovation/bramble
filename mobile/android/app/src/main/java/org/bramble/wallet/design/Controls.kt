@@ -31,6 +31,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 
 // Buttons and fields from `styles-controls.ts`, ported from the iOS Controls.swift: pill CTAs,
@@ -185,9 +186,11 @@ fun PillButton(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             if (icon != null) BrambleIcon(icon, ink)
+            // A long title (or a large font size) wraps, centred, rather than truncating.
             Text(
                 title,
                 color = ink,
+                textAlign = TextAlign.Center,
                 style = textStyle(BrambleTypeScale.row, BrambleWeight.medium, BrambleTracking.label),
             )
         }

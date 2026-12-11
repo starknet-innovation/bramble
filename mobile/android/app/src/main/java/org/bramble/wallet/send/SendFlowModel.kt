@@ -294,9 +294,10 @@ class SendFlowModel(
             null
         }
 
-    /** Re-probes the endpoints and asks the plan for a new fee estimate. */
+    /** Re-probes the endpoints and asks the plan for a new fee estimate; only from the review. */
     suspend fun retryFee() {
         val driver = driver ?: return
+        if (stage != Stage.REVIEW) return
         driver.releaseEndpoint()
         // A new estimate voids the offers made for the old one.
         gaslessFee = null

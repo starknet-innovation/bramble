@@ -34,6 +34,7 @@ import org.bramble.wallet.design.BrambleSpace
 import org.bramble.wallet.design.BrambleTypeScale
 import org.bramble.wallet.design.BrambleWeight
 import org.bramble.wallet.design.FlexSpacer
+import org.bramble.wallet.design.LocalDeviceClass
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.OptionCard
 import org.bramble.wallet.design.PillButton
@@ -52,12 +53,13 @@ fun WelcomeStep(
     recover: () -> Unit,
 ) {
     val skin = LocalSkin.current
+    val insets = onboardingInsets(LocalDeviceClass.current)
     Column(
         Modifier.fillMaxSize().padding(
-            start = BrambleLayout.onboardingGutter,
-            end = BrambleLayout.onboardingGutter,
+            start = insets.gutter,
+            end = insets.gutter,
             top = BrambleLayout.welcomeTop,
-            bottom = BrambleLayout.onboardingFoot,
+            bottom = insets.foot,
         ),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),

@@ -22,6 +22,7 @@ final class PrivacyModelTests: XCTestCase {
             core: core,
             network: network,
             accountId: accountId,
+            preferences: TokenPreferences(persisted: nil),
             rpc: service,
             transports: (service, service)
         )
@@ -38,6 +39,7 @@ final class PrivacyModelTests: XCTestCase {
             core: core,
             network: mainnet(),
             accountId: accountId,
+            preferences: TokenPreferences(persisted: nil),
             rpc: service,
             transports: (service, service)
         )
@@ -46,6 +48,24 @@ final class PrivacyModelTests: XCTestCase {
         model.reset()
         XCTAssertEqual(model.reading, .idle)
         XCTAssertNil(model.state)
+    }
+
+    func testAnotherWalletsPoolKeyEndsTheReadAsOtherWalletBeforeDiscovery() async throws {
+        let service = ScriptedPrivacyService(script: try script("one-token"), poolKey: "0x7")
+        let model = PrivacyModel()
+        let core = try unlockedCore()
+        try await model.refresh(
+            core: core,
+            network: mainnet(),
+            accountId: mainnetAccountId(core),
+            preferences: TokenPreferences(persisted: nil),
+            rpc: service,
+            transports: (service, service)
+        )
+        XCTAssertEqual(model.reading, .otherWallet)
+        XCTAssertNil(model.state)
+        XCTAssertTrue(service.bodies.isEmpty, "no request carries the viewing key")
+        XCTAssertEqual(privacyStatus(network: .mainnet, reading: model.reading), .otherWallet)
     }
 
     func testALockedCoreNeverStartsARead() async throws {
@@ -58,6 +78,7 @@ final class PrivacyModelTests: XCTestCase {
             core: core,
             network: mainnet(),
             accountId: accountId,
+            preferences: TokenPreferences(persisted: nil),
             rpc: service,
             transports: (service, service)
         )
@@ -77,6 +98,7 @@ final class PrivacyModelTests: XCTestCase {
             core: core,
             network: mainnet(),
             accountId: accountId,
+            preferences: TokenPreferences(persisted: nil),
             rpc: service,
             transports: (service, service)
         )
@@ -92,17 +114,19 @@ final class PrivacyModelTests: XCTestCase {
         let good = ScriptedPrivacyService(script: try script("one-token"))
         let failing = ScriptedPrivacyService(script: try script("server-500"))
         let model = PrivacyModel()
-        func read(_ service: ScriptedPrivacyService, quiet: Bool) async throws {
+        func read(_ service: ScriptedPrivacyService, quiet: Bool) async throws -> Bool {
             try await model.refresh(
                 core: core,
                 network: mainnet(),
                 accountId: accountId,
+                preferences: TokenPreferences(persisted: nil),
                 rpc: service,
                 transports: (service, service),
                 quiet: quiet
             )
         }
-        try await read(good, quiet: false)
+        let finished = try await read(good, quiet: false)
+        XCTAssertTrue(finished, "a finished read tells the caller to save the token preferences")
         let settled = model.reading
         guard case .settled = settled else {
             XCTFail("expected a settled reading, got \(settled)")
@@ -110,9 +134,10 @@ final class PrivacyModelTests: XCTestCase {
         }
         let poll = Task<Void, Never> { try? await Task.sleep(for: .seconds(60)) }
         model.settle = poll
-        try await read(failing, quiet: true)
+        let quietFinished = try await read(failing, quiet: true)
+        XCTAssertFalse(quietFinished)
         XCTAssertEqual(model.reading, settled, "a failed quiet read keeps the last reading")
-        try await read(failing, quiet: false)
+        _ = try await read(failing, quiet: false)
         XCTAssertEqual(model.reading, .failed)
         XCTAssertFalse(poll.isCancelled, "a refresh never stops the settle poll")
         model.reset()
@@ -129,6 +154,7 @@ final class PrivacyModelTests: XCTestCase {
                 core: core,
                 network: mainnet(),
                 accountId: accountId,
+                preferences: TokenPreferences(persisted: nil),
                 rpc: service,
                 transports: (service, service),
                 quiet: quiet
@@ -160,6 +186,7 @@ final class PrivacyModelTests: XCTestCase {
             core: core,
             network: mainnet(),
             accountId: accountId,
+            preferences: TokenPreferences(persisted: nil),
             rpc: service,
             transports: (service, service)
         )
