@@ -5,7 +5,7 @@
  *
  * Opt-in: set `BRAMBLE_E2E_PREVIOUS_BUILD` to an unzipped previous Chrome
  * release (`bun scripts/fetch-previous-release.ts <dir>`); otherwise the test is
- * reported skipped. The nightly workflow fetches it before the E2E gate.
+ * reported skipped. The nightly runs it as its own non-blocking step.
  *
  * The manifest has no `key`, so Chromium derives the extension ID, and the
  * storage keyed by it, from the load path. Both builds are therefore loaded
