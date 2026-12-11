@@ -180,7 +180,8 @@ authorization (`docs/accounts.md` §2.7a). Not yet: private-key import and Braav
 - *Portfolio and activity — done* (`docs/portfolio-activity.md`). Fiat prices in USD/EUR/GBP with
   the hero total and 24h change, tracked/hidden tokens, add by contract ("Token added" / "Token
   shown" success toasts), remove a token the person added (the core refuses built-ins), find held
-  tokens, token chart and detail, the display currency in the
+  tokens, held curated tokens tracked automatically on a live balance read (a removed token stays
+  removed), token chart and detail, the display currency in the
   one Appearance screen. The portfolio is the wallet's one balance read. Activity is one list
   and one store: submitted transactions and on-chain history (Starkscan lane or RPC scan) live in
   the core's `activity.v1.json`, scoped by account record id. Above it, "Signed for relay" lists

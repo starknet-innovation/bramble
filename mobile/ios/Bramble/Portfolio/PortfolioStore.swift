@@ -205,8 +205,16 @@ final class PortfolioStore {
             }
             guard started == generation else { return }
             if case let .balances(rows) = outcome {
-                let fresh = snapshots.loaded(accountId: scope.accountId, network: net, balances: rows, nowMs: clock())
-                balances = .loaded(fresh)
+                let id = scope.accountId
+                balances = .loaded(snapshots.loaded(accountId: id, network: net, balances: rows, nowMs: clock()))
+                // Home shows the main rows while the held-token probe reads.
+                recompute()
+                let held = await trackHeldTokens(started: started, force: force)
+                guard started == generation else { return }
+                if !held.isEmpty {
+                    let all = rows + held
+                    balances = .loaded(snapshots.loaded(accountId: id, network: net, balances: all, nowMs: clock()))
+                }
             } else if let saved = snapshots.failed(accountId: scope.accountId, network: net) {
                 balances = .loaded(saved)
             } else {
