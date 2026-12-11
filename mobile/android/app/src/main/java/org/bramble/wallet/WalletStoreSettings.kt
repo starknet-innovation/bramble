@@ -20,6 +20,11 @@ suspend fun WalletStore.switchNetwork(next: NetworkId) {
     enterWallet(session.ticket())
 }
 
+/** Sends an open page `accountsChanged` when what it sees changed; nothing when no browser ran. */
+fun WalletStore.refreshPageAccounts() {
+    browserRequests?.page?.refresh(network)
+}
+
 /** Reflects the account already selected by a dapp switch approval. */
 internal suspend fun WalletStore.refreshAfterDappSwitch() {
     val ticket = session.ticket()
