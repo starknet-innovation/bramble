@@ -39,8 +39,11 @@ describe("evaluateFlags", () => {
   });
 
   test("the shipped catalog declares kill-only unless stated otherwise", () => {
-    for (const known of Object.values(BUNDLED_FLAGS)) {
-      expect(known.remote ?? "kill-only").toBe("kill-only");
+    // Stated otherwise: the publisher turns quantum protection on (issue 1140).
+    const toggled = ["pq.accounts"];
+    for (const [key, known] of Object.entries(BUNDLED_FLAGS)) {
+      const expected = toggled.includes(key) ? "toggle" : "kill-only";
+      expect({ key, remote: known.remote ?? "kill-only" }).toEqual({ key, remote: expected });
     }
   });
 

@@ -24,9 +24,10 @@ export type FlaggedBuild = {
 
 const BACKGROUND_BUNDLE = "background/index.js";
 
-// The minifier writes `{ enabled: false }` as `{enabled:!1}`.
-const bundledOff = (flag: string): string => `${JSON.stringify(flag)}:{enabled:!1}`;
-const bundledOn = (flag: string): string => `${JSON.stringify(flag)}:{enabled:!0}`;
+// The minifier writes `{ enabled: false }` as `{enabled:!1}`. Only the opening
+// is matched, so a flag's other keys (`remote`, `localOverride`) stay as built.
+const bundledOff = (flag: string): string => `${JSON.stringify(flag)}:{enabled:!1`;
+const bundledOn = (flag: string): string => `${JSON.stringify(flag)}:{enabled:!0`;
 
 /** Turns `flags` on in `source`, refusing unless each appears exactly once, bundled off. */
 export const withFlagsOn = (source: string, flags: readonly string[]): string =>

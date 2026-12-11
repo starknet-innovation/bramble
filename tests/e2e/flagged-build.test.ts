@@ -14,6 +14,13 @@ describe("withFlagsOn", () => {
     );
   });
 
+  test("keeps the flag's other keys, such as its remote mode", () => {
+    const toggled = 'var a={"pq.accounts":{enabled:!1,remote:"toggle"}};';
+    expect(withFlagsOn(toggled, ["pq.accounts"])).toBe(
+      'var a={"pq.accounts":{enabled:!0,remote:"toggle"}};',
+    );
+  });
+
   test("refuses a flag that is missing, already on, or bundled more than once", () => {
     expect(() => withFlagsOn(BUNDLE, ["no.such.flag"])).toThrow("found 0");
     expect(() => withFlagsOn(BUNDLE, ["swap.enabled"])).toThrow("found 0");
