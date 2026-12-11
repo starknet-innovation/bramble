@@ -223,7 +223,7 @@ final class OwnAccountsTests: XCTestCase {
         _ = await finder.find(fixture.address, on: mainnet)
         XCTAssertEqual(finder.selections.count, 1)
         // A network switch or leaving the screen restarts the search while the write proves again.
-        node.onNextPost { await MainActor.run { finder.cancel() } }
+        node.onNextPost { await MainActor.run { _ = finder.cancel() } }
         let before = try core.allAccountRecords().count
         do {
             _ = try await finder.restore(on: mainnet, own: true)
