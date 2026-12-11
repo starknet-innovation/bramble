@@ -35,6 +35,7 @@ import { STARKNET_NETWORKS } from "@bramble/wallet-model/networks";
 import { PARITY_MNEMONIC } from "./mobile-parity";
 import {
   asV13,
+  asV14,
   parityFor,
   phraseAccount,
   sealPayload,
@@ -133,8 +134,9 @@ const writeFullVault = async (): Promise<KeyValueStore> => {
   return store;
 };
 
-/** The full wallet as the service wrote it (schema 14). */
-const fullPayload = async (): Promise<unknown> => writtenPayload(await writeFullVault());
+/** The full wallet as the service wrote it, at schema 14 (see `asV14`). */
+const fullPayload = async (): Promise<unknown> =>
+  asV14(await writtenPayload(await writeFullVault()));
 
 /** `vault-v13-full.json`: the full wallet at schema 13. */
 export const computeFullV13VaultParity = async (committedSealed?: unknown): Promise<VaultParity> =>
@@ -161,9 +163,9 @@ export const computeVaultMigrationParity = async (
   const store = createMemoryStore();
   await sealPayload(input.payload, store);
   const read = await (await vaultService(store)).readVault(vaultPassphrase);
-  const migrated = await writtenPayload(store);
-  if (JSON.stringify(read) !== JSON.stringify(migrated)) {
+  const written = await writtenPayload(store);
+  if (JSON.stringify(read) !== JSON.stringify(written)) {
     throw new Error("the service did not write back the vault it migrated");
   }
-  return { input, output: await parityFor(migrated, committed?.output?.sealed) };
+  return { input, output: await parityFor(asV14(written), committed?.output?.sealed) };
 };

@@ -184,10 +184,13 @@ final class Strk20ProofDriverTests: XCTestCase {
         let driver = Strk20ProofDriver(endpoint: endpoint, network: .mainnet, privacy: fixture)
         let session = try core.prepareStrk20Registration(accountId: account)
         let writes = FixturePrivacyTransport.writes.value
-        guard case let .review(plan) = try await driver.prepare(session) else {
+        guard case let .review(plan, poolFeeFri) = try await driver.prepare(session) else {
             XCTFail("a registration ends at the send plan's review")
             return
         }
+        // The fixture pool's registration fee, shown on the activation review (wallet-core v0.15.0).
+        let poolFee = await MainActor.run { Strk20Activation.strk(fri: poolFeeFri) }
+        XCTAssertEqual(poolFee, "6 STRK")
         let send = SendDriver(plan: plan, endpoint: endpoint)
         let step = try await send.run(from: .start)
         XCTAssertEqual(step, .review)

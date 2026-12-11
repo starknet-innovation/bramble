@@ -2,6 +2,9 @@ package org.bramble.wallet.send
 
 import org.bramble.core.SendFailure
 import org.bramble.core.SendFailureCode
+import org.bramble.core.gatewayRefusalMessage
+import org.bramble.core.networkRejectionMessage
+import org.bramble.core.recoveryRefusalMessage
 import org.bramble.wallet.errors.friendlyError
 
 // The Send journey's text helpers, split from SendFlowModel.kt: the failure wording and the Half
@@ -41,18 +44,37 @@ object SendFailureText {
             SendFailureCode.BRAAVOS_OWNER_MISMATCH to SendCopy.failureBraavosOwnerMismatch,
             SendFailureCode.BRAAVOS_SIGNER_LIST_MALFORMED to SendCopy.failureBraavosSignerListMalformed,
             SendFailureCode.BRAAVOS_STRONG_SIGNER to SendCopy.failureBraavosStrongSigner,
+            SendFailureCode.DEPLOYMENT_IN_PROGRESS to SendCopy.failureDeploymentInProgress,
+            SendFailureCode.MULTISIG_AUTHORITY_CHANGED to SendCopy.failureMultisigAuthorityChanged,
         )
 
     /**
      * The failure line for [failure], with its hash and (for a Ready refusal) the account class
-     * filled in; the generic line for other codes.
+     * filled in; a node's own refusal (`NODE_ERROR` with a `detail`, audit A12) as the core's
+     * "The network rejected this transaction: …", never logged; the generic line for other codes.
      */
     fun message(failure: SendFailure): String {
         val reason = reasons[failure.code]
+        val nodeReason = failure.detail?.takeIf { failure.code == SendFailureCode.NODE_ERROR }
         return when {
             // A Ledger signature that did not verify reads as the Ledger catalogue's sentence.
             failure.code == SendFailureCode.DEVICE_REFUSED -> {
                 friendlyError(failure.detail ?: VERIFY_FAILED)
+            }
+
+            // The core words these from the failure's closed `detail` code; anything else is the default.
+            failure.code == SendFailureCode.GATEWAY_REFUSED -> {
+                gatewayRefusalMessage(failure.detail.orEmpty())?.let { SendCopy.failurePrefix + it }
+                    ?: SendCopy.failureDefault
+            }
+
+            failure.code == SendFailureCode.RECOVERY_REFUSED -> {
+                recoveryRefusalMessage(failure.detail.orEmpty())?.let { SendCopy.failurePrefix + it }
+                    ?: SendCopy.failureDefault
+            }
+
+            nodeReason != null -> {
+                SendCopy.failurePrefix + networkRejectionMessage(nodeReason)
             }
 
             reason == null -> {

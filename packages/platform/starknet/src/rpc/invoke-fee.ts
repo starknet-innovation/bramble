@@ -2,8 +2,10 @@
 
 import { WalletError } from "@bramble/core/errors";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
+import type { PqScheme } from "@bramble/wallet-model/post-quantum";
 import type { Strk20Proof } from "@bramble/wallet-protocol/strk20";
 import { type Account, type Call, TransactionType } from "starknet";
+import { withPqValidationGas } from "../accounts/post-quantum-account";
 import { accountDeployment } from "../transactions/deployment";
 
 /**
@@ -20,6 +22,39 @@ export const estimateExactInvokeFee = async (
   proof: Strk20Proof | undefined,
   deployed: boolean,
   skipValidate = true,
+  pqScheme?: PqScheme,
+): ReturnType<Account["estimateInvokeFee"]> => {
+  const estimate = await nodeInvokeEstimate(
+    starknetAccount,
+    account,
+    calls,
+    proof,
+    deployed,
+    skipValidate,
+  );
+  // A protected account's validation is skipped above (it would need a real
+  // post-quantum signer), so its known cost is added to the bounds here,
+  // where review and submission both read them. A Sepolia account may still
+  // be on the original class, whose Falcon check costs more.
+  return pqScheme === undefined
+    ? estimate
+    : {
+        ...estimate,
+        resourceBounds: withPqValidationGas(
+          estimate.resourceBounds,
+          pqScheme,
+          account.networkId === "SN_SEPOLIA",
+        ),
+      };
+};
+
+const nodeInvokeEstimate = async (
+  starknetAccount: Account,
+  account: AccountRef,
+  calls: readonly Call[],
+  proof: Strk20Proof | undefined,
+  deployed: boolean,
+  skipValidate: boolean,
 ): ReturnType<Account["estimateInvokeFee"]> => {
   const details = {
     ...(proof ? { proof: proof.data, proofFacts: [...proof.proof_facts] } : {}),

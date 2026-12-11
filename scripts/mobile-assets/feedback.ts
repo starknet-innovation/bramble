@@ -25,8 +25,18 @@ const one = (source: string, pattern: RegExp, what: string): string => {
   return value;
 };
 
+/** The tone lifetimes (ms) and swipe-dismiss thresholds (px/ms, px, px), read from `source`. */
+const toastTimings = (source: string) => ({
+  successMs: String(SUCCESS_TOAST_MS),
+  errorMs: String(ERROR_TOAST_MS),
+  swipeVelocity: one(source, /if \(velocity > (\d*\.?\d+) \|\|/, "swipe velocity"),
+  swipeDistance: one(source, /Math\.abs\(dx\) > (\d+)\)/, "swipe distance"),
+  swipeFade: one(source, /1 - Math\.abs\(dx\) \/ (\d+)/, "swipe fade"),
+});
+
 /** The toast timings, thresholds and copy labels, in Swift. */
 export const renderSwiftToast = (source: string): string[] => {
+  const timing = toastTimings(source);
   // The labels are UI messages: the source names their keys, the English catalog holds the text.
   const labels = [...source.matchAll(/copy\.setAttribute\("aria-label", t\("([^"]+)"\)\);/g)].map(
     (match) => uiCatalogs.en[match[1] as keyof typeof uiCatalogs.en],
@@ -36,11 +46,11 @@ export const renderSwiftToast = (source: string): string[] => {
     throw new Error(`Expected three toast copy labels in ${TOAST_SOURCE}`);
   }
   const values: readonly [string, string, string][] = [
-    ["successMs", String(SUCCESS_TOAST_MS), "Double"],
-    ["errorMs", String(ERROR_TOAST_MS), "Double"],
-    ["swipeVelocity", one(source, /if \(velocity > (\d*\.?\d+) \|\|/, "swipe velocity"), "Double"],
-    ["swipeDistance", one(source, /Math\.abs\(dx\) > (\d+)\)/, "swipe distance"), "CGFloat"],
-    ["swipeFade", one(source, /1 - Math\.abs\(dx\) \/ (\d+)/, "swipe fade"), "CGFloat"],
+    ["successMs", timing.successMs, "Double"],
+    ["errorMs", timing.errorMs, "Double"],
+    ["swipeVelocity", timing.swipeVelocity, "Double"],
+    ["swipeDistance", timing.swipeDistance, "CGFloat"],
+    ["swipeFade", timing.swipeFade, "CGFloat"],
     ["copyConfirmMs", String(COPY_CONFIRM_MS), "Double"],
   ];
   return [
@@ -51,6 +61,24 @@ export const renderSwiftToast = (source: string): string[] => {
     `    static let copyLabel = "${copy}"`,
     `    static let copiedLabel = "${copied}"`,
     `    static let copyFailedLabel = "${failed}"`,
+    "}",
+    "",
+  ];
+};
+
+/** The same tone lifetimes and swipe thresholds, in Kotlin (px read as dp, as iOS reads them as pt). */
+export const renderKotlinToast = (source: string): string[] => {
+  const timing = toastTimings(source);
+  return [
+    "/** Toast behaviour from the side panel's `shared/dom.ts`: tone lifetimes, swipe-dismiss thresholds. */",
+    "object BrambleToast {",
+    `    const val successMs = ${timing.successMs}L`,
+    `    const val errorMs = ${timing.errorMs}L`,
+    "",
+    "    /** Release speed, in dp per ms, past which a drag dismisses. */",
+    `    const val swipeVelocity = ${timing.swipeVelocity}f`,
+    `    val swipeDistance = ${timing.swipeDistance}.dp`,
+    `    val swipeFade = ${timing.swipeFade}.dp`,
     "}",
     "",
   ];

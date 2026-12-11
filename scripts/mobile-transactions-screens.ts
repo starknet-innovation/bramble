@@ -130,6 +130,7 @@ export const computeScreenCopy = () => {
         deployment,
         expandedGroupId: null,
         experimentalFeatures: "loading",
+        quantumProtection: { kind: "unavailable" },
         preferences: { addressBook: [], displayCurrency: "usd", groups: [], tokens } as never,
         prices: {},
         privacy: {} as never,

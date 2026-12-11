@@ -138,6 +138,7 @@ test("Close takes the prompt down, reports nothing, and is not re-offered by a p
     },
     mount,
     status: () => STATUS,
+    switchToSidePanel: () => Promise.resolve(),
     timers,
     wallet: {
       completeLedgerSign: (outcome) => {

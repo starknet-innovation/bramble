@@ -6,10 +6,10 @@ name: CI
 #
 # Triggers on every PR into `main` and on push to `main`. Four jobs:
 #
-#   - pr-guards          ADVISORY branch-name and linked-issue checks. It never
-#                        fails on naming; it exists so the required check
-#                        reports. Fast, hosted runner.
-#   - fast-checks        the FAST, offline-capable gates: biome lint,
+#   - pr-guards          ADVISORY branch-name and linked-issue checks, which
+#                        never fail; plus one blocking guard that holds merges
+#                        while `main` is red. Fast, hosted runner.
+#   - fast-checks        on PRs, the fast, offline-capable gates: biome lint,
 #                        typecheck, file/config + manifest standards,
 #                        import-layer/cycle checks, unit + conformance tests, and
 #                        the coverage floor. Hosted runner; no crypto/contract
@@ -62,12 +62,14 @@ permissions:
 jobs:
   # Advisory naming and linked-issue checks (DEVELOPMENT.md). Annotations and a
   # job summary only: this job never fails a PR over its branch name or a
-  # missing issue reference. It is still a required status check, so keep the
-  # job name. Hosted runner; never touches the toolchain.
+  # missing issue reference. Its second step blocks while `main` is red. It is
+  # still a required status check, so keep the job name. Hosted runner; never
+  # touches the toolchain.
   pr-guards:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     permissions:
+      actions: read
       contents: read
       pull-requests: read
     steps:
@@ -116,9 +118,71 @@ jobs:
             }
             await s.write();
 
-  # Fast, offline-capable gates. Runs on EVERY PR into main and on push to
-  # main. No crypto/contract toolchain, no build, no E2E — so PR
-  # feedback stays fast. All steps below are verified to pass without the
+      # The one blocking guard: a red `main` is fixed before anything else
+      # merges (DEVELOPMENT.md, "Merging"). It reads the latest finished push
+      # run of this workflow on `main` (the last finished attempt, while a run is
+      # being re-run). A cancelled or never-started run counts as red, and so does
+      # having no finished run to judge. The fix
+      # itself (a fix-forward or a revert) passes only with the `fix-main`
+      # label, which needs triage access to add; a branch name is chosen by its
+      # author, fork PRs included, so it never exempts. Labels are read live, so
+      # add the label and re-run this job. When `main` is green again, re-run
+      # this job on any PR it blocked.
+      - name: Hold merges while main is red
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const RED = ["failure", "timed_out", "cancelled", "startup_failure"];
+            const { data: runs } = await github.rest.actions.listWorkflowRuns({
+              ...context.repo,
+              workflow_id: "ci.yml",
+              branch: "main",
+              event: "push",
+              per_page: 10,
+            });
+            // Newest push run with a known outcome. A run that is being re-run has
+            // no conclusion yet, so judge it by its previous attempt; skip only a
+            // first attempt that is still running.
+            let last;
+            for (const run of runs.workflow_runs) {
+              if (run.status === "completed") {
+                last = run;
+                break;
+              }
+              if (run.run_attempt > 1) {
+                const { data: prev } = await github.rest.actions.getWorkflowRunAttempt({
+                  ...context.repo,
+                  run_id: run.id,
+                  attempt_number: run.run_attempt - 1,
+                });
+                last = prev;
+                break;
+              }
+            }
+            // No outcome in the newest 10 push runs is unknown, not green: hold.
+            if (last && !RED.includes(last.conclusion)) {
+              core.info(`main is green (${last.conclusion}).`);
+              return;
+            }
+            const state = last
+              ? `main is red: ${last.html_url}`
+              : "main has no finished push run among the newest 10";
+            const { data: pr } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: context.payload.pull_request.number,
+            });
+            const isFix = pr.labels.some((l) => l.name === "fix-main");
+            if (isFix) {
+              core.info(`${state}; this PR is marked as the fix.`);
+              return;
+            }
+            core.setFailed(
+              `${state}. Merge the fix or revert first (label it \`fix-main\`), then re-run this job.`,
+            );
+
+  # Fast, offline-capable gates. Runs on every PR into main. On pushes to
+  # main, release-validation runs the full check. The fast jobs give PR
+  # feedback without the vendor toolchain, build or E2E. These steps pass without the
   # vendored Argent/Privacy artifacts. (`check:config` is not a separate npm
   # script — `check:files` already runs both file- and config-standards. The
   # aggregate `bun run check` is intentionally NOT used here because it chains
@@ -134,6 +198,7 @@ jobs:
   # release-validation stays the single source of the ordered heavy pipeline the
   # gate expects.
   fast-static:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -157,6 +222,7 @@ jobs:
   # website checks, whose configs and test runners sit outside the root
   # tsconfig and `bun test`. Package unit tests run once, in fast-tests.
   fast-types:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -174,6 +240,7 @@ jobs:
   # It replaces the separate `bun test ./tests` step and the per-package test
   # runs, which re-ran the same files.
   fast-tests:
+    if: github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -185,12 +252,10 @@ jobs:
         run: bun install --frozen-lockfile
       - run: bun run check:coverage
 
-  # The required status check (the `main` ruleset). It must run even when a
-  # gate fails: a job skipped because a
-  # dependency failed reports "skipped", and GitHub counts a skipped required
-  # check as passing, which would let a red PR merge.
+  # The required PR status runs even when a gate fails. GitHub counts a
+  # required job skipped after a dependency failure as passing.
   fast-checks:
-    if: always()
+    if: always() && github.event_name == 'pull_request'
     needs: [fast-static, fast-types, fast-tests]
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -211,8 +276,8 @@ jobs:
   # fork PR. `heavy` is "false" only when every changed path (and, for a
   # rename, the path it came from) is documentation or a standalone app that
   # the extension build, package or E2E does not read; those apps keep their own
-  # gates (check:workspaces, ui-lab). Terminal is not exempt: only
-  # release-validation builds it and terminal-ci is not required. Anything else,
+  # gates (check:workspaces, ui-lab). Terminal stays in release-validation
+  # so its production build is required for same-repository PRs. Anything else,
   # an empty list, or a list at the API's 3000-file cap reports "true".
   # release-validation skips only on the literal "false", so if this job fails,
   # is skipped (a push) or reports nothing, the heavy pipeline still runs.
@@ -224,12 +289,19 @@ jobs:
       pull-requests: read
     outputs:
       heavy: ${{ steps.scope.outputs.heavy }}
+      terminal: ${{ steps.scope.outputs.terminal }}
     steps:
       - id: scope
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
             const LIGHT_PATHS = [/\.md$/, /^docs\//, /^apps\/(ui-lab|website)\//];
+            const TERMINAL_PATHS = [
+              /^apps\/terminal\//,
+              /^packages\//,
+              /^(?:package\.json|bun\.lock|bunfig\.toml|\.npmrc|tsconfig[^/]*\.json)$/,
+              /^\.github\/workflows\/(?:ci|terminal-ci)\.yml$/,
+            ];
             const FILE_LIST_CAP = 3000;
             const isLight = (path) => LIGHT_PATHS.some((pattern) => pattern.test(path));
             const files = await github.paginate(github.rest.pulls.listFiles, {
@@ -238,11 +310,16 @@ jobs:
               pull_number: context.payload.pull_request.number,
               per_page: 100,
             });
+            const complete = files.length > 0 && files.length < FILE_LIST_CAP;
             const light =
-              files.length > 0 &&
-              files.length < FILE_LIST_CAP &&
+              complete &&
               files.every((f) => isLight(f.filename) && isLight(f.previous_filename ?? f.filename));
             core.setOutput("heavy", light ? "false" : "true");
+            const affectsTerminal = (path) => TERMINAL_PATHS.some((pattern) => pattern.test(path));
+            const terminal =
+              !complete ||
+              files.some((f) => affectsTerminal(f.filename) || affectsTerminal(f.previous_filename ?? f.filename));
+            core.setOutput("terminal", terminal ? "true" : "false");
             core.summary.addRaw(
               light
                 ? "Only documentation or standalone-app paths changed: release-validation is skipped."
@@ -294,9 +371,10 @@ jobs:
       # so a vulnerable dependency blocks the rest of the pipeline. Severity gate
       # (--audit-level=high) can be tuned in package.json's check:audit script.
       - run: bun run check:audit
-      # Terminal shares the root lockfile but remains a standalone dapp; verify
-      # its production bundle before the extension release pipeline.
+      # Retain the full build on main. On PRs skip Terminal only when the file
+      # list proves it is unaffected. Missing scope information runs the build.
       - run: bun run --filter @bramble/terminal build
+        if: github.event_name == 'push' || needs.changes.outputs.terminal != 'false'
       # E2E runs on pushes to `main` (and nightly), not on pull requests: the
       # PR author runs it locally and reports the result in the PR, so the
       # browser is only needed on a push.
@@ -316,11 +394,11 @@ jobs:
       # package test once, through check:coverage, against what landed.
       - run: bun run check
         if: github.event_name == 'push'
-      - run: bun run build
+      - run: bun run build:all
       - run: bun run test:e2e
         if: github.event_name == 'push'
-      - run: bun run package:extension
-      - run: bun run package:extension:firefox
+      - run: bun run package:extension --from-build
+      - run: bun run package:extension:firefox --from-build
       # Mozilla's own validator, the one addons.mozilla.org runs at submission.
       # Fails on AMO errors; the manifest's warning-class regressions are held
       # by tests/scripts/firefox-manifest.test.ts, which runs in `check` above.

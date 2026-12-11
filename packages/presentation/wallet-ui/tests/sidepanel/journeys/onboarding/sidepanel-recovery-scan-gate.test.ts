@@ -84,7 +84,7 @@ describe("recovery scan Ready gate", () => {
     await reachPicker(app);
 
     expect(app.querySelector("#recovery-scan-status")?.textContent).toBe(
-      "Searching every account type…",
+      "Searching every account type. This can take a minute or two.",
     );
     finish({ candidates: [], complete: true, nextIndex: 20, ok: true });
     await tick();
@@ -119,7 +119,7 @@ describe("recovery scan Ready gate", () => {
     await reachPicker(app);
 
     expect(app.querySelector("#recovery-scan-status")?.textContent).toBe(
-      "Checked 20 of 40 indices…",
+      "Checked 20 of 40 indices. This can take a minute or two.",
     );
     finish({
       candidates: [{ account: lateAccount, deployed: true, funded: false }],

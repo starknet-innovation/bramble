@@ -95,9 +95,13 @@ class FixtureNode(
                 JSONObject(if (primary) RpcFixtures.DEPLOYED_NONCE else RpcFixtures.UNDEPLOYED_NONCE)
             }
 
-            // The pinned multisig class is declared (iOS `StubRpcTransport`).
+            // The pinned multisig class is declared (iOS `StubRpcTransport`), with the pinned CASM.
             "starknet_getClass" -> {
                 JSONObject().put("result", JSONObject())
+            }
+
+            "starknet_getCompiledCasm" -> {
+                JSONObject().put("result", JSONObject(MULTISIG_CASM))
             }
 
             else -> {
@@ -139,6 +143,16 @@ class FixtureNode(
     }
 
     companion object {
+        /** The pinned Argent Multisig 0.2 CASM (the fields the core hashes), from the test assets. */
+        private val MULTISIG_CASM by lazy {
+            InstrumentationRegistry
+                .getInstrumentation()
+                .context.assets
+                .open("argent-multisig-0.2.0.casm")
+                .bufferedReader()
+                .use { it.readText() }
+        }
+
         /** The contract "Add by contract" reads in the tests: Test Token (TST), 18 decimals. */
         const val TEST_TOKEN = "0xabc"
 

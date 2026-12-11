@@ -77,7 +77,9 @@ const TRANSIENT = /rate limit|refused this request|Couldn.t check this account/;
 const isTransient = (answer: string): boolean =>
   TRANSIENT.test(answer) || answer.endsWith("Try again.");
 const RETRIES = 3;
-const BACKOFF_MS = 20_000;
+// Longer than the wallet's 30 s endpoint cooldown, so a retry reaches a node
+// again instead of failing at once on "temporarily unavailable" (issue 1126).
+const BACKOFF_MS = 45_000;
 // A replay (BRAMBLE_SEPOLIA_REPLAY) answers from a tape at once and has no
 // rate limit, so its pauses are dropped and a repeated answer settles quickly.
 const REPLAY = Boolean(process.env["BRAMBLE_SEPOLIA_REPLAY"]);
@@ -200,7 +202,17 @@ export async function openSession(
     .first()
     .check();
   await onboarding.locator("#recover-accounts-button").click();
-  await expect.poll(() => onboarding.isClosed(), { timeout: STEP_TIMEOUT_MS }).toBe(true);
+  // A restore that stalls leaves its reason on the page; keep it in the error.
+  await expect
+    .poll(() => onboarding.isClosed(), { timeout: STEP_TIMEOUT_MS })
+    .toBe(true)
+    .catch(async () => {
+      const said = await onboarding
+        .locator("#recovery-accounts-result")
+        .textContent({ timeout: 1_000 })
+        .catch(() => null);
+      throw new Error(`restore did not finish: ${said?.trim() || "the page said nothing"}`);
+    });
 
   const panel = await loaded.context.newPage();
   await panel.goto(`${base}/sidepanel.html`);
@@ -244,7 +256,9 @@ export async function openSession(
         )
         .toBe(true);
       if ((await text(status)).includes("Search complete") || attempt === RETRIES) break;
-      await pace(BACKOFF_MS);
+      // Doubling, so the three pauses (45, 90, 180 s) outlast the wallet's
+      // longest cooldown (5 min) when a node asks for one with Retry-After.
+      await pace(BACKOFF_MS * 2 ** attempt);
       await page.locator("#recovery-scan-retry").click();
     }
     const outcome = await text(status);

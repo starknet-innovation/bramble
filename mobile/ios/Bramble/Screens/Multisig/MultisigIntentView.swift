@@ -267,15 +267,16 @@ struct IntentCard: View {
         }
     }
 
-    /// "Update network fee" (`openUpdatedIntent`): opens the fee-updated version in this card.
+    /// "Update network fee" or "Propose again" (`openUpdatedIntent`): opens the new version in this
+    /// card, with the extension's notice for whichever was pressed.
     private func updateFee() {
-        let confirm = resendArmed
+        let confirm = resendArmed, notice = MultisigTxText.updatedNotice(intent)
         run {
             do {
                 let next = try await store.coordination.updatedIntent(for: intent, confirmResend: confirm)
                 resendArmed = false
                 changed(next)
-                return MultisigCopy.intentsFeeUpdatedReady
+                return notice
             } catch let error as MultisigTxError {
                 // Armed only by the resend refusal, as on Android and in the composer.
                 resendArmed = error.failure == .resendUnconfirmed

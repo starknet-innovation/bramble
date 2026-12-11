@@ -15,7 +15,7 @@ import type { InvokeInput } from "./rpc-submit";
  * overhead is included without reading private key material.
  */
 export const estimateInvokeFee = async (
-  { account, calls, proof, rpcUrls, signHash, speed = "standard" }: InvokeInput,
+  { account, calls, pq, proof, rpcUrls, signHash, speed = "standard" }: InvokeInput,
   makeProvider?: (nodeUrl: string) => RpcProvider,
 ): Promise<FeeEstimate> => {
   if (calls.length === 0) {
@@ -37,6 +37,7 @@ export const estimateInvokeFee = async (
         proof,
         deployed,
         !validateArgent,
+        pq?.scheme,
       );
       return reviewedSpendFor(estimate, speed);
     },

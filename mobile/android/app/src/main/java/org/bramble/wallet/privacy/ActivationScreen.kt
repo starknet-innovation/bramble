@@ -205,6 +205,7 @@ fun progressText(
             Strk20Phase.WAITING_FOR_POOL_MATURITY -> PrivacyCopy.phaseWaitingPoolMaturity
             Strk20Phase.BUILDING_PROOF_REQUEST -> PrivacyCopy.phaseBuildingProofRequest
             Strk20Phase.PROVING -> PrivacyCopy.phaseProving
+            Strk20Phase.RELAYING_PRIVATELY -> PrivacyCopy.phaseRelayingPrivately
         }
     val elapsed =
         if (seconds < SECONDS_PER_MINUTE) {
@@ -236,7 +237,7 @@ private fun ActivationReviewCard(
         Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.xs)) {
             Eyebrow(PrivacyCopy.reviewWhatWillHappen)
             Text(
-                PrivacyCopy.reviewOutcome,
+                if (review.poolFee == null) PrivacyCopy.reviewOutcome else PrivacyCopy.reviewOutcomeWithPoolFee,
                 color = skin.text,
                 style = textStyle(BrambleTypeScale.body),
             )
@@ -249,8 +250,12 @@ private fun ActivationReviewCard(
         )
         Eyebrow(PrivacyCopy.reviewCost)
         Rows(
-            listOf(
+            listOfNotNull(
                 PrivacyCopy.reviewMaxFee to (review.maxFee ?: PrivacyCopy.reviewUnavailable),
+                review.poolFee?.let {
+                    PrivacyCopy.reviewPoolFee to
+                        PrivacyCopy.reviewPoolFeeValue.replace("{amount}", it)
+                },
                 PrivacyCopy.reviewSubmission to PrivacyCopy.reviewPublicAccountTransaction,
             ),
         )

@@ -14,7 +14,6 @@
 
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { existsSync } from "node:fs";
 import { writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { FIREFOX_MIN_VERSION } from "../../apps/extension/firefox-manifest";
@@ -37,8 +36,8 @@ const DOWNLOAD_TIMEOUT_MS = 300_000;
 /** Absolute paths to the two executables the smoke starts. */
 export type BrowserBinaries = { readonly firefox: string; readonly geckodriver: string };
 
-const run = (command: string, args: readonly string[]): string => {
-  const result = spawnSync(command, args, { encoding: "utf8" });
+const run = (command: string, args: readonly string[], env?: NodeJS.ProcessEnv): string => {
+  const result = spawnSync(command, args, { encoding: "utf8", env });
   if (result.status !== 0) {
     throw new Error(`${command} ${args.join(" ")} failed: ${result.stderr || result.error}`);
   }
@@ -63,14 +62,18 @@ const fetchVerified = async (
 };
 
 // Headless Firefox still links GTK and friends; name what the image lacks
-// instead of letting geckodriver report a bare "process exited". Libraries
-// Firefox bundles beside libxul (NSS, its sandbox) are found at run time.
+// instead of letting geckodriver report a bare "process exited". Firefox loads
+// the libraries it bundles beside libxul (NSS, its sandbox) ahead of the
+// system's, so ldd searches that directory first: otherwise an older system
+// NSS reads as a missing symbol version Firefox never asks the system for.
 const assertLibrariesPresent = (firefoxDir: string): void => {
-  const missing = run("ldd", [join(firefoxDir, "libxul.so")])
+  const missing = run("ldd", [join(firefoxDir, "libxul.so")], {
+    ...process.env,
+    LD_LIBRARY_PATH: firefoxDir,
+  })
     .split("\n")
     .filter((line) => line.includes("not found"))
-    .map((line) => line.trim())
-    .filter((line) => !existsSync(join(firefoxDir, line.split(" ")[0] ?? "")));
+    .map((line) => line.trim());
   if (missing.length > 0) {
     throw new Error(`the runner image lacks Firefox's system libraries:\n${missing.join("\n")}`);
   }

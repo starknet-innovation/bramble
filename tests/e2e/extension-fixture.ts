@@ -20,7 +20,8 @@ export type LoadedExtension = {
 };
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
-const distPath = resolve(repoRoot, "dist");
+/** The built extension every suite loads unless it names another copy. */
+export const distPath = resolve(repoRoot, "dist");
 
 // BRAMBLE_E2E_LIVE_NETWORK is set by playwright.mainnet.config.ts and rejected by
 // tests/e2e/global-setup.ts.

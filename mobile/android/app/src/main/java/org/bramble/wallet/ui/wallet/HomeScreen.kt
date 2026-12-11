@@ -15,6 +15,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
 import org.bramble.wallet.Tab
 import org.bramble.wallet.WalletStore
@@ -34,6 +35,7 @@ import org.bramble.wallet.design.MenuRow
 import org.bramble.wallet.design.fillPress
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.nft.nftsVisible
+import org.bramble.wallet.refreshBalances
 import org.bramble.wallet.staking.StakingCopy
 import org.bramble.wallet.stakingAvailable
 import org.bramble.wallet.strkFunded
@@ -79,7 +81,13 @@ fun HomeScreen(
                 PortfolioMenu(store, actions.manageTokens) { menuOpen = false }
             }
             org.bramble.wallet.portfolio
-                .PortfolioTokenList(store.portfolio, open = actions.openToken, manage = actions.manageTokens) {
+                .PortfolioTokenList(
+                    store.portfolio,
+                    open = actions.openToken,
+                    manage = actions.manageTokens,
+                    // On the app scope, as iOS's Task: leaving Home does not cut a retry short.
+                    retry = { store.appScope.launch { store.refreshBalances() }.join() },
+                ) {
                     org.bramble.wallet.privacy
                         .PrivacyRetryRow(store)
                 }
@@ -96,25 +104,27 @@ fun HomeScreen(
     }
 }
 
-/** `.action-row`: Send, Swap, Receive and Shield; Send and Swap need an unlocked account. */
+/**
+ * `.action-row`: Send, Swap, Receive and Shield, four across or two by two ([HomeActionLayout]);
+ * Send and Swap need an unlocked account.
+ */
 @Composable
 private fun ActionRow(
     store: WalletStore,
     actions: HomeActions,
 ) {
-    Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
+    HomeActionLayout {
         val active = store.activeRecord
-        ActionTile("Send", BrambleIconName.SEND, enabled = active != null, modifier = Modifier.weight(1f)) {
+        ActionTile("Send", BrambleIconName.SEND, enabled = active != null) {
             actions.send()
         }
         ActionTile(
             org.bramble.wallet.swap.SwapCopy.homeAction,
             BrambleIconName.SWAP,
             enabled = active != null,
-            modifier = Modifier.weight(1f),
             onClick = actions.swap,
         )
-        ActionTile("Receive", BrambleIconName.QR_CODE, modifier = Modifier.weight(1f), onClick = actions.receive)
+        ActionTile("Receive", BrambleIconName.QR_CODE, onClick = actions.receive)
         org.bramble.wallet.privacy.ShieldActionTile(
             org.bramble.core.shieldTile(
                 store.network,
@@ -122,7 +132,6 @@ private fun ActionRow(
                 store.strkFunded,
                 store.privacy.reading,
             ),
-            modifier = Modifier.weight(1f),
             journey = actions.privacy,
         )
     }
@@ -159,7 +168,7 @@ private const val DISABLED_TILE_ALPHA = 0.4f
 internal fun ActionTile(
     title: String,
     icon: BrambleIconName,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
     enabled: Boolean = true,
     onClick: () -> Unit,
 ) {
@@ -179,7 +188,12 @@ internal fun ActionTile(
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.xs, Alignment.CenterVertically),
     ) {
         BrambleIcon(icon, skin.accent, BrambleControl.majorIcon)
-        Text(title, color = skin.accent, style = textStyle(BrambleTypeScale.caption, BrambleWeight.semibold))
+        Text(
+            title,
+            color = skin.accent,
+            textAlign = TextAlign.Center,
+            style = textStyle(BrambleTypeScale.caption, BrambleWeight.semibold),
+        )
     }
 }
 

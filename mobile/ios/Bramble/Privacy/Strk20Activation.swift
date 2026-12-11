@@ -9,6 +9,8 @@ import Observation
 struct ActivationReview: Equatable {
     /// "Maximum network fee", as the send plan quoted it; nil when the estimate failed.
     let maxFee: String?
+    /// The pool fee the registration approves, in STRK (`Review.pool_fee_fri`); nil when none.
+    let poolFee: String?
     let pool: String?
     let network: String
     /// The reviewed calls, in the core's words.
@@ -92,7 +94,7 @@ final class Strk20Activation {
         do {
             let session = try core.prepareStrk20Registration(accountId: account.id)
             let step = try await proof.prepare(session) { [weak self] progress in await self?.show(progress) }
-            guard case let .review(plan) = step else {
+            guard case let .review(plan, poolFeeFri) = step else {
                 fail(nil)
                 return
             }
@@ -101,7 +103,11 @@ final class Strk20Activation {
             driver = send
             switch try await send.run(from: .start) {
             case .review:
-                if let review = plan.currentReview() { stage = .review(details(review)) } else { fail(nil) }
+                if let review = plan.currentReview() {
+                    stage = .review(details(review, poolFeeFri: poolFeeFri))
+                } else {
+                    fail(nil)
+                }
 
             case let .failed(failure):
                 fail(failure)
@@ -154,9 +160,10 @@ final class Strk20Activation {
 
     private func show(_ progress: Strk20Progress) { self.progress = progress }
 
-    private func details(_ review: TransferReview) -> ActivationReview {
+    private func details(_ review: TransferReview, poolFeeFri: String) -> ActivationReview {
         ActivationReview(
             maxFee: review.fee?.display,
+            poolFee: Self.strk(fri: poolFeeFri),
             pool: reading?.poolAddress,
             network: network.name.replacingOccurrences(of: "Starknet ", with: ""),
             summary: review.summary,
@@ -321,7 +328,8 @@ final class Strk20Activation {
         (.ShieldAccountUndeployed, "Deploy the account before shielding"),
         (.ShieldSenderUnregistered, "Activate private balances before shielding an asset"),
         (.ShieldRecipientUnregistered, "The recipient has not activated private balances"),
-        (.ForeignShieldRegistration, "Private balances are registered to a different viewing key"),
+        (.OtherWallet, PrivacyCopy.otherWalletAction),
+        (.RegistrationUnchecked, PrivacyCopy.registrationUnchecked),
         (.InsufficientShieldBalance, "The public balance cannot cover the shield and its fees"),
         (.ShieldChanged, "Private balances changed. Review the shield again."),
         (.Refused, "STRK20 proof preparation was refused")

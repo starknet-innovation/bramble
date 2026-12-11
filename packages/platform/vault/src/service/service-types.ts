@@ -33,6 +33,7 @@ import type { ShadowAccountScopeRef } from "../accounts/shadow-account-scopes";
 import type { NostrApplicationData } from "../kms-port";
 import type { Vault } from "../schema/schema";
 import type { RecoverVaultAccountsInput } from "./recovery";
+import type { PqVaultMethods } from "./service-pq-types";
 
 /** Atomic recovery input re-exported for privileged runtime boundaries. */
 export type { RecoverVaultAccountsInput } from "./recovery";
@@ -268,7 +269,7 @@ export type RevealedSecrets = {
 /**
  * Privileged encrypted-vault wallet service surface.
  */
-export type WalletVaultService = {
+export type WalletVaultService = PqVaultMethods & {
   readonly addDerivedAccount: (input: AddDerivedAccountInput) => Promise<DerivedAccountRef>;
   readonly addLedgerAccount: (input: AddLedgerAccountInput) => Promise<LedgerAccountRef>;
   readonly createAccount: (input: CreateVaultAccountInput) => Promise<DerivedAccountRef>;

@@ -133,7 +133,7 @@ final class DappRequestSink {
         case .pending:
             pageIds[requestId] = request.id
             reload()
-            if let refused = refuseStrk20(requestId) { return .now(refused) }
+            if let refused = refuseUnshown(requestId) { return .now(refused) }
             return .held(requestId)
 
         case let .read(network, requests):
@@ -227,7 +227,7 @@ final class DappRequestSink {
                 endpoint = bound
                 // No purpose comes with the read, so the endpoint proves the chain with its own probe.
                 let reply = await bound.exchange(id: id, body: body, purpose: .accountSigner, write: false)
-                guard case let .rpc(_, text, _) = reply else {
+                guard case let .rpc(_, text, _, _, _) = reply else {
                     step = session.answerSignRead(approvalId: card.id, id: id, body: "")
                     continue
                 }
@@ -279,18 +279,21 @@ final class DappRequestSink {
         return finish(session.deny(approvalId: card.id, nowMs: now()))
     }
 
-    /// STRK20 cards (wallet-core v0.13.0) have no screen yet, so they are declined on arrival and
-    /// never shown, as typed data was before its sheet. Returns this request's answer if refused.
-    private func refuseStrk20(_ requestId: UInt64) -> String? {
-        let settled = cards.filter { Self.isStrk20($0.kind) }
+    /// Cards with no screen yet, declined on arrival: STRK20 (v0.13.0) and a multisig's invoke
+    /// (v0.14.0; a deny after approval answers nothing). Returns this request's answer if refused.
+    private func refuseUnshown(_ requestId: UInt64) -> String? {
+        let settled = cards.filter { Self.isUnshown($0.kind) }
             .flatMap { finish(session.deny(approvalId: $0.id, nowMs: now())) }
         return settled.first { $0.requestId == requestId }?.json
     }
 
-    nonisolated static func isStrk20(_ kind: DappCard) -> Bool {
+    nonisolated static func isUnshown(_ kind: DappCard) -> Bool {
         switch kind {
         case .strk20Register, .strk20Balances, .strk20ShadowCommitment, .strk20Invoke:
             true
+
+        case let .invoke(_, _, _, _, _, multisigThreshold):
+            multisigThreshold != nil
 
         default:
             false

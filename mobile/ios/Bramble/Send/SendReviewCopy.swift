@@ -38,7 +38,8 @@ enum SendReviewCopy {
     /// its retry, and the shortfall warning when the STRK balance falls short.
     struct Cost: Equatable {
         let lines: [String]
-        /// `feeFailed` / `feesFailed`: shown with the Retry fee estimate control.
+        /// `feeFailed` / `feesFailed`, or the network-rejection sentence: shown with the Retry fee
+        /// estimate control.
         let failure: String?
         let shortfall: Bool
 
@@ -109,19 +110,21 @@ enum SendReviewCopy {
 
     /// The first matching fee state. A first send also deploys the account, and the user pays for
     /// both: one combined figure leads and the deployment's share is named under it. A total that
-    /// cannot be formed (unlike units) fails closed, as the extension's does.
+    /// cannot be formed (unlike units) fails closed, as the extension's does. A fee the node refused
+    /// (`feeRejection`, audit A12) reads as the core's network-rejection sentence instead.
     static func cost(_ review: TransferReview) -> Cost {
         let short = review.affordability == .insufficient
+        let rejection = review.feeRejection.map { networkRejectionMessage(reason: $0) }
         if review.requiresDeployment {
             guard let fee = review.fee, let deployment = review.deploymentFee,
                   let total = total(fee, deployment) else {
-                return Cost(lines: [], failure: SendCopy.feesFailed, shortfall: false)
+                return Cost(lines: [], failure: rejection ?? SendCopy.feesFailed, shortfall: false)
             }
             let share = SendCopy.deploymentSharePrefix + deployment.display + SendCopy.deploymentShareSuffix
             return Cost(lines: [SendCopy.feePrefix + total, share], failure: nil, shortfall: short)
         }
         guard let fee = review.fee else {
-            return Cost(lines: [], failure: SendCopy.feeFailed, shortfall: false)
+            return Cost(lines: [], failure: rejection ?? SendCopy.feeFailed, shortfall: false)
         }
         return Cost(lines: [SendCopy.feePrefix + fee.display], failure: nil, shortfall: short)
     }

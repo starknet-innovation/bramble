@@ -17,9 +17,11 @@ import {
   canonicalFelt,
   isHexChainId,
   isNonZeroStarkFieldElement,
+  isStarkFieldElement,
   isStarknetNetworkId,
   type StarknetNetworkId,
 } from "@bramble/wallet-model/networks";
+import { PQ_MODE_HYBRID, parsePqAccountSignature } from "@bramble/wallet-model/post-quantum";
 import { type DappMultisigAccount, isDappMultisigAccount } from "./dapp-account";
 import { errorForMessage, unknownError, type WalletRpcError } from "./rpc-errors";
 
@@ -329,9 +331,11 @@ const okFieldPayload = <T>(
 const okFlagPayload = (result: unknown, flag: string): ProviderPayload =>
   isRecord(result) && result["ok"] === true && result[flag] === true ? { result: true } : failed();
 // `{ ok: true, signature }` carries the account contract's ABI signature:
-// OpenZeppelin `[r,s]`, or Argent Account `[1,0,publicKey,r,s]`. The fixed
-// discriminants and every felt are checked here because the background result
-// still crosses an extension-message boundary before it reaches the page.
+// OpenZeppelin `[r,s]`, Argent Account `[1,0,publicKey,r,s]`, or a protected
+// account's `[1, scheme, (r, s)?, ...pq]` (issue 1140) at its exact length.
+// The fixed discriminants and every felt are checked here because the
+// background result still crosses an extension-message boundary before it
+// reaches the page.
 const signaturePayload: ResultMapper = (result) => {
   const signature = isRecord(result) && result["ok"] === true ? result["signature"] : null;
   if (!Array.isArray(signature)) {
@@ -345,7 +349,20 @@ const signaturePayload: ResultMapper = (result) => {
     signature[0] === "1" &&
     signature[1] === "0" &&
     signature.slice(2).every(isCanonicalSignatureFelt);
-  return isOz || isArgent ? { result: [...signature] } : failed();
+  // Post-quantum felts may be zero (a hash node can be), so only canonical; a
+  // hybrid signature's leading `(r, s)` are Stark scalars and stay non-zero.
+  const pq = parsePqAccountSignature(signature);
+  const starkScalars = pq?.mode === PQ_MODE_HYBRID ? 2 : 0;
+  const isPostQuantum =
+    pq !== null &&
+    signature.slice(2, 2 + starkScalars).every(isCanonicalSignatureFelt) &&
+    signature
+      .slice(2 + starkScalars)
+      .every(
+        (felt) =>
+          typeof felt === "string" && isStarkFieldElement(felt) && canonicalFelt(felt) === felt,
+      );
+  return isOz || isArgent || isPostQuantum ? { result: [...signature] } : failed();
 };
 // A site list is either vault accounts or a multisig projection. Both expose
 // an address; the multisig projection carries no key material.

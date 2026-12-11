@@ -75,9 +75,15 @@ export const addLedgerAccount = async (onboarding: Page, address: string): Promi
     .toBe(true);
 };
 
-/** Opens the side panel, unlocking it if the vault asks. */
-export const openUnlockedPanel = async (extension: LoadedExtension): Promise<Page> => {
-  const sidepanel = await extension.openExtensionPage("sidepanel.html");
+/**
+ * Opens a wallet page, the side panel unless `page` names another (such as
+ * `popup.html`), unlocking it if the vault asks.
+ */
+export const openUnlockedPanel = async (
+  extension: LoadedExtension,
+  page = "sidepanel.html",
+): Promise<Page> => {
+  const sidepanel = await extension.openExtensionPage(page);
   const locked = sidepanel.locator('input[name="vaultPassphrase"]');
   if (await locked.isVisible({ timeout: 5_000 }).catch(() => false)) {
     await unlockWallet(sidepanel);

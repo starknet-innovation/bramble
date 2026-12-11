@@ -66,6 +66,10 @@ import { languageFlow } from "../../journeys/settings/language-ui";
 import { advancedNetworkFlow, networkFlow } from "../../journeys/settings/network-views";
 import { privacyUnlockFlow } from "../../journeys/settings/privacy-unlock";
 import {
+  type QuantumProtectionState,
+  quantumProtectionFlow,
+} from "../../journeys/settings/quantum-protection-ui";
+import {
   appearanceFlow,
   backupExportFlow,
   backupRestoreFlow,
@@ -366,6 +370,7 @@ export const simpleFlowScreen = (
     readonly deployment: boolean | null;
     readonly expandedGroupId: string | null;
     readonly experimentalFeatures: ExperimentalFeaturesState;
+    readonly quantumProtection: QuantumProtectionState;
     /** Whether a successful balance read found STRK; `null` when unread. */
     readonly fundedForFees?: boolean | null;
     readonly multisigs?: readonly ArgentMultisigView[];
@@ -438,6 +443,8 @@ export const simpleFlowScreen = (
       );
     case "experimental-features":
       return experimentalFeaturesFlow(ctx.status, ctx.experimentalFeatures);
+    case "quantum-protection":
+      return quantumProtectionFlow(ctx.status, ctx.quantumProtection);
     case "staking":
       return stakingFlow(ctx.status, ctx.account, ctx.staking ?? STAKING_LOADING);
     case "allowances":

@@ -1,0 +1,7 @@
+[package]
+name = "oz_falcon"
+version = "4.0.1"
+edition = "2024_07"
+
+[dependencies]
+openzeppelin_corelib_imports = { git = "https://github.com/OpenZeppelin/cairo-contracts", rev = "bba6a71b15b2cd9b9a215b145aa49af8a6043a45" }

@@ -10,8 +10,6 @@ import org.bramble.core.NetworkInfo
 import org.bramble.core.SendException
 import org.bramble.core.StepReply
 import org.bramble.core.WalletCore
-import org.bramble.core.activityNeedsObservation
-import org.bramble.core.activityObservationPeriodFor
 import org.bramble.core.activityObservationPeriodMs
 import org.bramble.core.validateRecipient
 import org.bramble.wallet.portfolio.gaslessPrices
@@ -132,19 +130,22 @@ private fun wallNowMs(): ULong = System.currentTimeMillis().toULong()
  * which never signs). Then the core retires records that outlived their hour and hands out the
  * notices owed, each shown once as an error toast, as the side panel does. Runs its core calls on
  * `Dispatchers.Default` without marking the store busy, and drops everything once [ticket] is
- * stale (a lock landed).
+ * stale (a lock landed). Beside them, the slow pass's fee backfill (`activityFeeBackfill`, audit
+ * A13): settled rows still missing their receipt fee are refreshed the same way, at most once per
+ * slow period (their `activityObservationPeriodFor`), so a failed read is retried on a later pass.
  */
 suspend fun WalletStore.observeActivity(ticket: Long = session.ticket()) {
     val account = activeRecord ?: return
     val network = networkInfo
     val core = walletCore
     val now = wallNowMs()
-    val due =
-        activityOrEmpty(core, account.id).filter { record ->
-            val last = observedAtMs[record.hash]
-            activityNeedsObservation(record, now) &&
-                (last == null || now - last >= activityObservationPeriodFor(record))
+    val backfill =
+        try {
+            withContext(Dispatchers.Default) { core.activityFeeBackfill(account.id, now) }.toSet()
+        } catch (ignored: SendException) {
+            emptySet() // locked: nothing to backfill
         }
+    val due = dueForObservation(activityOrEmpty(core, account.id), backfill, observedAtMs, now)
     for (record in due) {
         if (!session.isCurrent(ticket)) break
         observedAtMs[record.hash] = now

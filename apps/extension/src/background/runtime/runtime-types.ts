@@ -25,6 +25,7 @@ import type { WalletStatus } from "@bramble/wallet-protocol/extension-responses"
 import type { PrivacyBlockerKind } from "@bramble/wallet-protocol/privacy-blocker";
 import type { DappMultisigAccount } from "@bramble/wallet-protocol/results";
 import type { SubmissionUnknownResponse } from "@bramble/wallet-protocol/submission-unknown";
+import type { QuantumResponse } from "../accounts/quantum-types";
 import type { PendingApproval } from "../approvals/approvals";
 import type { FeatureFlagsResponse } from "../flags/feature-flag-client";
 import type { PendingLedgerSign } from "../ledger/ledger-sign-queue";
@@ -415,6 +416,7 @@ export type RuntimeResponse =
   | DetectTokensResponse
   | DiscoverNftsResponse
   | FeatureFlagsResponse
+  | QuantumResponse
   | {
       readonly candidates: readonly RecoveryAccountCandidate[];
       readonly complete: boolean;

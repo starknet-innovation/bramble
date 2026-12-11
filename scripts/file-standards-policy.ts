@@ -45,6 +45,17 @@ export const SECRET_MATERIAL_FILES = new Set([
   "packages/presentation/wallet-ui/src/sidepanel/shared/submit-outcome.ts",
   "apps/extension/src/background/ledger/account-hash-signer.ts",
   "apps/extension/src/background/accounts/account-creation-inputs.ts",
+  // Post-quantum signing for every invoke lane (issue 1140): reads the unlock
+  // passphrase from the session at each signature and hands it to the vault;
+  // it never stores, logs or returns it.
+  "apps/extension/src/background/accounts/pq-guard.ts",
+  "apps/extension/src/background/accounts/post-quantum-signing.ts",
+  // Quantum protection messages (issue 1140): pass the session's vault
+  // credential to the vault for key derivation and signing; never kept.
+  "apps/extension/src/background/accounts/quantum-ops.ts",
+  // First deploy of an account created protected (issue 1140): the session's
+  // vault credential only transits into the vault's account signer; never kept.
+  "apps/extension/src/background/accounts/pq-deploy-ops.ts",
   // Privileged first-run boundary: the phrase is validated through Krusty and
   // only the boolean verdict returns; the phrase is never logged or persisted.
   "apps/extension/src/background/onboarding/onboarding-ops.ts",
@@ -52,6 +63,9 @@ export const SECRET_MATERIAL_FILES = new Set([
   // an on-chain owner; only public account metadata leaves, nothing is
   // persisted or logged, and the phrase is never echoed.
   "apps/extension/src/background/onboarding/address-import.ts",
+  // Created protected accounts in discovery (issue 1140): previews public keys
+  // and addresses from the phrase through the vault; nothing is persisted.
+  "apps/extension/src/background/onboarding/pq-discovery.ts",
   // Builds the signHash for the recovery submissions; the phrase key signs
   // in the platform layer and nothing is logged or persisted.
   "apps/extension/src/background/accounts/account-recovery.ts",
@@ -144,7 +158,13 @@ export const SECRET_MATERIAL_FILES = new Set([
   "apps/extension/src/background/accounts/wallet-reader.ts",
   "apps/extension/src/background/ledger/ledger-inputs.ts",
   "packages/platform/kms-krusty/src/adapter.ts",
+  // The adapter's post-quantum half (issue 1140): passes the phrase into Krusty
+  // and returns only public keys and signatures; nothing is logged or kept.
+  "packages/platform/kms-krusty/src/post-quantum.ts",
   "packages/foundation/wallet-model/src/accounts/signing.ts",
+  // Post-quantum account shapes (issue 1140): validates the layout of public
+  // account signatures and keys; it holds, derives and logs no secret.
+  "packages/foundation/wallet-model/src/accounts/post-quantum.ts",
   // Pure length policy only; carries no passphrase value across a boundary.
   "packages/foundation/wallet-model/src/preferences/passphrase.ts",
   // Setup meter only: scores the typed value in the UI and keeps nothing.
@@ -349,6 +369,13 @@ export const SECRET_MATERIAL_FILES = new Set([
   // with the caller's vault passphrase, like every other vault service method.
   "packages/platform/vault/src/service/shadow-account-scopes.ts",
   "packages/platform/vault/src/service/service-types.ts",
+  // Post-quantum vault methods (issue 1140): read the stored phrase to derive
+  // and sign through Krusty; only public keys and signatures leave the vault.
+  "packages/platform/vault/src/service/service-pq.ts",
+  "packages/platform/vault/src/service/service-pq-types.ts",
+  // Restoring created protected accounts: derives through Krusty from the
+  // phrase it is handed; only accounts, public keys and signers leave.
+  "packages/platform/vault/src/service/service-pq-recovery.ts",
 ]);
 
 /**

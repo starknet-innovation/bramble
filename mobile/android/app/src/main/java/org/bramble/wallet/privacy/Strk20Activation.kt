@@ -33,6 +33,7 @@ import kotlin.coroutines.cancellation.CancellationException
  * (docs/privacy.md §11), so a fee read earlier could differ from the one approved.
  *
  * @property maxFee the quoted network fee; null when the estimate failed.
+ * @property poolFee the pool fee the registration approves, in STRK (`Review.pool_fee_fri`).
  * @property pool the pool address, for Technical details.
  * @property network the network's display name.
  * @property summary the reviewed call, in the core's words.
@@ -40,6 +41,7 @@ import kotlin.coroutines.cancellation.CancellationException
  */
 data class ActivationReview(
     val maxFee: String?,
+    val poolFee: String?,
     val pool: String?,
     val network: String,
     val summary: String,
@@ -122,14 +124,15 @@ class Strk20Activation(
         val prover = proof()
         try {
             val step = prover.prepare(prepare()) { progress = it }
-            val plan = (step as? Strk20ProofStep.Review)?.plan ?: return fail(null)
+            val reviewed = step as? Strk20ProofStep.Review ?: return fail(null)
+            val plan = reviewed.plan
             track(plan)
             // No account record: activation never runs for a Ledger account (the core's Ledger blocker).
             val send = SendDriver(plan, prover.endpoint)
             driver = send
             when (val quoted = send.run(StepReply.Start)) {
                 is SendStep.Review -> {
-                    plan.currentReview()?.let { stage = ActivationStage.Review(details(it)) }
+                    plan.currentReview()?.let { stage = ActivationStage.Review(details(it, reviewed.poolFeeFri)) }
                         ?: fail(null)
                 }
 
@@ -177,14 +180,17 @@ class Strk20Activation(
         driver = null
     }
 
-    private fun details(review: TransferReview) =
-        ActivationReview(
-            maxFee = review.fee?.display,
-            pool = reading?.poolAddress,
-            network = network.name.removePrefix("Starknet "),
-            summary = review.summary,
-            canConfirm = review.canConfirm,
-        )
+    private fun details(
+        review: TransferReview,
+        poolFeeFri: String,
+    ) = ActivationReview(
+        maxFee = review.fee?.display,
+        poolFee = strkFromFri(poolFeeFri),
+        pool = reading?.poolAddress,
+        network = network.name.removePrefix("Starknet "),
+        summary = review.summary,
+        canConfirm = review.canConfirm,
+    )
 
     /** The chain's answer: accepted is Registered; pending is status unknown, never success. */
     private fun settle(step: SendStep) {
@@ -328,8 +334,8 @@ private val STRK20_REFUSALS =
         Strk20ProofException.ShieldAccountUndeployed::class to "Deploy the account before shielding",
         Strk20ProofException.ShieldSenderUnregistered::class to "Activate private balances before shielding an asset",
         Strk20ProofException.ShieldRecipientUnregistered::class to "The recipient has not activated private balances",
-        Strk20ProofException.ForeignShieldRegistration::class to
-            "Private balances are registered to a different viewing key",
+        Strk20ProofException.OtherWallet::class to PrivacyCopy.otherWalletAction,
+        Strk20ProofException.RegistrationUnchecked::class to PrivacyCopy.registrationUnchecked,
         Strk20ProofException.InsufficientShieldBalance::class to
             "The public balance cannot cover the shield and its fees",
         Strk20ProofException.ShieldChanged::class to "Private balances changed. Review the shield again.",

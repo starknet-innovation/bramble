@@ -1,8 +1,9 @@
 /**
  * Creates a versioned browser-extension zip from the built MV3 output.
  *
- * Pass `--target=firefox` to build and package the Gecko output instead. The
- * two packages carry the same files and differ only in their manifest (see
+ * Pass `--target=firefox` to build and package the Gecko output instead.
+ * `--from-build` packages output already built in the same CI job. The
+ * two targets select their own pinned file sets and manifests (see
  * `apps/extension/firefox-manifest.ts`).
  */
 import { createHash } from "node:crypto";
@@ -71,7 +72,9 @@ const run = async (
   }
 };
 
-await run(["bun", "run", target === "firefox" ? "build:firefox" : "build"]);
+if (!Bun.argv.includes("--from-build")) {
+  await run(["bun", "run", target === "firefox" ? "build:firefox" : "build"]);
+}
 await mkdir(artifactDir, { recursive: true });
 
 const manifest = await readJson(join(distDir, "manifest.json"));

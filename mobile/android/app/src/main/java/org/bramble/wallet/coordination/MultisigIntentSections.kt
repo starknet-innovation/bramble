@@ -10,6 +10,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.stateDescription
 import org.bramble.core.ArgentMultisigConfig
 import org.bramble.core.ConfigChange
 import org.bramble.core.MultisigIntent
@@ -112,8 +114,8 @@ internal fun SignaturePasteSection(
 }
 
 /**
- * "Delete saved transaction" (`intentDeleteButton`): the first press asks again ("Confirm delete");
- * the second deletes.
+ * "Delete saved transaction" (`intentDeleteButton`): the first press asks again ("Confirm delete",
+ * with "Tap again to delete" for screen readers, as the iOS accessibility hint); the second deletes.
  */
 @Composable
 internal fun DeleteIntentButton(
@@ -123,6 +125,7 @@ internal fun DeleteIntentButton(
 ) {
     PillButton(
         if (confirming) MultisigCopy.intentsConfirmDelete else MultisigCopy.intentsDelete,
+        Modifier.semantics { if (confirming) stateDescription = MultisigCopy.intentsTapAgain },
         kind = PillKind.DANGER,
         busy = busy,
         onClick = press,
@@ -167,7 +170,7 @@ internal fun UpdateFeeButtons(
             try {
                 calls.changed(store.coordination.updatedIntent(intent, store.portfolio.preferences, confirm))
                 resendArmed = false
-                MultisigCopy.intentsFeeUpdatedReady
+                updatedNotice(intent)
             } catch (error: MultisigTxException) {
                 resendArmed = error.failure == MultisigTxFailure.RESEND_UNCONFIRMED
                 throw error

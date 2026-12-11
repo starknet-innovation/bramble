@@ -29,6 +29,7 @@
     "check:lint": "biome check .",
     "check:argent": "bun run scripts/check-argent-contracts.ts",
     "check:privacy": "bun run scripts/check-privacy-sdk.ts",
+    "check:pr": "bun run check:lint && bun run check:files && bun run check:extension && bun run check:imports && bun run check:cycles && bun run check:deadcode && bun run check:types && bun run check:workspaces && bun run check:coverage",
     "check:release-version": "bun run scripts/release-version.ts",
     "check:types": "tsc --noEmit",
     "check:vendored": "bun run check:krusty && bun run check:argent && bun run check:privacy && bun run check:ledger-app && bun test tests/background/privacy/strk20-shadow-account-lifecycle.test.ts tests/conformance/mobile-generated.test.ts tests/conformance/pool-client-actions-abi.test.ts tests/conformance/pool-server-actions-abi.test.ts tests/scripts/vendor-execution-policy.test.ts",
@@ -95,7 +96,7 @@
     "@bramble/wallet-ui": "workspace:*",
     "@bramble/wallet-model": "workspace:*",
     "@bramble/wallet-protocol": "workspace:*",
-    "@starknetfoundation/krusty-kms-wasm": "3.1.0",
+    "@starknetfoundation/krusty-kms-wasm": "4.1.0",
     "starknet": "10.8.0"
   },
   "overrides": {

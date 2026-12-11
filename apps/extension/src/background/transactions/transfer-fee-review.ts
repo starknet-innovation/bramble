@@ -1,6 +1,10 @@
 /** Separate invoke/deployment fee review for wallet-funded direct transfers. */
 
-import { UndeployedBraavosError } from "@bramble/starknet/deployment";
+import {
+  isDeployFirstAccount,
+  UndeployedBraavosError,
+  UndeployedPqAccountError,
+} from "@bramble/starknet/deployment";
 import { type FeeEstimate, sumFeeEstimates } from "@bramble/starknet/fee-bounds";
 import { networkRejectionMessage, nodeRejectionReason } from "@bramble/starknet/node-rejection";
 import type { FeeSpeed } from "@bramble/starknet/rpc-submit";
@@ -8,6 +12,7 @@ import { isDeployableBraavos } from "@bramble/wallet-model/account-families";
 import type { AccountRef } from "@bramble/wallet-model/accounts";
 import type { Strk20Proof } from "@bramble/wallet-protocol/strk20";
 import type { Call } from "starknet";
+import { PqSigningRefusal } from "../accounts/pq-activation-lock";
 import type { RuntimeRpc } from "../runtime/runtime-rpc";
 
 /**
@@ -64,6 +69,10 @@ export const estimateInvokeAndDeployment = async (
         // deployment reads disagree; every other failure stays retryable.
         // A node's own refusal keeps its reason. A transport failure does not.
         if (error instanceof UndeployedBraavosError) throw error;
+        // The signing policy's refusal (a turn-on pending, a lane a protected
+        // account can't use, or "review again"): nothing was signed, and the
+        // reader needs its words, not "fee unavailable".
+        if (error instanceof PqSigningRefusal) throw error;
         const reason = nodeRejectionReason(error);
         if (reason) feeRejection = networkRejectionMessage(reason);
         return null;
@@ -119,8 +128,12 @@ export const reviewWalletFundedFees = async (
       totalFee: null,
     };
   }
-  if (!deployed && isDeployableBraavos(input.account)) {
-    throw new UndeployedBraavosError();
+  // A created protected account's first deployment is signed post-quantum in
+  // its own reviewed step (Settings → Deploy account), never folded in here.
+  if (!deployed && isDeployFirstAccount(input.account)) {
+    throw isDeployableBraavos(input.account)
+      ? new UndeployedBraavosError()
+      : new UndeployedPqAccountError();
   }
   const { deploymentFee, fee } = await estimateInvokeAndDeployment(runtimeRpc, {
     ...input,

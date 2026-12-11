@@ -41,6 +41,7 @@ import { type ActiveStateCoordinator, networkRpcUrls } from "../runtime/runtime-
 import type { RuntimeResponse } from "../runtime/runtime-types";
 import { captureSessionAuthorization, type UnlockSession } from "../runtime/session";
 import { findAccountByAddress, verifyAddressSelections } from "./address-import";
+import { resolvePqSelections, scanPqRecoveryIndex } from "./pq-discovery";
 import type { RecoveryDiscoveryCache } from "./recovery-cache";
 
 type OnboardingOpsDeps = {
@@ -154,6 +155,29 @@ const scanRecoveryIndex = async (
     }),
   );
 
+// One index: the plain shapes, then the protected addresses. Run together they
+// burst past a public node's rate limit and its cooldown stops the whole search
+// (issue 1126). A lock before either stops the walk (null) before anything
+// more is derived from the phrase. The protected scan runs whatever the
+// pq.accounts flag says, so a protected account is never missed.
+const scanIndexInTurn = async (
+  deps: OnboardingOpsDeps,
+  input: { readonly mnemonic: string; readonly networkId: StarknetNetworkId },
+  read: {
+    readonly accountIndex: number;
+    readonly poolAddress: string | null;
+    readonly rpcUrls: readonly string[];
+    readonly tokens: readonly TokenConfig[];
+  },
+  stillAuthorized: () => boolean,
+): Promise<readonly RecoveryAccountCandidate[] | null> => {
+  const { accountIndex, poolAddress, rpcUrls, tokens } = read;
+  if (!stillAuthorized()) return null;
+  const plain = await scanRecoveryIndex(deps, input, accountIndex, tokens, rpcUrls, poolAddress);
+  if (!stillAuthorized()) return null;
+  return [...plain, ...(await scanPqRecoveryIndex(deps, input, accountIndex, tokens, rpcUrls))];
+};
+
 type DiscoverySnapshot = NonNullable<Awaited<ReturnType<RecoveryDiscoveryCache["read"]>>>;
 
 // The progress a scan continues from. A stored scan for the same phrase and
@@ -223,19 +247,15 @@ const runRecoveryDiscovery = async (
     );
   const discovered: RecoveryAccountCandidate[] = [];
   for (let accountIndex = start; accountIndex <= end; accountIndex += 1) {
-    if (!stillAuthorized()) return { error: "wallet locked" };
     // strkd's agent branch (#336) is never derived. The walk is bounded by
     // `maxScannedIndexes` far below it and a manual index is refused at input,
     // so this only holds the line if either bound ever moves.
     if (accountIndex === RESERVED_AGENT_ACCOUNT_INDEX) continue;
-    const candidates = await scanRecoveryIndex(
-      deps,
-      input,
-      accountIndex,
-      tokens,
-      rpcUrls,
-      poolAddress,
-    );
+    // Indices stay sequential to bound the fan-out and keep the lock checks
+    // between them.
+    const read = { accountIndex, poolAddress, rpcUrls, tokens };
+    const candidates = await scanIndexInTurn(deps, input, read, stillAuthorized);
+    if (candidates === null) return { error: "wallet locked" };
     discovered.push(
       ...candidates.filter((candidate) =>
         keepsRecoveryCandidate(candidate, accountIndex, manual !== undefined),
@@ -340,9 +360,13 @@ const recoverAccounts = async (
   const recover = deps.wallet.recoverAccounts;
   if (!input) return { error: "invalid recover accounts request" };
   if (!recover) return { error: "wallet unavailable" };
-  // An account picked by its address is re-proved before anything is written.
+  // An account picked by its address is re-proved before anything is written,
+  // and every pick is checked for quantum protection (issue 1140).
   const refusal = await verifyAddressSelections(deps, input);
   if (refusal) return refusal;
+  const resolved = await resolvePqSelections(deps, input);
+  if ("error" in resolved) return resolved;
+  const { selections } = resolved;
   // The unlock lands inside the coordinator task, as every other vault-creation
   // path does: a queued task (a Ready-key import holding the old session's
   // authorization) must see the new generation the moment it runs, never a
@@ -354,7 +378,7 @@ const recoverAccounts = async (
       deps.preferencesStore,
       deps.wallet,
       input.networkId,
-      () => recover(input),
+      () => recover({ ...input, selections }),
     );
     deps.session.unlock(input.vaultPassphrase);
     return recovered;

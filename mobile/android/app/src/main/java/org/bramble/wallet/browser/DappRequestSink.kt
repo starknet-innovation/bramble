@@ -146,9 +146,9 @@ class DappRequestSink(
             is DappReply.Pending -> {
                 pageIds[requestId] = request.id
                 reload()
-                // STRK20 cards (wallet-core v0.13.0) have no screen yet: declined on arrival, never shown.
+                // Cards with no screen yet are declined on arrival, never shown (see [isUnshown]).
                 cards
-                    .filter { isStrk20(it.kind) }
+                    .filter { isUnshown(it.kind) }
                     .flatMap { finish(session.deny(it.id, now())) }
                     .firstOrNull { it.requestId == requestId }
                     ?.let { Answer.Now(it.json) } ?: Answer.Held(requestId)
@@ -402,9 +402,15 @@ private class JsonIndenter {
     }
 }
 
-/** Whether [kind] is one of the STRK20 cards mobile declines on arrival (no screen yet). */
-internal fun isStrk20(kind: DappCard): Boolean =
+/**
+ * Whether [kind] is a card mobile declines on arrival (no screen yet): the STRK20 cards
+ * (wallet-core v0.13.0), and a presented multisig's invoke (v0.14.0), refused while still queued
+ * because once approved the core holds it in flight and a deny no longer answers the page. Mobile
+ * never presents a multisig today (`setSelectedMultisig` is unset).
+ */
+internal fun isUnshown(kind: DappCard): Boolean =
     kind is DappCard.Strk20Register ||
         kind is DappCard.Strk20Balances ||
         kind is DappCard.Strk20ShadowCommitment ||
-        kind is DappCard.Strk20Invoke
+        kind is DappCard.Strk20Invoke ||
+        (kind is DappCard.Invoke && kind.multisigThreshold != null)

@@ -204,6 +204,20 @@ final class SendFlowModelTests: XCTestCase {
         XCTAssertEqual(node.posts.filter(\.write).count, 1)
     }
 
+    func testAGatewayRefusalReadsAsNotSentAndKeepsNoRecord() async throws {
+        let gateway = try XCTUnwrap(sepolia().rpcUrls.first)
+        XCTAssertEqual(URL(string: gateway)?.host, "wallet.nodes.starknet.org")
+        node.refuseWrites = (status: 403, body: #"{"error":"address_not_allowed"}"#)
+        let model = try model()
+        await reviewed(model)
+        await model.confirm()
+        XCTAssertEqual(model.stage, .failed)
+        XCTAssertEqual(node.posts.filter(\.write).count, 1)
+        let refusal = try XCTUnwrap(gatewayRefusalMessage(code: "address_not_allowed"))
+        XCTAssertEqual(model.failureMessage, SendCopy.failurePrefix + refusal)
+        XCTAssertTrue(try core.activity(accountId: try ozRecord(core, .sepolia).id).isEmpty, "nothing was sent")
+    }
+
     func testClosingAfterTheWriteLeftNeverReportsNotSent() async throws {
         let model = try model()
         await reviewed(model)

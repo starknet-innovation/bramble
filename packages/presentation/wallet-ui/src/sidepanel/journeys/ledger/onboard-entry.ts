@@ -30,6 +30,7 @@ import { t } from "../../../i18n/messages";
 import type { RenderData } from "../../app/rendering/render-cache";
 import type { SidepanelWallet } from "../../runtime/runtime";
 import { errorDetails, isPopupSurface, renderFragment, showToast } from "../../shared/dom";
+import { createAddAccountQuantum } from "./add-account-quantum";
 import { createLedgerOnboardRuntime } from "./onboard-runtime";
 import { ledgerSurfaceNotice, ledgerSurfaceSwitched } from "./onboard-views";
 import type { LedgerConnector } from "./sign-session";
@@ -42,6 +43,12 @@ import type { LedgerConnector } from "./sign-session";
  */
 export type LedgerOnboardEntry = {
   readonly bindTriggers: (app: Element | null) => void;
+  /**
+   * True while a first-run Ledger setup is open. Its first add creates the
+   * vault, so the setup page must not take that as "setup finished" and close
+   * itself before the rest of the selected accounts are added.
+   */
+  readonly settingUp: () => boolean;
   readonly startAddAccount: () => void;
   readonly startLedgerSetup: (networkId: string, vaultPassphrase: string) => void;
 };
@@ -65,6 +72,8 @@ export const createLedgerOnboardEntry = (deps: {
   readonly openImportSeed: () => void;
   readonly openFindAccounts: () => void;
   readonly openMultisig: () => void;
+  /** Opens Deploy, after the Quantum protection switch creates an account. */
+  readonly openDeploy: () => void;
   readonly refresh: () => Promise<void>;
   readonly wallet: SidepanelWallet;
 }): LedgerOnboardEntry => {
@@ -84,6 +93,7 @@ export const createLedgerOnboardEntry = (deps: {
     readonly networkId: string;
     readonly vaultPassphrase: string;
   } | null = null;
+  let settingUp = false;
 
   const create = async (account: LedgerAccountRef): Promise<void> => {
     const setup = ledgerSetup;
@@ -113,6 +123,18 @@ export const createLedgerOnboardEntry = (deps: {
     );
   };
 
+  const dismiss = (): void => {
+    mount.replaceChildren();
+    mount.hidden = true;
+  };
+
+  const quantum = createAddAccountQuantum({
+    close: dismiss,
+    networkId: () => cache.status.networkId,
+    openDeploy: deps.openDeploy,
+    wallet,
+  });
+
   const runtime = createLedgerOnboardRuntime({
     addHd,
     connector,
@@ -123,22 +145,31 @@ export const createLedgerOnboardEntry = (deps: {
     networkId: () => ledgerSetup?.networkId ?? cache.status.networkId,
     // Dismissing the overlay drops the captured first-run passphrase so a
     // cancelled setup never leaves it sitting in memory (add-account has no
-    // stash, so this is a harmless no-op there).
+    // stash, so this is a harmless no-op there). It also ends the quantum
+    // switch's opening, so a protected-account creation still in flight can
+    // neither reopen the sheet nor open Deploy after the user closed it.
     onCancel: () => {
       ledgerSetup = null;
+      quantum.reset();
+      // A setup cancelled after its vault was created repaints into completion.
+      if (settingUp) {
+        settingUp = false;
+        void refresh().catch(() => undefined);
+      }
     },
     openImport,
     openImportSeed,
     openFindAccounts,
     openMultisig,
-    refresh,
+    quantum,
+    // The overlay hides itself only once a batch has fully succeeded; after a
+    // failed add it stays open with the error, and setup must stay open too.
+    refresh: () => {
+      if (mount.hidden) settingUp = false;
+      return refresh();
+    },
     wallet,
   });
-
-  const dismiss = (): void => {
-    mount.replaceChildren();
-    mount.hidden = true;
-  };
 
   // Renders the surface notice into the shared overlay and wires its two
   // controls. Returns true when it took over, so callers stop before starting
@@ -172,17 +203,23 @@ export const createLedgerOnboardEntry = (deps: {
 
   return {
     bindTriggers: (app) => runtime.bindTriggers(app),
+    settingUp: () => settingUp,
     startAddAccount: () => {
       if (blockedByPopupSurface()) {
         return;
       }
+      quantum.reset();
       runtime.startAddAccount();
+      void quantum.loadFlag().then((shown) => {
+        if (shown) runtime.repaintChooser();
+      });
     },
     startLedgerSetup: (networkId, vaultPassphrase) => {
       if (blockedByPopupSurface()) {
         return;
       }
       ledgerSetup = { networkId, vaultPassphrase };
+      settingUp = true;
       runtime.start();
     },
   };

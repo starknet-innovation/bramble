@@ -23,7 +23,7 @@ export const RECOVERY_KEY_BOUNDARY_MESSAGES: readonly KeyBoundaryMessage[] = [
     message: {
       mnemonic: SECRET_MNEMONIC,
       networkId: "SN_MAIN",
-      selections: [{ accountContractType: "openzeppelin", accountIndex: 0 }],
+      selections: [{ accountContractType: "argent", accountIndex: 0 }],
       type: "wallet.recoverAccounts",
       vaultPassphrase: SECRET_PASSPHRASE,
     },
@@ -54,7 +54,7 @@ export const RECOVERY_KEY_BOUNDARY_MESSAGES: readonly KeyBoundaryMessage[] = [
     message: {
       mnemonic: SECRET_MNEMONIC,
       networkId: "SN_MAIN",
-      selections: [{ accountContractType: "openzeppelin", accountIndex: 0 }],
+      selections: [{ accountContractType: "argent", accountIndex: 0 }],
       type: "wallet.importSeedAccounts",
     },
     sender: extensionSender,
@@ -68,7 +68,7 @@ export const RECOVERY_KEY_BOUNDARY_MESSAGES: readonly KeyBoundaryMessage[] = [
   {
     message: {
       networkId: "SN_MAIN",
-      selections: [{ accountContractType: "openzeppelin", accountIndex: 0 }],
+      selections: [{ accountContractType: "argent", accountIndex: 0 }],
       type: "wallet.importOwnAccounts",
     },
     sender: extensionSender,

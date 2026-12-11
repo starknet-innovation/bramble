@@ -430,4 +430,21 @@ extension DappRequestSinkTests {
         XCTAssertEqual((json["error"] as? [String: Any])?["code"] as? Int, 163)
         XCTAssertTrue(sink.cards.isEmpty)
     }
+
+    /// A presented multisig's invoke has no screen yet: declined on arrival, as the STRK20 cards.
+    func testAMultisigInvokeCardIsDeclinedOnArrivalAndAPlainOneIsShown() {
+        func invoke(_ threshold: UInt32?) -> DappCard {
+            .invoke(
+                accountId: "a",
+                address: "0x1",
+                network: .mainnet,
+                callSummaries: [],
+                flags: [],
+                multisigThreshold: threshold
+            )
+        }
+        XCTAssertTrue(DappRequestSink.isUnshown(invoke(2)))
+        XCTAssertTrue(DappRequestSink.isUnshown(invoke(1)))
+        XCTAssertFalse(DappRequestSink.isUnshown(invoke(nil)))
+    }
 }

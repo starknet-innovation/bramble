@@ -58,7 +58,7 @@ const walletStub = {
       importedSeeds: [],
       mnemonic: null,
       originGrants: [],
-      schemaVersion: 14 as const,
+      schemaVersion: 15 as const,
       multisigStrk20KeyConflicts: [],
       multisigStrk20ViewingKeys: [],
       shadowAccountScopes: [],
