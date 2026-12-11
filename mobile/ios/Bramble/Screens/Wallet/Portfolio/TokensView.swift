@@ -116,12 +116,9 @@ struct TokensView: View {
     }
     private func removeButton(_ token: TokenConfig) -> some View {
         IconButton(icon: .x, label: "Remove \(token.symbol)", tint: skin.danger) { remove(token) }
-            .disabled(busy == token.id)
     }
 
     private func remove(_ token: TokenConfig) {
-        busy = token.id
-        defer { busy = nil }
         // `tokens-ui.ts`: success as a notice, the core's refusal (a built-in token) as an error.
         if let failure = store.portfolio.removeToken(token.id) {
             store.toast = failure
