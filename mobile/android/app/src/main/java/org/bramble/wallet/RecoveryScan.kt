@@ -4,16 +4,21 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.bramble.core.AccountFamily
+import org.bramble.core.CoreException
+import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
 import org.bramble.core.RecoveryCandidate
 import org.bramble.core.RecoveryScanStep
@@ -24,6 +29,7 @@ import org.bramble.core.WalletCore
 import org.bramble.core.recoveryLimits
 import org.bramble.core.rpcChainIdRequest
 import org.bramble.core.rpcVerifyChainId
+import org.bramble.wallet.errors.friendlyError
 import java.io.IOException
 import java.net.URL
 
@@ -168,6 +174,10 @@ class RecoveryScanDriver(
     var selected by mutableStateOf(emptySet<String>())
         private set
 
+    /** True while the picks are written ([restore]); the scan controls wait. */
+    var restoring by mutableStateOf(false)
+        private set
+
     /** The checked rows as the core's restore input (`WalletStore.restoreRecoveredAccounts`). */
     val selections: List<RecoverySelection>
         get() =
@@ -191,6 +201,30 @@ class RecoveryScanDriver(
     private var generation = 0
     private val maxSelections = recoveryLimits().maxSelections.toInt()
 
+    /** The scan the driver runs ([run]), so [cancel] can stop it and a new one can wait for it. */
+    private var work: Job? = null
+
+    /**
+     * Runs a fresh search, or with [manual] checks one index, in [scope] as the driver's one job.
+     * It starts only once the scan before it (this driver's, or [after], a replaced driver's) has
+     * stopped, so two scans never share the core's scan state and its request ids.
+     */
+    fun run(
+        scope: CoroutineScope,
+        network: NetworkInfo,
+        manual: UInt? = null,
+        after: Job? = null,
+    ) {
+        val previous = work
+        previous?.cancel()
+        work =
+            scope.launch {
+                after?.join()
+                previous?.join()
+                if (manual == null) start(network) else scan(network, manual)
+            }
+    }
+
     /** Clears every row and pick, resets the core's scan, and runs the automatic search. */
     suspend fun start(network: NetworkInfo) {
         generation += 1
@@ -199,14 +233,43 @@ class RecoveryScanDriver(
         selected = emptySet()
         seen = emptySet()
         core.recoveryScanReset()
-        status = "Searching every account type…"
+        status = "Searching every account type. This can take a minute or two."
         scan(network, null)
     }
 
-    /** Drops the running scan's results (the screen left); the core's scan state is kept. */
-    fun cancel() {
+    /**
+     * Stops the running scan (the screen left, or the search is being replaced) and drops its rows
+     * and picks; the person retries to search again. Returns the stopped scan, for a replacement to
+     * wait on.
+     */
+    fun cancel(): Job? {
         generation += 1
+        work?.cancel()
         scanning = false
+        candidates = emptyList()
+        selected = emptySet()
+        seen = emptySet()
+        complete = false
+        failed = true
+        status = PAUSED
+        return work
+    }
+
+    /**
+     * Writes the picks on [network] (the one they were found on) through [write]; returns how many
+     * were added. Throws [RestoreInterrupted] while another write runs.
+     */
+    suspend fun restore(
+        network: NetworkId,
+        write: suspend (NetworkId, List<RecoverySelection>) -> Int,
+    ): Int {
+        if (restoring) throw RestoreInterrupted()
+        restoring = true
+        try {
+            return write(network, selections)
+        } finally {
+            restoring = false
+        }
     }
 
     /**
@@ -223,11 +286,13 @@ class RecoveryScanDriver(
         val active = generation
         try {
             runSteps(network, manual, active)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
         } catch (ignored: Exception) {
             // By design any failure pauses the scan with fixed retry copy; its detail is not shown.
             if (active == generation) {
                 failed = true
-                status = "Account search paused. Check the network and retry."
+                status = PAUSED
             }
         } finally {
             if (active == generation) scanning = false
@@ -240,15 +305,28 @@ class RecoveryScanDriver(
         manual: UInt?,
         active: Int,
     ) {
+        // Checked before every core call: a stopped scan's replies must never be handed to the core,
+        // whose reset scan reuses the same request ids.
         do {
+            ensureLive(active)
             var step = withContext(Dispatchers.Default) { core.recoveryScanNext(network.network, manual) }
             while (step.requests.isNotEmpty()) {
                 val responses = transport.send(step.requests, network)
+                ensureLive(active)
                 step = withContext(Dispatchers.Default) { core.recoveryScanSubmit(responses) }
             }
-            if (active != generation) return
+            ensureLive(active)
             apply(step)
         } while (manual == null && !complete)
+    }
+
+    /**
+     * Throws unless a scan of generation [active] may still touch the core's scan state: a
+     * cancellation as such, a superseded generation as [StaleScan], which [scan] drops silently.
+     */
+    private suspend fun ensureLive(active: Int) {
+        currentCoroutineContext().ensureActive()
+        if (active != generation) throw StaleScan()
     }
 
     private fun apply(step: RecoveryScanStep) {
@@ -278,8 +356,43 @@ class RecoveryScanDriver(
     }
 }
 
-/** Commits the discovery picks in one vault write on this network; returns how many were restored. */
-suspend fun WalletStore.restoreRecoveredAccounts(selections: List<RecoverySelection>): Int {
-    val network = network
-    return accountCall(reload = false) { it.restoreRecoveredAccounts(network, selections) }.size
-}
+/** A superseded scan stopping before its next core call ([RecoveryScanDriver.cancel]). */
+private class StaleScan : Exception("the account search was replaced")
+
+/** The write was not made: another is running, or the search restarted under it. */
+class RestoreInterrupted : Exception("the account write was not made")
+
+private const val PAUSED = "Account search paused. Check the network and retry."
+
+/**
+ * Commits the discovery picks in one vault write on [network] (the scan's network; tests default
+ * to the store's); returns how many were restored.
+ */
+suspend fun WalletStore.restoreRecoveredAccounts(
+    selections: List<RecoverySelection>,
+    network: NetworkId = this.network,
+): Int = accountCall(reload = false) { it.restoreRecoveredAccounts(network, selections) }.size
+
+/**
+ * "Find my other accounts": adds the picks to an unlocked wallet in one vault write on [network]
+ * (the core refuses while recovery is pending), makes the first active, and reloads.
+ * Returns how many were added.
+ */
+suspend fun WalletStore.importOwnAccounts(
+    network: NetworkId,
+    selections: List<RecoverySelection>,
+): Int = accountCall { it.importOwnAccounts(network, selections) }.size
+
+/**
+ * Whether "Find my other accounts" is offered: a wallet with a phrase that has finished first-run
+ * recovery. Unlike [hasRecoveryPhrase], a failed read hides it.
+ */
+val WalletStore.canFindOwnAccounts: Boolean
+    get() =
+        runCatching { walletCore.hasRecoveryPhrase() && !walletCore.recoveryPending() }.getOrDefault(false)
+
+/** A write's failure in the reader's words: the core's refusal through [friendlyError], else [context]. */
+fun recoveryFailure(
+    error: Throwable,
+    context: String,
+): String = (error as? CoreException.InvalidInput)?.let { friendlyError(it.reason, context) } ?: context
