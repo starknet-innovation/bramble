@@ -32,18 +32,28 @@ import org.bramble.wallet.ui.onboarding.clearClipboard
 
 /**
  * `importAccountChooser`, twin of iOS `ImportAccountChooser`: the second stage of "Import an
- * existing account". Mobile imports a private key or a Ready Ledger account; another recovery
- * phrase is shown as coming, as onboarding shows what it lacks. "Find my other accounts" is left out.
+ * existing account". Mobile finds this wallet's other accounts (only when [findAccounts] is given:
+ * a wallet with a phrase), imports a private key or a Ready Ledger account; another recovery
+ * phrase is shown as coming, as onboarding shows what it lacks.
  */
 @Composable
 fun ImportAccountChooser(
     store: WalletStore,
     back: () -> Unit,
+    findAccounts: (() -> Unit)?,
     importKey: () -> Unit,
     readyLedger: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
         FlowHeader("Import an existing account", network = store.networkLabel, back = back)
+        if (findAccounts != null) {
+            OptionCard(
+                BrambleIconName.USERS,
+                "Find my other accounts",
+                "Search this wallet for accounts it does not list yet.",
+                onClick = findAccounts,
+            )
+        }
         OptionCard(BrambleIconName.BOOK, "Recovery phrase", "Coming to Bramble mobile.", enabled = false) {}
         OptionCard(
             BrambleIconName.LINK,

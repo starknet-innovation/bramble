@@ -95,10 +95,13 @@ fun AccountsSheet(
             verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
         ) {
             if (choosing) {
-                AddAccountChooser(store, close = { choosing = false }, added = close, multisig = {
-                    close()
-                    openMultisig()
-                })
+                // "Find my other accounts" can list dozens of rows; the chooser scrolls in the sheet.
+                Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                    AddAccountChooser(store, close = { choosing = false }, added = close, multisig = {
+                        close()
+                        openMultisig()
+                    })
+                }
             } else {
                 DrawerContent(store, close, openManage = {
                     close()

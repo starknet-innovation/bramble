@@ -33,7 +33,7 @@ final class RecoveryScanDriver {
         selected = []
         seen = []
         core.recoveryScanReset()
-        status = "Searching every account type…"
+        status = "Searching every account type. This can take a minute or two."
         await scan(on: network, manual: nil)
     }
 
@@ -118,12 +118,24 @@ final class RecoveryScanDriver {
         }
     }
 
-    /// Commits the picks in one vault write; returns how many were restored.
-    func restore(on network: NetworkId) async throws -> Int {
+    /// Commits the picks in one vault write; returns how many were added. First run restores
+    /// (`restoreRecoveredAccounts`, which ends recovery); `own` is "Find my other accounts" on an
+    /// unlocked wallet (`importOwnAccounts`, which refuses while recovery is pending). Both make
+    /// the first pick active.
+    func restore(on network: NetworkId, own: Bool = false) async throws -> Int {
         let walletCore = core, picks = selections
         let restored = try await Task.detached {
-            try walletCore.restoreRecoveredAccounts(network: network, selections: picks)
+            own
+                ? try walletCore.importOwnAccounts(network: network, selections: picks)
+                : try walletCore.restoreRecoveredAccounts(network: network, selections: picks)
         }.value
         return restored.count
+    }
+
+    /// A write's failure in the reader's words: the core's refusal through `FriendlyError`,
+    /// anything else as `context`.
+    static func failure(_ error: Error, context: String) -> String {
+        guard case let .InvalidInput(reason) = error as? CoreError else { return context }
+        return FriendlyError.message(reason, context: context)
     }
 }

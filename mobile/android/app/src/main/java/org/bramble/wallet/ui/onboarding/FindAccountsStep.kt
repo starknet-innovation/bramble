@@ -40,6 +40,7 @@ import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.recoveryFailure
 import org.bramble.wallet.restoreRecoveredAccounts
 
 /** The three families in the extension's order, with their disclosure titles. */
@@ -84,9 +85,7 @@ fun FindAccountsStep(
             ),
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
-                ScanStatus(store, driver) { scope.launch { driver.start(store.networkInfo) } }
-                FAMILIES.forEach { (family, title) -> FamilyDisclosure(store, driver, family, title) }
-                ManualIndex(store, driver)
+                RecoveryScanFields(store, driver)
                 StatusLine(result)
             }
         },
@@ -101,9 +100,9 @@ fun FindAccountsStep(
                 // The vault write runs off-main. Resume its store updates and navigation on Main,
                 // including when instrumentation replaces the composition dispatcher.
                 scope.launch(Dispatchers.Main) {
-                    restoreSelected(store, driver, done) {
-                        result = "Account recovery failed"
-                        store.showToast("Account recovery failed")
+                    restoreSelected(store, driver, done) { message ->
+                        result = message
+                        store.showToast(message)
                         restoring = false
                     }
                 }
@@ -113,26 +112,47 @@ fun FindAccountsStep(
 }
 
 /**
- * Restores the checked rows, then [done]. A refusal from the core (or a Rust panic) runs [failed]
- * instead, which shows fixed copy rather than the core's detail; cancellation propagates.
+ * Restores the checked rows, then [done]. A refusal from the core runs [failed] with it in the
+ * reader's words ([recoveryFailure]); a Rust panic with the fixed line. Cancellation propagates.
  */
 private suspend fun restoreSelected(
     store: WalletStore,
     driver: RecoveryScanDriver,
     done: () -> Unit,
-    failed: () -> Unit,
+    failed: (String) -> Unit,
 ) {
     try {
         val count = store.restoreRecoveredAccounts(driver.selections)
-        store.showNotice("$count account${if (count == 1) "" else "s"} restored")
+        store.showNotice(restoredNotice(count))
         done()
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (ignored: CoreException) {
-        failed()
+    } catch (refused: CoreException) {
+        failed(recoveryFailure(refused, RECOVERY_FAILED))
     } catch (ignored: InternalException) {
-        failed()
+        failed(RECOVERY_FAILED)
     }
+}
+
+/** The write's fallback line, first run's and "Find my other accounts"' alike. */
+internal const val RECOVERY_FAILED = "Account recovery failed"
+
+/** The toast after a write: "1 account restored", "3 accounts restored". */
+internal fun restoredNotice(count: Int): String = "$count account${if (count == 1) "" else "s"} restored"
+
+/**
+ * The scan fields first run and "Find my other accounts" share (`recovery-account-ui.ts`): the
+ * status with its retry, the three family groups, and the advanced manual index.
+ */
+@Composable
+internal fun RecoveryScanFields(
+    store: WalletStore,
+    driver: RecoveryScanDriver,
+) {
+    val scope = rememberCoroutineScope()
+    ScanStatus(store, driver) { scope.launch { driver.start(store.networkInfo) } }
+    FAMILIES.forEach { (family, title) -> FamilyDisclosure(store, driver, family, title) }
+    ManualIndex(store, driver)
 }
 
 /** The search status with its retry control, and which endpoint the search asks. */

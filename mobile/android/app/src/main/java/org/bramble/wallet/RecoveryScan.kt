@@ -14,6 +14,7 @@ import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import org.bramble.core.AccountFamily
+import org.bramble.core.CoreException
 import org.bramble.core.NetworkInfo
 import org.bramble.core.RecoveryCandidate
 import org.bramble.core.RecoveryScanStep
@@ -24,6 +25,7 @@ import org.bramble.core.WalletCore
 import org.bramble.core.recoveryLimits
 import org.bramble.core.rpcChainIdRequest
 import org.bramble.core.rpcVerifyChainId
+import org.bramble.wallet.errors.friendlyError
 import java.io.IOException
 import java.net.URL
 
@@ -199,7 +201,7 @@ class RecoveryScanDriver(
         selected = emptySet()
         seen = emptySet()
         core.recoveryScanReset()
-        status = "Searching every account type…"
+        status = "Searching every account type. This can take a minute or two."
         scan(network, null)
     }
 
@@ -283,3 +285,27 @@ suspend fun WalletStore.restoreRecoveredAccounts(selections: List<RecoverySelect
     val network = network
     return accountCall(reload = false) { it.restoreRecoveredAccounts(network, selections) }.size
 }
+
+/**
+ * "Find my other accounts": adds the picks to an unlocked wallet in one vault write on this
+ * network (the core refuses while recovery is pending), makes the first active, and reloads.
+ * Returns how many were added.
+ */
+suspend fun WalletStore.importOwnAccounts(selections: List<RecoverySelection>): Int {
+    val network = network
+    return accountCall { it.importOwnAccounts(network, selections) }.size
+}
+
+/**
+ * Whether "Find my other accounts" is offered: a wallet with a phrase that has finished first-run
+ * recovery. Unlike [hasRecoveryPhrase], a failed read hides it.
+ */
+val WalletStore.canFindOwnAccounts: Boolean
+    get() =
+        runCatching { walletCore.hasRecoveryPhrase() && !walletCore.recoveryPending() }.getOrDefault(false)
+
+/** A write's failure in the reader's words: the core's refusal through [friendlyError], else [context]. */
+fun recoveryFailure(
+    error: Throwable,
+    context: String,
+): String = (error as? CoreException.InvalidInput)?.let { friendlyError(it.reason, context) } ?: context

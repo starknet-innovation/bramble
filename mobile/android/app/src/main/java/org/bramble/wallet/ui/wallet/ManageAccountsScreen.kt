@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import org.bramble.core.accountLabel
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.addRegularAccount
+import org.bramble.wallet.canFindOwnAccounts
 import org.bramble.wallet.design.BrambleField
 import org.bramble.wallet.design.BrambleIconName
 import org.bramble.wallet.design.BrambleLayout
@@ -168,7 +169,7 @@ internal fun ReceiptRow(
 }
 
 /** Where the Add account chooser is: its own options, or one of the import screens. */
-private enum class AddStage { ADD, LEDGER, READY_LEDGER, IMPORT_CHOOSER, IMPORT_KEY }
+private enum class AddStage { ADD, LEDGER, READY_LEDGER, IMPORT_CHOOSER, IMPORT_KEY, FIND_ACCOUNTS }
 
 /**
  * "Add a new account" (`flows.ts`, `docs/accounts.md` §2.3): "Regular account" (not in a
@@ -201,6 +202,7 @@ fun AddAccountChooser(
             ImportAccountChooser(
                 store,
                 back = { stage = AddStage.ADD },
+                findAccounts = { stage = AddStage.FIND_ACCOUNTS }.takeIf { store.canFindOwnAccounts },
                 importKey = { stage = AddStage.IMPORT_KEY },
                 readyLedger = { stage = AddStage.READY_LEDGER },
             )
@@ -208,6 +210,10 @@ fun AddAccountChooser(
 
         AddStage.IMPORT_KEY -> {
             ImportKeyForm(store, back = { stage = AddStage.IMPORT_CHOOSER }, imported = added)
+        }
+
+        AddStage.FIND_ACCOUNTS -> {
+            FindAccountsScreen(store, back = { stage = AddStage.IMPORT_CHOOSER }, added = added)
         }
     }
 }
