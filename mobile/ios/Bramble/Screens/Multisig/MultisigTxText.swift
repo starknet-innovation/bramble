@@ -181,6 +181,19 @@ enum MultisigTxText {
         stale.staleOutcome == nil ? MultisigCopy.intentsFeeUpdatedReady : MultisigCopy.intentsReadyToReview
     }
 
+    /// A share's result (`data-ms-share`): the success copy once every co-signer was reached; a
+    /// partial delivery is an error, with the extension's retry copy.
+    static func shareResult(_ outcome: NostrShareOutcome) throws -> String {
+        guard outcome.recipients >= outcome.totalRecipients else {
+            throw CoordinationStore.Refusal(
+                message: "Reached \(outcome.recipients) of \(outcome.totalRecipients) co-signers. "
+                    + "Share again to retry the remaining delivery."
+            )
+        }
+        let template = outcome.recipients == 1 ? MultisigCopy.intentsSharedOne : MultisigCopy.intentsSharedMany
+        return fill(template, ["count": "\(outcome.recipients)"])
+    }
+
     /// What a stale card says first about why it went stale.
     private static func staleLead(_ reason: StaleReason?) -> String {
         switch reason {

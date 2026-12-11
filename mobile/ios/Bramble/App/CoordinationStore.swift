@@ -10,6 +10,8 @@ import Observation
 final class CoordinationStore {
     @ObservationIgnored unowned let wallet: WalletStore
     @ObservationIgnored private var syncTask: Task<CoordinationSyncOutcome, Error>?
+    /// A publish in flight (`share`); a lock cancels it, closing its sockets.
+    @ObservationIgnored private var publishTask: Task<NostrShareOutcome, Error>?
     /// Bumped on lock; a core call that finishes after it must not write public state back.
     @ObservationIgnored private var generation = 0
     /// Shared accounts with a silent refresh in flight (`refreshShared`).
@@ -61,6 +63,8 @@ final class CoordinationStore {
         generation &+= 1
         syncTask?.cancel()
         syncTask = nil
+        publishTask?.cancel()
+        publishTask = nil
         nostrKey = nil
         nostrUnavailable = false
         contacts = []
@@ -262,6 +266,24 @@ final class CoordinationStore {
         let outcome = try await task.value
         if outcome.imported > 0 { await refresh() }
         return outcome
+    }
+
+    /// "Share securely with co-signers" (`shareIntent`): the core gift-wraps the intent's package
+    /// for every saved co-signer, this transport publishes the wraps, and the core counts what the
+    /// relays accepted. Returns the extension's success copy; a share that reached only some
+    /// co-signers throws `Refusal` with its retry copy, and the core's refusals propagate.
+    func share(_ intent: MultisigIntent) async throws -> String {
+        let walletCore = core, relayTransport = relays
+        let now = UInt64(Date().timeIntervalSince1970)
+        let task = Task.detached(priority: .userInitiated) { () throws -> NostrShareOutcome in
+            let plan = try walletCore.shareMultisigIntent(intentId: intent.id, now: now)
+            await relayTransport.publish(plan, policy: try walletCore.relayPolicy())
+            try Task.checkCancellation()
+            return try plan.outcome()
+        }
+        publishTask = task
+        defer { publishTask = nil }
+        return try MultisigTxText.shareResult(try await task.value)
     }
 
     /// STRK and ETH balances of a shared account, through the existing balance reader. Throws when

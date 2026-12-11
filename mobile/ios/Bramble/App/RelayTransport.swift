@@ -6,6 +6,10 @@ import Foundation
 /// (`nostr_relay.rs`, mirroring the extension's `nostr-relay-socket.ts`).
 protocol RelayTransport: Sendable {
     func sync(_ plan: NostrSyncPlan, policy: RelayPolicy) async
+    /// Publishes the core's frames (`NostrPublishPlan`, `publish_many`); the core counts what each
+    /// relay accepted, read afterwards through `plan.outcome()`. Never throws: a relay that fails
+    /// simply accepted nothing.
+    func publish(_ plan: NostrPublishPlan, policy: RelayPolicy) async
 }
 
 struct RelayTimeout: Error {}
@@ -70,6 +74,18 @@ struct WebSocketRelayTransport: RelayTransport {
         await withTaskGroup(of: Void.self) { group in
             for (index, raw) in plan.relayUrls().enumerated() {
                 group.addTask { await Self.run(plan, relay: UInt32(index), url: raw, policy: policy) }
+            }
+        }
+    }
+
+    func publish(_ plan: NostrPublishPlan, policy: RelayPolicy) async {
+        await withTaskGroup(of: Void.self) { group in
+            for (index, raw) in plan.relayUrls().enumerated() {
+                group.addTask { await Self.publish(plan, relay: UInt32(index), url: raw, policy: policy) }
+            }
+            // Once every wrap has a relay copy the rest may close, as the extension's `returnWhenDurable`.
+            while await group.next() != nil {
+                if plan.durable() { group.cancelAll() }
             }
         }
     }
@@ -149,6 +165,47 @@ struct WebSocketRelayTransport: RelayTransport {
     }
 }
 
+extension WebSocketRelayTransport {
+    /// One `wss://` socket for a publish: sends every EVENT frame, then hands each text frame to the
+    /// core until it finishes the relay, every wrap is durable, the request times out, or the task
+    /// is cancelled. Anything else is an unacknowledged relay, which the core already counts as one.
+    private static func publish(_ plan: NostrPublishPlan, relay: UInt32, url raw: String, policy: RelayPolicy) async {
+        guard let url = URL(string: raw), url.scheme?.lowercased() == "wss" else { return }
+        let session = URLSession(configuration: .ephemeral)
+        let task = session.webSocketTask(with: url)
+        task.maximumMessageSize = maximumMessageSize
+        task.resume()
+        defer {
+            task.cancel(with: .normalClosure, reason: nil)
+            session.invalidateAndCancel()
+        }
+        let abandon: @Sendable () -> Void = { task.cancel(with: .goingAway, reason: nil) }
+        // Cancelling the group (durable elsewhere, or a lock) closes this socket too.
+        await withTaskCancellationHandler {
+            do {
+                for frame in plan.eventFrames() {
+                    try await withTimeout(policy.connectTimeoutMs, onTimeout: abandon) {
+                        try await task.send(.string(frame))
+                    }
+                }
+                let deadline = ContinuousClock.now + .milliseconds(Int(policy.requestTimeoutMs))
+                while !plan.durable() {
+                    let remaining = ContinuousClock.now.duration(to: deadline)
+                    guard remaining > .zero else { return }
+                    let millis = UInt32(max(1, (remaining / .milliseconds(1)).rounded(.up)))
+                    let message = try await withTimeout(millis, onTimeout: abandon) { try await task.receive() }
+                    guard case .string(let text) = message else { continue }
+                    if case .finish = plan.acceptFrame(relay: relay, frame: text) { return }
+                }
+            } catch {
+                // Timed out, refused, or closed: this relay accepted what it acknowledged so far.
+            }
+        } onCancel: {
+            abandon()
+        }
+    }
+}
+
 #if DEBUG
 /// Scripted relay for UI tests (`-BrambleStubRelay YES`); never compiled into release builds. The
 /// first relay delivers `events` (JSON event objects) then EOSE; any other relay times out.
@@ -162,6 +219,15 @@ struct StubRelayTransport: RelayTransport {
             _ = plan.acceptFrame(relay: 0, frame: #"["EVENT","mcw-1",\#(event)]"#)
         }
         _ = plan.acceptFrame(relay: 0, frame: #"["EOSE","mcw-1"]"#)
+    }
+    /// Relay 0 accepts every event (`["OK", id, true, ""]`); any other relay accepts nothing.
+    func publish(_ plan: NostrPublishPlan, policy _: RelayPolicy) {
+        guard !plan.relayUrls().isEmpty else { return }
+        for frame in plan.eventFrames() {
+            guard let event = try? JSONSerialization.jsonObject(with: Data(frame.utf8)) as? [Any],
+                  let body = event.last as? [String: Any], let id = body["id"] as? String else { continue }
+            _ = plan.acceptFrame(relay: 0, frame: #"["OK","\#(id)",true,""]"#)
+        }
     }
 }
 #endif

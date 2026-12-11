@@ -174,6 +174,12 @@ struct IntentCard: View {
         case .copyPackage, .nothing:
             EmptyView()
         }
+        // Only while collecting against a fresh read of the signers, as the extension's card.
+        if intent.state == .collecting, reviewed, SignerCheck(review) == .match {
+            PillButton(MultisigCopy.actionShareSecurely, kind: .secondary, icon: .send, busy: busy) {
+                run { try await store.coordination.share(intent) }
+            }
+        }
         if [.collecting, .ready].contains(intent.state) {
             CopyButton(
                 value: intent.package,
