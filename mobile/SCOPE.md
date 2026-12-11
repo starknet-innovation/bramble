@@ -54,6 +54,7 @@ What is reused from the extension, and how drift is prevented:
 | STRK20 privacy reads (discovery bodies, reply judging, note sums, the read plan, the privacy gates, unified Home rows) | `packages/features/privacy`, the vendored privacy SDK's discovery path, the side panel's privacy journey and `home-tabs.ts` | `wallet_core::privacy`; mobile's `privacy/` keeps the UniFFI shapes (`#[uniffi::remote]`), the `PrivacyReadPlan` object wrapping the core's plan in a lock and acting as its `PrivacyHost` (the scoped viewing key from `WalletCore::plan_viewing_key`, under the session the plan was prepared in), the `generated/privacy.json` loader with its debug override, and the exports, which pass the bundled catalog and routing | wallet-core's `privacy_parity.rs`, `privacy_gates_parity.rs` and `privacy_plan.rs` replay the `extension-privacy-*.json` captures; mobile's `privacy_parity.rs` checks the viewing keys through its KMS glue and the loader against them, `privacy_plan.rs` the FFI object and the session checks over a real `WalletCore`, and `privacy_key_boundary.rs` where the key may appear |
 | Send mechanism (RPC bodies, judging, hashing, the plan) | `packages/features/transactions` | `wallet_core::{rpc, send}`; mobile keeps the `TransferPlan` wrapper, its `PlanHost` and preparing plans (`send/`) | wallet-core's `transactions_*_parity.rs` replay the `extension-transactions-*.json` captures; mobile's wallet-level send tests run the same plan through `WalletCore` |
 | Felt grammar | `wallet-model/networks` | `wallet_core::felt` | unit tests mirror the TS cases, in wallet-core |
+| Remote feature flags (audit A16) | `packages/features/flags` (catalog, trusted keys, document URL, client) | `wallet_core::flags` through `bramble-core`'s `FeatureFlags` (state in `feature-flags.json` and `feature-flag-bucket.json` in the vault directory); the apps' `FeatureFlagStore` moves the core's one GET and reads the snapshot per network. The one consumer is `swap.enabled` (kill-only, bundled on), which hides Home's Swap tile and the token screen's Swap; `pq.accounts` is not read; no Settings screen or local overrides | wallet-core's `flags_parity.rs` replays `extension-flags.jsonl` (`tests/conformance/mobile-flags-parity.test.ts` holds the fixture to the extension's code); `FeatureFlagStoreTests` (iOS, real core) and `FeatureFlagStoreTest` (Android JVM) / `FeatureFlagStoreCoreTest` (instrumented, real core) |
 | JavaScript semantics (`trim`, UTF-16 lengths, `Number`, `JSON.parse`, `BigInt`, `RegExp`) and en-GB UTC dates | the extension's runtime | `wallet_core::js` and `wallet_core::history::time`, the first re-exported as `crate::js`; `account_names` and `contact_card` re-export `js_trim`, `utf16_len` and `short_label` from it | the shims' unit tests live in wallet-core; mobile's parity fixtures exercise them through every caller |
 
 ## Security posture (implemented)
@@ -95,6 +96,11 @@ What is reused from the extension, and how drift is prevented:
 - **Network.** Sans-IO: no TLS or HTTP code in Rust. HTTPS only (ATS / `usesCleartextTraffic=false`),
   ephemeral URLSession. An endpoint is trusted only after `starknet_chainId` proves the chain;
   responses must answer their request id, are size-bounded, and u256 limbs are range-checked.
+  Remote feature flags add one egress: a GET of `https://flags.bramble.fi/v1/production.json`
+  (the URL is the core's `FEATURE_FLAG_URL`), through the same bounded transport, with no
+  identifier, cookie or analytics header, on entering the foreground and every 30 minutes there,
+  never in the background. The core verifies the Ed25519 signature; anything it refuses leaves the
+  bundled defaults.
 - **STRK20 viewing key (owner-approved exemption, 2026-09-24).** The one secret-derived value that
   leaves the core: the scoped viewing key may travel inside the discovery request body the
   Swift/Kotlin host carries, in a buffer the host wipes after the exchange, over HTTPS only, to the

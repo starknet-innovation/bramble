@@ -5,12 +5,13 @@ import SwiftUI
 /// the private half, and the contract receipt.
 struct TokenDetailView: View {
     @Environment(WalletStore.self) private var store
+    @Environment(FeatureFlagStore.self) private var flags
     @Environment(\.skin) private var skin
     @Environment(\.dismiss) private var dismiss
     let tokenId: String
     /// Opens Send on this token (its address); the recipient is still chosen first.
     var send: (String) -> Void = { _ in /* No action unless the shell wires the send flow. */ }
-    /// Opens Swap selling this token (its id); always offered, as Send.
+    /// Opens Swap selling this token (its id); offered unless the remote swap kill switch is on.
     var swap: (String) -> Void = { _ in /* No action unless the shell wires the swap flow. */ }
     /// Opens the privacy journey (Shield, Go private).
     var journey: () -> Void = { /* No action unless the shell wires the privacy journey. */ }
@@ -38,7 +39,9 @@ struct TokenDetailView: View {
                     if SendFlowModel.token(token.address, in: store.networkInfo) != nil {
                         PillButton("Send", icon: .send) { send(token.address) }
                     }
-                    PillButton(SwapCopy.homeAction, kind: .secondary, icon: .swap) { swap(token.id) }
+                    if flags.enabled(FeatureFlagStore.swap, on: store.network) {
+                        PillButton(SwapCopy.homeAction, kind: .secondary, icon: .swap) { swap(token.id) }
+                    }
                     if canStake(token) {
                         PillButton(StakingCopy.actionStake, kind: .secondary, icon: .trendingUp, action: stake)
                     }
