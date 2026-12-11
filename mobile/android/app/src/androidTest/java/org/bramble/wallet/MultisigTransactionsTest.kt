@@ -172,7 +172,7 @@ class MultisigTransactionsTest {
             val other = WalletCore(dir.absolutePath, DeviceClock(context.contentResolver))
             other.importWallet("parity password", OTHER_PHRASE)
             val signers = net.getJSONArray("signers")
-            val key = (0 until signers.length()).map(signers::getJSONObject).first { it.getInt("accountIndex") == 4 }
+            val key = (0 until signers.length()).map(signers::getJSONObject).first { it.getInt("accountIndex") == 1 }
             val cosigner = other.nostrPublicKey()
             core.saveContact(NetworkId.SEPOLIA, "Co-signer", "0x123", key.getString("publicKey"), cosigner)
             val plan = core.shareMultisigIntent(id, NOW_MS / 1000u)
