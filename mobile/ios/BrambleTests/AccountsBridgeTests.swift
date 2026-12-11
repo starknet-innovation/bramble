@@ -165,7 +165,7 @@ final class AccountsBridgeTests: XCTestCase {
         try core.importWallet(password: "a strong password", phrase: try fixture().mnemonic)
         let network = try XCTUnwrap(supportedNetworks().first { $0.network == .sepolia })
         var driver: RecoveryScanDriver?
-        let transport = CancellingTransport { await MainActor.run { driver?.cancel() } }
+        let transport = CancellingTransport { await MainActor.run { _ = driver?.cancel() } }
         // The first batch's size; `start` resets the scan before it runs.
         let batch = try core.recoveryScanNext(network: .sepolia, manualIndex: nil).requests.count
         driver = RecoveryScanDriver(core: core, rpc: RpcClient(transport: transport))
