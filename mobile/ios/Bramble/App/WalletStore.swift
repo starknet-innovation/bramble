@@ -91,9 +91,7 @@ final class WalletStore {
     init(core: WalletCore, rpc: RpcClient = RpcClient()) {
         self.core = core
         self.rpc = rpc
-        portfolio = PortfolioStore(activity: core.activityBook()) { [core] network, preferences in
-            core.explorerFallbackAllowed(network: network, preferences: preferences)
-        }
+        portfolio = PortfolioStore(core: core)
         network = UserDefaults.standard.string(forKey: "network") == "sepolia" ? .sepolia : .mainnet
         security = core.securityStatus()
         route = core.status() == .noWallet ? .onboarding : .locked
