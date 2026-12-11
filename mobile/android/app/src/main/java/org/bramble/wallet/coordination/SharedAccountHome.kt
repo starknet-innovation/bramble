@@ -99,13 +99,24 @@ internal fun SharedAccountHomeScreen(
     LaunchedEffect(record.address) {
         balances = runCatching { store.rpc.balances(record.address, store.networkInfo) }.getOrNull()
     }
+    // Silent, as the extension's view open: a failed read keeps the stored view. Done, the
+    // intents list reads again, for the stale ones the refresh settled or marked.
+    var refreshed by remember { mutableStateOf(false) }
+    LaunchedEffect(id) {
+        store.coordination.refreshShared(id)
+        refreshed = true
+    }
     Page(store, multisigDisplayName(record), multisigConfigLabel(record), back) {
         Actions(store, record, open)
         SegmentedControl(
             listOf("Tokens" to SharedTab.TOKENS, MultisigTxText.TRANSACTIONS to SharedTab.INTENTS),
             tab,
         ) { tab = it }
-        if (tab == SharedTab.TOKENS) SharedTokens(store.networkInfo.tokens, balances) else Intents(store, record, open)
+        if (tab == SharedTab.TOKENS) {
+            SharedTokens(store.networkInfo.tokens, balances)
+        } else {
+            Intents(store, record, open, refreshed)
+        }
         StopWatching(store, record, back)
     }
 }
@@ -226,6 +237,7 @@ private fun Intents(
     store: WalletStore,
     record: MultisigRecord,
     open: (MultisigFlow) -> Unit,
+    refreshed: Boolean,
 ) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
@@ -235,7 +247,7 @@ private fun Intents(
     // Null until read, so the empty line never shows ahead of the list.
     var intents by remember { mutableStateOf<List<MultisigIntent>?>(null) }
     // Keyed on the open count too, so a signature or submission made one screen deeper shows here.
-    LaunchedEffect(record.id, store.coordination.openIntents[record.id]) {
+    LaunchedEffect(record.id, store.coordination.openIntents[record.id], refreshed) {
         intents = store.coordination.intents(record.id).filter(::isOpen)
     }
     Column(

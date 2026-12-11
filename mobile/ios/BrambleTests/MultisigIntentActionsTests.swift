@@ -111,6 +111,32 @@ final class MultisigIntentActionsTests: XCTestCase {
         XCTAssertEqual(wallet.node.writes, 1, "only the refused submission was posted")
     }
 
+    /// The wallet gateway refuses the submission before forwarding it (audit A3): the core ends
+    /// `gatewayRefused`, the screen shows its sentence, nothing is filed and the intent stays ready.
+    func testAGatewayRefusedSubmissionStaysReadyToSendAgain() async throws {
+        let wallet = try wallet()
+        XCTAssertEqual(URL(string: wallet.network.rpcUrls.first ?? "")?.host, "wallet.nodes.starknet.org")
+        let intent = try await ready(wallet)
+        wallet.node.gatewayRefusal = "screening_denied"
+        let submission = try wallet.core.submitMultisigIntent(
+            intentId: intent.id,
+            state: try await intentRead(wallet, intent.id)
+        )
+        let refused = try await MultisigTxDriver.run(submission, network: wallet.network, transport: wallet.node)
+        XCTAssertEqual(refused, .gatewayRefused(code: "screening_denied"))
+        XCTAssertEqual(MultisigTxError(refused).errorDescription, gatewayRefusalMessage(code: "screening_denied"))
+        XCTAssertEqual(try wallet.stored().first { $0.id == intent.id }?.state, .ready)
+        XCTAssertEqual(wallet.node.writes, 1, "the refused submission was posted once")
+
+        wallet.node.gatewayRefusal = nil
+        let again = try wallet.core.submitMultisigIntent(
+            intentId: intent.id,
+            state: try await intentRead(wallet, intent.id)
+        )
+        let sent = try await MultisigTxDriver.run(again, network: wallet.network, transport: wallet.node)
+        XCTAssertEqual(sent, .submitted(hash: try fixtureValue(wallet.proposal, "transactionHash")))
+    }
+
     func testOnlyAStaleIntentIsProposedAgain() async throws {
         let wallet = try wallet()
         guard case .proposed(let id) = try await propose(wallet) else {

@@ -68,7 +68,13 @@ class WalletStore(
      */
     val portfolio =
         org.bramble.wallet.portfolio
-            .PortfolioStore(portfolioDirectory, core.activityBook(), core::explorerFallbackAllowed)
+            .PortfolioStore(
+                portfolioDirectory,
+                core.activityBook(),
+                core::explorerFallbackAllowed,
+                relayRows = core::relaySignatures,
+                relayRefresh = core::relaySignatureRefresh,
+            )
 
     /** Remote feature flags, refreshed while the app is in the foreground ([FeatureFlagStore]). */
     val flags = FeatureFlagStore(featureFlags, org.bramble.wallet.portfolio.BoundedHttp, portfolio.clock, appScope)

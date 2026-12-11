@@ -235,6 +235,8 @@ final class MultisigNode: RpcTransport, @unchecked Sendable {
     static let hexRadix = 16
     /// `TXN_HASH_NOT_FOUND`, the answer to every hash lookup.
     private static let notFound = #"{"code":29,"message":"Transaction hash not found"}"#
+    /// The status the gateway sends `screening_denied` and `address_not_allowed` on.
+    private static let forbidden: UInt16 = 403
 
     private let lock = NSLock()
     private let classHash: String
@@ -246,6 +248,7 @@ final class MultisigNode: RpcTransport, @unchecked Sendable {
     private var writeCount = 0
     private var hasLanded = false
     private var refusesFee = false
+    private var gatewayCode: String?
     private var feeBump = 0
 
     var nonce: String {
@@ -261,6 +264,11 @@ final class MultisigNode: RpcTransport, @unchecked Sendable {
     var refuseFee: Bool {
         get { lock.withLock { refusesFee } }
         set { lock.withLock { refusesFee = newValue } }
+    }
+    /// The wallet gateway's pre-forward code (a 403) for the next writes, or nil to accept them.
+    var gatewayRefusal: String? {
+        get { lock.withLock { gatewayCode } }
+        set { lock.withLock { gatewayCode = newValue } }
     }
     /// Added to the recorded estimate's L2 gas, so a fee update freezes other bounds (another hash).
     var gasBump: Int {
@@ -318,6 +326,12 @@ final class MultisigNode: RpcTransport, @unchecked Sendable {
 
         case "starknet_estimateFee":
             result = bumped(estimate)
+
+        case "starknet_addInvokeTransaction" where gatewayRefusal != nil:
+            XCTAssertTrue(write)
+            lock.withLock { writeCount += 1 }
+            let refusal = #"{"error":"\#(gatewayRefusal ?? "")"}"#
+            throw RpcTransportFailure.refusedWrite(status: Self.forbidden, body: refusal)
 
         case "starknet_addInvokeTransaction" where refuseFee:
             XCTAssertTrue(write)
