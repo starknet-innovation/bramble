@@ -141,7 +141,9 @@ actor RpcEndpoint {
 
     private func now() -> UInt64 { UInt64(Date().timeIntervalSince1970 * Self.millisecondsPerSecond) }
 
-    /// Sends one step and returns the reply the plan reads; every failure is a `transportFailure`.
+    /// Sends one step and returns the reply the plan reads. A write's non-200 HTTP reply goes back as
+    /// `rpc` with its `status` and `url`, so the core can tell a gateway refusal or a 429 (nothing
+    /// sent) from a lost reply; every other failure is a `transportFailure`.
     func exchange(id: UInt64, body: String, purpose: RpcPurpose, write: Bool) async -> StepReply {
         await exchange(id: id, body: body, bindsChain: purpose == .chainId, write: write)
     }
@@ -160,6 +162,8 @@ actor RpcEndpoint {
         do {
             let text = try await transport.post(body, to: endpoint, write: write)
             return .rpc(id: id, body: text, nowMs: now())
+        } catch let RpcTransportFailure.refusedWrite(status, text) where write {
+            return .rpc(id: id, body: text, nowMs: now(), status: status, url: endpoint.absoluteString)
         } catch {
             return .transportFailure(id: id, nowMs: now())
         }

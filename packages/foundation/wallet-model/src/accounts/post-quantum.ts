@@ -195,14 +195,18 @@ export const parsePqAccountSignature = (
 };
 
 /**
- * L2 gas one `__validate__` costs per scheme on the current class, from the
- * contract's worst-case measurements (SLH: worst of 300 signatures; Falcon:
- * the OpenZeppelin SHAKE verifier, about 31.3M for each signature measured,
- * plus headroom for key-dependent variation). Used as a floor when a node
+ * L2 gas a post-quantum signature adds per scheme on the current class: its
+ * `__validate__` plus the gas the signature's own length is charged, which an
+ * estimate with validation skipped (and a short placeholder signature) leaves
+ * out. SLH: a Mainnet send (0x1daa1c97…b331) spent 30.0M validating and about
+ * 2.7M more on its 495-felt signature, 32.7M in all; the floor keeps about 10%
+ * above that for signature-dependent variation. Falcon: the OpenZeppelin SHAKE
+ * verifier, about 31.3M for each signature measured, and a 62-felt signature,
+ * plus headroom for key-dependent variation. Used as a floor when a node
  * cannot simulate validation, never as the fee itself.
  */
 export const PQ_VALIDATION_L2_GAS: Readonly<Record<PqScheme, bigint>> = {
-  [PQ_SCHEME_SLH_DSA]: 32_000_000n,
+  [PQ_SCHEME_SLH_DSA]: 36_000_000n,
   [PQ_SCHEME_FALCON]: 34_000_000n,
 };
 

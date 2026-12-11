@@ -33,6 +33,16 @@ fun interface RpcPost {
 }
 
 /**
+ * A write answered with a non-200 HTTP [status]; [body] is its reply text (empty past the bound).
+ * The core judges it (a gateway's coded refusal or a 429 proves nothing was sent), so the send
+ * driver reports it as `StepReply.Rpc` with the status and URL rather than a transport failure.
+ */
+class RefusedWriteException(
+    val status: Int,
+    val body: String,
+) : IOException("http $status")
+
+/**
  * Moves JSON-RPC bytes for the Rust core, which builds every request and judges every response.
  * HTTPS only (the manifest also forbids cleartext); an endpoint is trusted only after it proves
  * it serves the expected chain, and failures fall through to the next bundled endpoint. A response
@@ -124,9 +134,11 @@ class RpcClient(
         /**
          * POSTs one JSON-RPC [body] and returns the reply, bounded to [maxBytes] (the core's
          * `RpcRequest.maxResponseBytes` for a sans-IO read; [MAX_RESPONSE_BYTES] otherwise). Throws
-         * on any transport failure or non-200 status. A [write] (a signed transaction) is posted
-         * once and never follows a redirect, which would hand it to an endpoint that never proved
-         * its chain; retrying is the caller's (the core plan's) decision, never this function's.
+         * on any transport failure or non-200 status; a [write]'s non-200 reply is thrown as
+         * [RefusedWriteException] with its status and body for the core to judge. A [write] (a
+         * signed transaction) is posted once and never follows a redirect, which would hand it to
+         * an endpoint that never proved its chain; retrying is the caller's (the core plan's)
+         * decision, never this function's.
          */
         fun post(
             url: URL,
@@ -150,6 +162,9 @@ class RpcClient(
                 connection.outputStream.use { it.write(body.toByteArray()) }
                 val code = connection.responseCode
                 if (code == HTTP_TOO_MANY) status = code
+                if (write && code != HttpURLConnection.HTTP_OK) {
+                    throw RefusedWriteException(code, errorBody(connection, maxBytes))
+                }
                 check(code == HttpURLConnection.HTTP_OK) { "http $code" }
                 check(connection.contentLengthLong <= maxBytes) { "reply too large" }
                 return connection.inputStream.use { readBounded(it, maxBytes) }.also { status = code }
@@ -161,6 +176,12 @@ class RpcClient(
                 connection.disconnect()
             }
         }
+
+        /** A refused write's error body, bounded to [max]; empty when absent or larger. */
+        private fun errorBody(
+            connection: HttpURLConnection,
+            max: Int,
+        ): String = runCatching { connection.errorStream?.use { readBounded(it, max) } }.getOrNull() ?: ""
 
         /** Reads at most [max] bytes as UTF-8; throws once the stream has more. */
         fun readBounded(

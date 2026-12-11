@@ -4,6 +4,8 @@ import org.bramble.core.FeeAffordability
 import org.bramble.core.FeeAmount
 import org.bramble.core.FeeUnit
 import org.bramble.core.ReviewFlag
+import org.bramble.core.SendFailure
+import org.bramble.core.SendFailureCode
 import org.bramble.core.TransferReview
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -24,6 +26,7 @@ class ReviewFactsTest {
         deploymentFee: FeeAmount? = null,
         requiresDeployment: Boolean = false,
         affordability: FeeAffordability = FeeAffordability.SUFFICIENT,
+        feeRejection: String? = null,
     ) = TransferReview(
         summary = "Send 1 STRK to 0x03fa…41a3",
         recipient = "0x3fa7",
@@ -32,6 +35,7 @@ class ReviewFactsTest {
         tokenSymbol = "STRK",
         fee = fee,
         feeEstimateFailed = fee == null,
+        feeRejection = feeRejection,
         deploymentFee = deploymentFee,
         deploymentFeeEstimateFailed = requiresDeployment && deploymentFee == null,
         requiresDeployment = requiresDeployment,
@@ -97,6 +101,20 @@ class ReviewFactsTest {
         assertEquals(ReviewCost.Failed(SendCopy.feesFailed), reviewCost(review(requiresDeployment = true)))
         val unlike = review(deploymentFee = FeeAmount("1", FeeUnit.WEI, "1 WEI"), requiresDeployment = true)
         assertEquals(ReviewCost.Failed(SendCopy.feesFailed), reviewCost(unlike))
+    }
+
+    /**
+     * A node's own refusal (audit A12) replaces the generic Cost-box failure with the core's
+     * sentence (stubbed: JVM tests cannot load the core); a NODE_ERROR without one keeps the
+     * generic failure line.
+     */
+    @Test
+    fun nodeRefusalReadsAsRejection() {
+        val refused = review(fee = null, feeRejection = "Insufficient account balance")
+        val cost = reviewCost(refused, reject = { "rejected: $it" })
+        assertEquals(ReviewCost.Failed("rejected: Insufficient account balance"), cost)
+        val generic = SendFailureText.message(SendFailure(SendFailureCode.NODE_ERROR, null, null))
+        assertEquals(SendCopy.failureDefault, generic)
     }
 
     @Test
