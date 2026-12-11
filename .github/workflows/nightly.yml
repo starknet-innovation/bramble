@@ -64,6 +64,7 @@ jobs:
       e2e: ${{ steps.e2e.outcome }}
       e2e_failed: ${{ steps.e2e_results.outputs.failed }}
       e2e_flaky: ${{ steps.e2e_results.outputs.flaky }}
+      upgrade: ${{ steps.upgrade.outcome }}
       sepolia: ${{ steps.sepolia.outcome }}
       sepolia_configured: ${{ steps.sepolia_seeds.outputs.configured }}
       sepolia_txn: ${{ steps.sepolia_txn.outcome }}
@@ -273,6 +274,17 @@ jobs:
           bun tools/vendor-dataset/verify-sepolia-deploys.ts || status=1
           exit "$status"
 
+      # Non-blocking until it has a green record: it drives the previous release's UI with
+      # today's helpers, which PR CI never runs. Fetch is public HTTPS, no token.
+      - name: Upgrade from previous release (non-blocking)
+        id: upgrade
+        if: steps.build.outcome == 'success'
+        continue-on-error: true
+        timeout-minutes: 20
+        env: { BRAMBLE_E2E_PREVIOUS_BUILD: "${{ runner.temp }}/previous-build" }
+        run: |
+          rm -rf "$BRAMBLE_E2E_PREVIOUS_BUILD" && bun scripts/fetch-previous-release.ts "$BRAMBLE_E2E_PREVIOUS_BUILD"
+          bun run test:e2e tests/e2e/upgrade-from-previous.e2e.ts --reporter=list
       - name: Fail the job if any gate failed
         if: always()
         env:
@@ -330,6 +342,7 @@ jobs:
           E2E: ${{ needs.nightly.outputs.e2e }}
           E2E_FAILED: ${{ needs.nightly.outputs.e2e_failed }}
           E2E_FLAKY: ${{ needs.nightly.outputs.e2e_flaky }}
+          UPGRADE: ${{ needs.nightly.outputs.upgrade }}
           SEPOLIA: ${{ needs.nightly.outputs.sepolia }}
           SEPOLIA_CONFIGURED: ${{ needs.nightly.outputs.sepolia_configured }}
           SEPOLIA_TXN: ${{ needs.nightly.outputs.sepolia_txn }}
@@ -404,6 +417,8 @@ jobs:
             const fixed = known.filter((key) => !failing.includes(key));
 
             const runUrl = `${env.GITHUB_SERVER_URL}/${env.GITHUB_REPOSITORY}/actions/runs/${env.GITHUB_RUN_ID}`;
+            // Shown, but never in `failing` or the state line: alone it never opens the issue.
+            const upgrade = { success: "pass", skipped: "not run (no build)" }[env.UPGRADE];
             const section = (heading, lines) => (lines.length ? ["", `### ${heading}`, ...lines] : []);
             const report = [
               `Nightly run for \`main\` at ${code(revision)}: ${runUrl}`,
@@ -416,6 +431,7 @@ jobs:
               ...section("Fixed since last run", fixed.map(show)),
               ...section("Flaky (passed on retry)", flakyTests.map((t) => `- ${code(t)}`)),
               ...section("Not run", notRun.map((g) => `- ${g.name}: the ${g.secret} secret is not configured`)),
+              ...section("Early warning (non-blocking)", [`- Upgrade from previous release: ${upgrade ?? `fail (${env.UPGRADE || "no result"})`}`]),
               "",
               failing.length
                 ? "Do not cut a release from `main` until it is green. \"Sepolia bank low\" means refill the bank, not a wallet bug."

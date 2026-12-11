@@ -45,7 +45,11 @@ const isWalletServiceWorker = (worker: Worker): boolean =>
 export type LaunchExtensionOptions = {
   /** Extra Chromium switches appended to the extension-loading ones. */
   readonly args?: readonly string[];
-  /** The unpacked extension to load; `dist/` unless a suite built a copy of it. */
+  /**
+   * The unpacked build to load; defaults to `dist/`. The manifest has no `key`,
+   * so Chromium derives the extension ID, and with it the storage, from this
+   * path: a test that upgrades a profile must load both builds from one path.
+   */
   readonly extensionPath?: string;
   readonly headless?: boolean;
   /**
@@ -64,7 +68,7 @@ export type LaunchExtensionOptions = {
 
 /**
  * Launches bundled Chromium with the built extension loaded from dist/ (or
- * `extensionPath`).
+ * `options.extensionPath`).
  *
  * Throws if the extension's background service worker never appears, which is
  * how a missing or broken `dist/` surfaces.

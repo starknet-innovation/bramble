@@ -30,6 +30,7 @@ const GREEN = {
   E2E: "success",
   E2E_FAILED: "[]",
   E2E_FLAKY: "[]",
+  UPGRADE: "success",
   SEPOLIA: "success",
   SEPOLIA_CONFIGURED: "true",
   SEPOLIA_TXN: "success",
@@ -122,6 +123,25 @@ describe("nightly report", () => {
     expect(summary).toContain(
       "### Not run\n- Sepolia sends and deploys (live): the BRAMBLE_SEPOLIA_TXN_SEED secret is not configured",
     );
+  });
+
+  test("the upgrade-from-previous-release run is shown but never opens or keeps open the issue", async () => {
+    const issues: Issue[] = [];
+    const alone = await run({ UPGRADE: "failure" }, issues);
+    expect(issues).toHaveLength(0);
+    expect(alone.summary).toContain(
+      "### Early warning (non-blocking)\n- Upgrade from previous release: fail (failure)",
+    );
+
+    await run({ UPGRADE: "failure", BUILD: "failure" }, issues);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.body).not.toMatch(/nightly-state: .*Upgrade/);
+
+    await run({ UPGRADE: "failure" }, issues);
+    expect(issues[0]?.state).toBe("closed");
+
+    const skipped = await run({ UPGRADE: "skipped" }, []);
+    expect(skipped.summary).toContain("- Upgrade from previous release: not run (no build)");
   });
 
   test("prints a numeric property seed with its reproduce command, and drops anything else", async () => {
