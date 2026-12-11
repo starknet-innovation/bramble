@@ -344,14 +344,18 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     }
 
     /// Posts `accountsChanged` the way `inpage.ts` listens for it, only while the page is still at
-    /// the origin the list was read for. `args` is the JSON array `[origin, accounts]`.
+    /// the origin the list was read for. `args` is the JSON array `[origin, accounts]`. Nothing the
+    /// page can replace runs before the origin check: the values are read straight from the array
+    /// literal's own elements, never through `Function.prototype.apply` or an iterator, so a later
+    /// document at another origin cannot intercept the list.
     nonisolated static func accountsChangedScript(_ args: String) -> String {
         """
-        (function (origin, accounts) {
+        (function (args) {
+          var origin = args[0];
           if (window.location.origin === origin) {
-            window.postMessage({ target: "bramble:page", event: "accountsChanged", data: accounts }, origin);
+            window.postMessage({ target: "bramble:page", event: "accountsChanged", data: args[1] }, origin);
           }
-        }).apply(null, \(args));
+        })(\(args));
         """
     }
 
