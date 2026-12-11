@@ -97,6 +97,25 @@ extension PortfolioStore {
         }
     }
 
+    /// `curatedProbe` + `trackHeldCuratedTokens` after a live balance read: when a probe is due for
+    /// this unlock session and account (`force` is the person's refresh), reads the curated tokens
+    /// and tracks those held, except any the person removed. Returns the balances of the tokens it
+    /// tracked, for the caller to add to its read; empty when not due, on a failed read, or once
+    /// the scope has changed. A failed read records no probe, so the next one probes again.
+    func trackHeldTokens(started: Int, force: Bool) async -> [TokenBalance] {
+        guard let scope else { return [] }
+        let key = "\(started):\(scope.accountId)"
+        let now = UInt64(clock())
+        guard preferences.curatedProbeDue(scope: key, nowMs: now, forced: force),
+              case let .success(found) = await discoverTokens(), started == generation
+        else { return [] }
+        preferences.curatedProbeRan(scope: key, nowMs: now)
+        let kept = preferences.trackHeld(network: scope.network.network, held: found.map(\.token.address))
+        let added = Set(kept.map(\.id))
+        // Never a removed token's row: only what the core tracked.
+        return found.filter { added.contains($0.token.id) }
+    }
+
     /// `getTokenChart` for a tracked token in the display currency.
     func chart(for token: TokenConfig) async -> [Double] {
         guard let scope else { return [] }

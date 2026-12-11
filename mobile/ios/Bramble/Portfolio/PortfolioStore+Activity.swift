@@ -6,15 +6,25 @@ import Foundation
 /// otherwise (or when it fails) the RPC history scan with endpoint failover. History is marked
 /// unavailable only when no lane answered.
 extension PortfolioStore {
-    /// Reads history for the current scope when due; `force` is the Refresh button.
+    /// Reads history for the current scope when due; `force` is the Refresh button. Then checks
+    /// the "Signed for relay" rows the core says are due, whether or not history was.
     func refreshActivity(force: Bool) async {
         guard let scope, !historyLoading else { return }
         let generation = generation
         let net = scope.network.network
         let now = clock()
         activityView = activity.cached(accountId: scope.accountId, network: net)
+        relays = relayRows(scope.accountId)
         recomputeGroups()
-        guard activity.historyDue(accountId: scope.accountId, network: net, force: force, nowMs: now) else { return }
+        if activity.historyDue(accountId: scope.accountId, network: net, force: force, nowMs: now) {
+            await refreshHistory(scope: scope, now: now, generation: generation)
+        }
+        guard generation == self.generation else { return }
+        await refreshRelays(scope: scope, generation: generation)
+    }
+
+    private func refreshHistory(scope: Scope, now: Double, generation: Int) async {
+        let net = scope.network.network
         historyLoading = true
         defer { if generation == self.generation { historyLoading = false } }
         let tokens = preferences.tracked(network: net).map(\.token)
@@ -140,6 +150,32 @@ extension PortfolioStore {
         } ?? []
         guard generation == self.generation else { return nil }
         return merge.finish(responses: responses)
+    }
+
+    // The core's relay reads (`RelaySignatureRefresh`), on the first verified endpoint. Every
+    // request is answered: a failed POST, or no endpoint at all, answers with an empty body. Any
+    // failure leaves the cached rows; a lock or scope change drops the reads unanswered.
+    private func refreshRelays(scope: Scope, generation: Int) async {
+        guard let refresh = relayRefresh(scope.accountId, UInt64(clock())) else { return }
+        let endpoints = endpoints
+        var requests = refresh.requests()
+        while true {
+            let batch = requests
+            let responses = await endpoints.firstAnswer(on: scope.network) { url in
+                await endpoints.send(batch, to: url).map { reply in
+                    RpcResponse(id: reply.id, body: reply.status == PortfolioEndpoints.httpOK ? reply.body ?? "" : "")
+                }
+            } ?? batch.map { RpcResponse(id: $0.id, body: "") }
+            guard generation == self.generation else { return }
+            switch refresh.answer(responses: responses) {
+            case let .read(next):
+                requests = next
+
+            case let .done(rows):
+                relays = rows
+                return
+            }
+        }
     }
 
     // The RPC scan, replayed from the start on the next verified endpoint after a transport

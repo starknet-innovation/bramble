@@ -14,6 +14,9 @@ import org.bramble.core.HttpMethod
 import org.bramble.core.HttpRequest
 import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
+import org.bramble.core.RelayRefreshStep
+import org.bramble.core.RelaySignatureRefreshInterface
+import org.bramble.core.RelaySignatureRow
 import org.bramble.core.RpcLimits
 import org.bramble.core.RpcReply
 import org.bramble.core.RpcRequest
@@ -159,6 +162,17 @@ internal class PortfolioReads(
         return runCatching { scan.finish() }.getOrNull()
     }
 
+    /**
+     * Runs the core's relay reads ([refresh]) on the first verified endpoint ([relayRefreshLoop]).
+     * Null, with the reads left unanswered, when [current] reports a lock overtook them.
+     */
+    suspend fun relayRows(
+        refresh: RelaySignatureRefreshInterface,
+        network: NetworkInfo,
+        current: () -> Boolean,
+    ): List<RelaySignatureRow>? =
+        relayRefreshLoop(refresh, { batch -> firstAnswer(network) { url -> sendAll(batch, url) } }, current)
+
     /** `withRpcFallback`: each endpoint proves its chain id first; `null` from `attempt` = next. */
     suspend fun <T> firstAnswer(
         network: NetworkInfo,
@@ -210,4 +224,30 @@ internal class PortfolioReads(
         coroutineScope {
             calls.chunked(RPC_BATCH).flatMap { batch -> batch.map { async { send(it, url) } }.awaitAll() }
         }
+}
+
+/**
+ * The core's relay read loop: posts each batch through [post] (null: no endpoint answered) and
+ * answers every request, a failed or missing reply with an empty body, until the core is done.
+ * Null, with the batch left unanswered, when [current] reports a lock overtook it.
+ */
+internal suspend fun relayRefreshLoop(
+    refresh: RelaySignatureRefreshInterface,
+    post: suspend (List<RpcRequest>) -> List<RpcReply>?,
+    current: () -> Boolean,
+): List<RelaySignatureRow>? {
+    var requests = refresh.requests()
+    while (true) {
+        val replies = post(requests).orEmpty()
+        val responses =
+            requests.map { call ->
+                val reply = replies.firstOrNull { it.id == call.id }
+                RpcResponse(call.id, reply?.body?.takeIf { reply.status == 200.toUShort() }.orEmpty())
+            }
+        if (!current()) return null
+        when (val step = refresh.answer(responses)) {
+            is RelayRefreshStep.Read -> requests = step.requests
+            is RelayRefreshStep.Done -> return step.rows
+        }
+    }
 }
