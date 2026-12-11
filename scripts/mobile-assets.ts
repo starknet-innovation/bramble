@@ -47,6 +47,12 @@ import {
 } from "./mobile-assets/multisig-copy";
 import { PRIVACY_JSON_PATH, renderPrivacyRouting } from "./mobile-assets/privacy";
 import {
+  RECOVERY_COPY_KOTLIN_PATH,
+  RECOVERY_COPY_SWIFT_PATH,
+  renderKotlinRecoveryCopy,
+  renderSwiftRecoveryCopy,
+} from "./mobile-assets/recovery-copy";
+import {
   KOTLIN_RPC_FIXTURES_PATH,
   RPC_FIXTURES_PATH,
   renderKotlinRpcFixtures,
@@ -218,6 +224,8 @@ export const renderMobileAssets = (sources: readonly string[]): ReadonlyMap<stri
     [MULTISIG_COPY_KOTLIN_PATH, renderKotlinMultisigCopy()],
     [MULTISIG_SETUP_COPY_SWIFT_PATH, renderSwiftMultisigSetupCopy()],
     [MULTISIG_SETUP_COPY_KOTLIN_PATH, renderKotlinMultisigSetupCopy()],
+    [RECOVERY_COPY_SWIFT_PATH, renderSwiftRecoveryCopy()],
+    [RECOVERY_COPY_KOTLIN_PATH, renderKotlinRecoveryCopy()],
     [COMMON_PASSWORDS_PATH, `${COMMON_WORDS}\n`],
     [`${IOS_MARK_DIR}/mark.svg`, renderMarkSvg()],
     [`${IOS_MARK_DIR}/Contents.json`, renderMarkContents()],
