@@ -21,7 +21,8 @@ final class SendReviewCopyTests: XCTestCase {
         deploymentFee: FeeAmount? = nil,
         requiresDeployment: Bool = false,
         affordability: FeeAffordability = .sufficient,
-        flags: [ReviewFlag] = []
+        flags: [ReviewFlag] = [],
+        feeRejection: String? = nil
     ) -> TransferReview {
         TransferReview(
             summary: "Send 1.5 STRK to 0x03fa…41a3",
@@ -31,6 +32,7 @@ final class SendReviewCopyTests: XCTestCase {
             tokenSymbol: "STRK",
             fee: fee,
             feeEstimateFailed: fee == nil,
+            feeRejection: feeRejection,
             deploymentFee: deploymentFee,
             deploymentFeeEstimateFailed: requiresDeployment && deploymentFee == nil,
             requiresDeployment: requiresDeployment,
@@ -87,6 +89,18 @@ final class SendReviewCopyTests: XCTestCase {
         let screens: [String: Any] = try fixtureValue(copy(), "screens")
         let shortfall: [String] = try fixtureValue(try fixtureValue(screens, "review") as [String: Any], "shortfall")
         XCTAssertEqual(SendReviewCopy.cost(review(fee: sendFee, affordability: .insufficient)).texts, shortfall)
+    }
+
+    /// A node's own refusal (audit A12) reads as the core's sentence, in the Cost box and on the
+    /// failure screen; without one, both keep their generic text.
+    func testNodeRefusalReadsAsTheNetworksSentence() {
+        let sentence = "The network rejected this transaction: Insufficient account balance."
+        let refused = review(fee: nil, feeRejection: "Insufficient account balance")
+        XCTAssertEqual(SendReviewCopy.cost(refused).failure, sentence)
+        XCTAssertEqual(SendReviewCopy.cost(review(fee: nil)).failure, SendCopy.feeFailed)
+        let failure = SendFailure(code: .nodeError, hash: nil, detail: "Insufficient account balance")
+        XCTAssertEqual(SendFailureText.message(failure), SendCopy.failurePrefix + sentence)
+        XCTAssertEqual(SendFailureText.message(SendFailure(code: .nodeError, hash: nil)), SendCopy.failureDefault)
     }
 
     func testRisksPanelOnlyWhenThereIsSomethingToSay() throws {
