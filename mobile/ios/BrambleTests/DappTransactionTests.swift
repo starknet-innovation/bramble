@@ -215,4 +215,22 @@ final class DappTransactionTests: XCTestCase {
         XCTAssertTrue(review.sink.settleInvoke(review.card).isEmpty)
         XCTAssertEqual(node.posts.filter(\.write).count, 1)
     }
+
+    /// The node refuses the fee estimate taken at confirm (audit A12): nothing was signed, and the
+    /// page gets UNKNOWN_ERROR (163), as the extension answers, not the person's refusal (113).
+    func testAnEstimateRefusedAtConfirmAnswersUnknownError() async throws {
+        let node = MockNode()
+        let review = try await reviewInvoke(node: node)
+        node.failEstimate = true
+        let submitted = try await review.driver.run(from: .confirm)
+        guard case let .failed(failure) = submitted else {
+            XCTFail("Expected the node's refusal, got \(submitted)")
+            return
+        }
+        XCTAssertEqual(failure.code, .nodeError)
+        let replies = review.sink.settleInvoke(review.card)
+        let json = try object(try XCTUnwrap(replies.first).json)
+        XCTAssertEqual((json["error"] as? [String: Any])?["code"] as? Int, Self.unknownError)
+        XCTAssertFalse(node.posts.contains(where: \.write))
+    }
 }
