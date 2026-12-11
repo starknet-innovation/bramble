@@ -26,6 +26,7 @@ import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.ui.wallet.ActionTile
+import org.bramble.wallet.ui.wallet.RecoveryCopy
 
 /*
  * Privacy surfaces for the Compose app, twins of the iOS PrivacyViews / PrivacyJourneyView. Every
@@ -104,21 +105,25 @@ fun PrivacyBlocker.copy(): Triple<String, String, String> =
 /**
  * The Home Shield tile: every enabled tile opens the privacy journey, which names the blocker in
  * the way (deploy or fund) itself. `Ready` would open Send in Shield mode, which mobile cannot
- * submit yet, so the journey states that too. No STRK token tracked disables it.
+ * submit yet, so the journey states that too. No STRK token tracked disables it, and so does a
+ * [readOnly] account, which the tile then says (`shell.tile.shieldReadOnly`).
  */
 @Composable
 fun ShieldActionTile(
     tile: ShieldTile,
     modifier: Modifier = Modifier,
-    enabled: Boolean = true,
+    readOnly: Boolean = false,
     journey: () -> Unit,
 ) {
     val (label, accessibility) = tile.copy()
     ActionTile(
         label,
         BrambleIconName.SHIELD,
-        enabled = enabled && tile != ShieldTile.NO_STRK_TOKEN,
-        modifier = modifier.semantics { contentDescription = accessibility },
+        enabled = !readOnly && tile != ShieldTile.NO_STRK_TOKEN,
+        modifier =
+            modifier.semantics {
+                contentDescription = if (readOnly) RecoveryCopy.shieldReadOnly else accessibility
+            },
         onClick = journey,
     )
 }

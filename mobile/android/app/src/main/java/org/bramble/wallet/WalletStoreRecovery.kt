@@ -1,6 +1,5 @@
 package org.bramble.wallet
 
-import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.bramble.core.AccountRecord
@@ -39,15 +38,15 @@ internal suspend fun WalletStore.refreshSignability(
 
 /**
  * The flag's recovery action for the active account, at the step the latest verdict names; null
- * when the flag offers none (a Ledger account, or no recoverable restriction). [scope] runs the
- * confirmation's expiry. Its plans are tracked like a send's, so a lock closes them.
+ * when the flag offers none (a Ledger account, or no recoverable restriction). The app scope runs
+ * the confirmation's expiry. Its plans are tracked like a send's, so a lock closes them.
  */
-fun WalletStore.makeRecoveryModel(scope: CoroutineScope): RecoveryFlowModel? {
+fun WalletStore.makeRecoveryModel(): RecoveryFlowModel? {
     val account = activeRecord
     val step = account?.let { recoveryStep(signability, it.ledger) }
     return if (account == null || step == null) {
         null
     } else {
-        RecoveryFlowModel(walletCore, networkInfo, account, step, scope, rpc.transport, track = { plans += it })
+        RecoveryFlowModel(walletCore, networkInfo, account, step, appScope, rpc.transport, track = { plans += it })
     }
 }

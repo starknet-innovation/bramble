@@ -226,4 +226,11 @@ class RecoveryNoticeTest {
         assertEquals("Guardian removed.", submittedMessage(review(RecoveryStep.GUARDIAN_COMPLETE)))
         assertEquals("Guardian removal started.", submittedMessage(review(RecoveryStep.GUARDIAN_START)))
     }
+
+    @Test
+    fun outOfRangeInstantIsClamped() {
+        // Past the last formattable second (year 999,999,999) the chain's value is clamped, never thrown.
+        assertEquals("31/12/99 at 23h59 UTC", recoveryInstant(ULong.MAX_VALUE))
+        assertEquals("31/12/99 at 23h59 UTC", recoveryInstant(100_000_000_000_000_000uL))
+    }
 }

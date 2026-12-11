@@ -143,7 +143,7 @@ private fun ActionRow(
                 store.strkFunded,
                 store.privacy.reading,
             ),
-            enabled = !store.shieldReadOnly,
+            readOnly = store.shieldReadOnly,
             journey = actions.privacy,
         )
     }

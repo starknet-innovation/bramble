@@ -17,9 +17,13 @@ extension WalletStore {
     /// Shield too, except for an undeployed Braavos account, which can still reach its deploy step.
     var shieldReadOnly: Bool { readOnly && activeSignability?.reason != .undeployed }
 
-    /// Re-reads the verdict for `account` (`ChainReads.signability`). A failed read clears the flag.
+    /// Re-reads the verdict for `account` (`ChainReads.signability`). A failed read clears the flag;
+    /// one that lands after a lock, or on another account or network, is dropped.
     func refreshSignability(of account: AccountRecord, on network: NetworkInfo) async {
+        let generation = lockGeneration
         let verdict = await ChainReads.signability(core: core, accountId: account.id, on: network, via: rpc.transport)
+        guard lockGeneration == generation, activeRecord?.id == account.id,
+              networkInfo.chainId == network.chainId else { return }
         signability = verdict.map { (account.id, $0) }
     }
 

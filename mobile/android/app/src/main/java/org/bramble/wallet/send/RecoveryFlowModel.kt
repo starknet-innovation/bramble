@@ -6,6 +6,7 @@ import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -14,6 +15,7 @@ import org.bramble.core.NetworkInfo
 import org.bramble.core.RecoveryReview
 import org.bramble.core.RecoveryStep
 import org.bramble.core.SendException
+import org.bramble.core.SendFailure
 import org.bramble.core.SendFailureCode
 import org.bramble.core.SendStep
 import org.bramble.core.StepReply
@@ -36,7 +38,9 @@ const val RECOVERY_CONFIRM_TTL_MS = 60_000L
  * the chain at submit and refuses if the step changed. The armed confirmation never outlives its
  * review: it resets on Cancel, after [ttlMs] (on [scope]), and when the caller drops it (an
  * account, network or verdict change). A broadcast is never retried; a retry starts from a new
- * review. Main-thread only.
+ * review. Once Confirm starts a submission it runs to its end even if the caller is cancelled, so
+ * a signed write is never abandoned mid-post and the model always returns to [Stage.Idle] with
+ * the plan closed. Main-thread only.
  */
 class RecoveryFlowModel(
     core: WalletCore,
@@ -132,8 +136,7 @@ class RecoveryFlowModel(
             else -> {
                 close()
                 stage = Stage.Idle
-                val failure = (next as? SendStep.Failed)?.failure
-                refusalText(failure?.detail?.takeIf { failure.code == SendFailureCode.RECOVERY_REFUSED })
+                reviewFailureText((next as? SendStep.Failed)?.failure)
             }
         }
     }
@@ -146,32 +149,43 @@ class RecoveryFlowModel(
         expiry?.cancel()
         expiry = null
         stage = Stage.Submitting
-        val outcome =
-            when (val step = advance(driver, StepReply.Confirm)) {
-                null -> {
-                    // Closed after the signed write may have left: the core says so, with its hash.
-                    Outcome(
-                        driver.plan.interruptedFailure()?.let(SendFailureText::message) ?: RecoveryCopy.submitFailed,
-                        false,
-                    )
-                }
-
-                is SendStep.Broadcast -> {
-                    Outcome(submittedMessage(armed.review), true)
-                }
-
-                is SendStep.Failed -> {
-                    Outcome(SendFailureText.message(step.failure), false)
-                }
-
-                else -> {
-                    Outcome(RecoveryCopy.submitFailed, false)
-                }
+        // Not cancellable once started: the signed write may already be posting, and the plan must
+        // be closed and the stage reset whatever happens to the caller.
+        return withContext(NonCancellable) {
+            try {
+                submit(driver, armed.review)
+            } finally {
+                close()
+                stage = Stage.Idle
             }
-        close()
-        stage = Stage.Idle
-        return outcome
+        }
     }
+
+    private suspend fun submit(
+        driver: SendDriver,
+        review: RecoveryReview,
+    ): Outcome =
+        when (val step = advance(driver, StepReply.Confirm)) {
+            null -> {
+                // Closed after the signed write may have left: the core says so, with its hash.
+                Outcome(
+                    driver.plan.interruptedFailure()?.let(SendFailureText::message) ?: RecoveryCopy.submitFailed,
+                    false,
+                )
+            }
+
+            is SendStep.Broadcast -> {
+                Outcome(submittedMessage(review), true)
+            }
+
+            is SendStep.Failed -> {
+                Outcome(SendFailureText.message(step.failure), false)
+            }
+
+            else -> {
+                Outcome(RecoveryCopy.submitFailed, false)
+            }
+        }
 
     /** Cancel, the expiry, or a change that drops the confirmation. A submission in flight finishes. */
     fun cancel() {
@@ -201,6 +215,28 @@ class RecoveryFlowModel(
 
 /** The extension's sentence for a recovery refusal's [reason] id, else "Couldn't review the recovery". */
 private fun refusalText(reason: String?): String = reason?.let(::recoveryRefusalMessage) ?: RecoveryCopy.reviewFailed
+
+/**
+ * A review that stopped short of its confirmation: a recovery refusal's own sentence, any other
+ * failure as the send flow words it (`errorDetails` in `recovery-ui.ts`: the node's error, for
+ * one), and "Couldn't review the recovery" when the plan stopped without a failure.
+ */
+internal fun reviewFailureText(failure: SendFailure?): String =
+    when {
+        failure == null -> RecoveryCopy.reviewFailed
+        failure.code == SendFailureCode.RECOVERY_REFUSED -> refusalText(failure.detail)
+        else -> SendFailureText.message(failure)
+    }
+
+/**
+ * What a change of account, network or verdict (or leaving Home) leaves of [model]: an armed or
+ * reviewing action is cancelled, closing its plan, and dropped; a submission in flight is kept
+ * until it ends.
+ */
+fun droppedRecovery(model: RecoveryFlowModel?): RecoveryFlowModel? {
+    model?.cancel()
+    return model?.takeIf { it.stage == RecoveryFlowModel.Stage.Submitting }
+}
 
 /** `submittedCopy`: the success toast per step. */
 fun submittedMessage(review: RecoveryReview): String =

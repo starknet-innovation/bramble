@@ -11,11 +11,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -44,9 +39,11 @@ import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.makeRecoveryModel
 import org.bramble.wallet.refreshSendState
 import org.bramble.wallet.send.RecoveryFlowModel
+import org.bramble.wallet.send.droppedRecovery
 import org.bramble.wallet.staking.fill
 import java.math.BigInteger
 import java.time.Instant
+import java.time.LocalDateTime
 import java.time.ZoneOffset
 import java.time.format.DateTimeFormatter
 import java.util.Locale
@@ -292,12 +289,19 @@ fun strkFromFriTruncated(fri: String): String {
     return if (fraction.isEmpty()) "$whole STRK" else "$whole.$fraction STRK"
 }
 
+private val LAST_FORMATTABLE_SECOND = LocalDateTime.MAX.toEpochSecond(ZoneOffset.UTC).toULong()
+
 private val recoveryDay = DateTimeFormatter.ofPattern("dd/MM/yy", Locale.ROOT).withZone(ZoneOffset.UTC)
 private val recoveryClock = DateTimeFormatter.ofPattern("HH'h'mm", Locale.ROOT).withZone(ZoneOffset.UTC)
 
-/** `formatUtcInstant`: a unix-seconds instant as "DD/MM/YY at HHhMM UTC", minutes floored. */
+/**
+ * `formatUtcInstant`: a unix-seconds instant as "DD/MM/YY at HHhMM UTC", minutes floored. The
+ * instant comes from the chain through a user-chosen endpoint, so one past the last formattable
+ * second ([LocalDateTime.MAX], year 999,999,999) is clamped to it rather than thrown out of the
+ * composition.
+ */
 fun recoveryInstant(epochSeconds: ULong): String {
-    val instant = Instant.ofEpochSecond(epochSeconds.toLong())
+    val instant = Instant.ofEpochSecond(minOf(epochSeconds, LAST_FORMATTABLE_SECOND).toLong())
     return fill(RecoveryCopy.instant, "date" to recoveryDay.format(instant), "time" to recoveryClock.format(instant))
 }
 
@@ -308,20 +312,20 @@ private fun atInstant(
 
 /**
  * The flag on Home, and its confirmation in place of the flag's body while armed (Cancel and a
- * danger confirm). Dropped on any change of account, network or verdict.
+ * danger confirm). The action lives on the store and runs on its app scope, so a submission
+ * outlives Home; an armed one is dropped on any change of account, network or verdict, and when
+ * Home goes away.
  */
 @Composable
 internal fun RecoveryNoticeCard(store: WalletStore) {
-    val scope = rememberCoroutineScope()
-    var model by remember { mutableStateOf<RecoveryFlowModel?>(null) }
     // Held above the early return, so a verdict that hides the card still drops (and closes) it.
     LaunchedEffect(store.signability, store.activeRecord?.id, store.network) {
-        model?.cancel()
-        if (model?.stage != RecoveryFlowModel.Stage.Submitting) model = null
+        store.recovery = droppedRecovery(store.recovery)
     }
     // Leaving Home drops an armed confirmation, as the side panel's re-render does.
-    DisposableEffect(Unit) { onDispose { model?.cancel() } }
+    DisposableEffect(Unit) { onDispose { store.recovery = droppedRecovery(store.recovery) } }
     val content = recoveryNotice(store.signability, store.activeRecord?.ledger == true) ?: return
+    val model = store.recovery
     val skin = LocalSkin.current
     Column(
         Modifier
@@ -332,10 +336,14 @@ internal fun RecoveryNoticeCard(store: WalletStore) {
     ) {
         val armed = model?.stage as? RecoveryFlowModel.Stage.Armed
         if (armed != null) {
-            Confirmation(recoveryConfirmCopy(armed.review), model) { outcome ->
-                store.showToast(outcome.message, positive = outcome.succeeded)
-                // Whatever happened, the confirmation is spent; re-read the chain's recovery state.
-                store.refreshSendState()
+            Confirmation(recoveryConfirmCopy(armed.review), model) {
+                store.appScope.launch {
+                    model.confirm()?.let { outcome ->
+                        store.showToast(outcome.message, positive = outcome.succeeded)
+                        // Whatever happened, the confirmation is spent; re-read the chain's recovery state.
+                        store.refreshSendState()
+                    }
+                }
             }
         } else {
             Row(
@@ -351,13 +359,14 @@ internal fun RecoveryNoticeCard(store: WalletStore) {
             }
             content.detail?.let { Text(it, color = skin.muted, style = textStyle(BrambleTypeScale.caption)) }
             content.action?.let { label ->
-                val busy = model?.stage == RecoveryFlowModel.Stage.Reviewing
+                val busy =
+                    model?.stage == RecoveryFlowModel.Stage.Reviewing ||
+                        model?.stage == RecoveryFlowModel.Stage.Submitting
                 PillButton(label, kind = PillKind.SECONDARY, busy = busy, enabled = !busy) {
                     model?.cancel()
-                    store.makeRecoveryModel(scope)?.let { next ->
-                        model = next
-                        scope.launch { next.review()?.let { store.showToast(it) } }
-                    }
+                    val next = store.makeRecoveryModel()
+                    store.recovery = next
+                    next?.let { store.appScope.launch { it.review()?.let { text -> store.showToast(text) } } }
                 }
             }
         }
@@ -367,11 +376,10 @@ internal fun RecoveryNoticeCard(store: WalletStore) {
 @Composable
 private fun Confirmation(
     copy: RecoveryConfirmCopy,
-    model: RecoveryFlowModel?,
-    finished: suspend (RecoveryFlowModel.Outcome) -> Unit,
+    model: RecoveryFlowModel,
+    confirm: () -> Unit,
 ) {
     val skin = LocalSkin.current
-    val scope = rememberCoroutineScope()
     Text(
         copy.title,
         color = skin.text,
@@ -387,10 +395,10 @@ private fun Confirmation(
         )
     }
     copy.lines.forEach { Text(it, color = skin.muted, style = textStyle(BrambleTypeScale.caption)) }
-    val submitting = model?.stage == RecoveryFlowModel.Stage.Submitting
+    val submitting = model.stage == RecoveryFlowModel.Stage.Submitting
     Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.xs)) {
         PillButton(RecoveryCopy.cancel, Modifier.weight(1f), kind = PillKind.SECONDARY, enabled = !submitting) {
-            model?.cancel()
+            model.cancel()
         }
         PillButton(
             copy.confirm,
@@ -399,7 +407,7 @@ private fun Confirmation(
             busy = submitting,
             enabled = !submitting,
         ) {
-            scope.launch { model?.confirm()?.let { finished(it) } }
+            confirm()
         }
     }
 }

@@ -198,4 +198,17 @@ final class RecoveryNoticeTests: XCTestCase {
         XCTAssertEqual(RecoveryFlowModel.submitted(review(.guardianComplete)), "Guardian removed.")
         XCTAssertEqual(RecoveryFlowModel.submitted(review(.guardianStart)), "Guardian removal started.")
     }
+
+    func testAnOutOfRangeInstantStillFormats() {
+        for seconds in [UInt64.max, 100_000_000_000_000_000] {
+            XCTAssertTrue(RecoveryInstant.format(seconds).hasSuffix(" UTC"))
+        }
+    }
+
+    func testAReviewFailureIsWordedAsTheExtensionDoes() {
+        let node = SendFailure(code: .nodeError, hash: nil, detail: "Transaction execution error")
+        XCTAssertEqual(RecoveryFlowModel.reviewFailure(node), SendFailureText.message(node))
+        let refused = SendFailure(code: .recoveryRefused, hash: nil, detail: "unknown-reason")
+        XCTAssertEqual(RecoveryFlowModel.reviewFailure(refused), RecoveryCopy.reviewFailed)
+    }
 }

@@ -33,6 +33,7 @@ enum RecoveryCopy {
     static let removalStarted = "Guardian removal started."
     static let replaces = "{change} Continuing cancels that change. If you asked for it, don't continue."
     static let reviewFailed = "Couldn't review the recovery. Try again."
+    static let shieldReadOnly = "Shield unavailable — this account is read only"
     static let startConfirm = "Start removal"
     static let startConsequence = "This starts removing the guardian. Once it is removed, your recovery phrase alone controls the account."
     static let startTiming = "You can complete the removal after {at}."

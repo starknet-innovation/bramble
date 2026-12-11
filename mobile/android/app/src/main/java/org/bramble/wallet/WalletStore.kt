@@ -28,6 +28,7 @@ import org.bramble.wallet.design.BrambleCopy
 import org.bramble.wallet.design.ThemeChoice
 import org.bramble.wallet.ledger.LedgerSigner
 import org.bramble.wallet.security.BiometricVault
+import org.bramble.wallet.send.RecoveryFlowModel
 
 /**
  * UI state over the Rust `WalletCore`, mirroring the iOS `WalletStore`. Everything secret stays in
@@ -130,6 +131,13 @@ class WalletStore(
      */
     var signability by mutableStateOf<Signability?>(null)
         internal set
+
+    /**
+     * The read-only flag's recovery action in progress (`RecoveryNotice.kt`). Held here, not by the
+     * card, so a submission outlives Home and the flag stays busy until it ends. Dropped on lock
+     * (its plans are closed with the others).
+     */
+    var recovery by mutableStateOf<RecoveryFlowModel?>(null)
 
     /** When each observed activity record was last read (wall ms), for the extension's cadence. */
     internal val observedAtMs = mutableMapOf<String, ULong>()
@@ -306,6 +314,7 @@ class WalletStore(
         LedgerSigner.shared?.close()
         deployment = DeploymentState.UNKNOWN
         signability = null
+        recovery = null
         observationTicker?.cancel()
         observationTicker = null
         observedAtMs.clear()

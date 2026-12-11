@@ -60,6 +60,8 @@ final class WalletStore {
     var deployment: DeploymentState = .unknown
     /// Home's read-only verdict and the account it was read for (WalletStore+Recovery.swift).
     var signability: (accountId: String, verdict: Signability)?
+    /// Home's recovery action, held here so a submission outlives Home (`RecoveryNoticeView`).
+    var recovery: RecoveryFlowModel?
     /// Open transfer plans, closed on lock (defence in depth: the core refuses them anyway).
     var nftGallery: AccountNftGallery?
     var plans: [TransferPlan] = []
@@ -221,6 +223,7 @@ final class WalletStore {
         observedAtMs = [:]
         deployment = .unknown
         signability = nil
+        recovery = nil
         core.lock()
         refreshSecurity()
         coordination.reset()

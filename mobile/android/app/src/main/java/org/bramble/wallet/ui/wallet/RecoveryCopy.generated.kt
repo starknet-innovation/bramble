@@ -33,6 +33,7 @@ object RecoveryCopy {
     const val removalStarted = "Guardian removal started."
     const val replaces = "{change} Continuing cancels that change. If you asked for it, don't continue."
     const val reviewFailed = "Couldn't review the recovery. Try again."
+    const val shieldReadOnly = "Shield unavailable — this account is read only"
     const val startConfirm = "Start removal"
     const val startConsequence = "This starts removing the guardian. Once it is removed, your recovery phrase alone controls the account."
     const val startTiming = "You can complete the removal after {at}."

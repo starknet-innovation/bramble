@@ -81,10 +81,8 @@ final class RecoveryFlowModel {
         guard case .review = next, plan.currentReview()?.canConfirm == true, let review = plan.recoveryReview() else {
             close()
             stage = .idle
-            if case let .failed(failure) = next, failure.code == .recoveryRefused {
-                return recoveryRefusalMessage(reason: failure.detail ?? "") ?? RecoveryCopy.reviewFailed
-            }
-            return RecoveryCopy.reviewFailed
+            guard case let .failed(failure) = next else { return RecoveryCopy.reviewFailed }
+            return Self.reviewFailure(failure)
         }
         stage = .armed(review)
         expiry = Task { [weak self, ttl] in
@@ -137,6 +135,14 @@ final class RecoveryFlowModel {
         expiry = nil
         driver?.plan.cancel()
         driver = nil
+    }
+
+    /// A review that failed short of its confirmation: a recovery refusal's own sentence, any other
+    /// failure as the send flow words it (`errorDetails` in `recovery-ui.ts`: the node's error, for
+    /// one).
+    nonisolated static func reviewFailure(_ failure: SendFailure) -> String {
+        guard failure.code == .recoveryRefused else { return SendFailureText.message(failure) }
+        return recoveryRefusalMessage(reason: failure.detail ?? "") ?? RecoveryCopy.reviewFailed
     }
 
     /// `submittedCopy`: the success toast per step.

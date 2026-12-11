@@ -1,7 +1,7 @@
 /**
  * The extension's read-only Home flag and second-factor recovery copy (`review.recovery.*` in
- * `review-steps-account.ts`, the undeployed-Braavos line, and the two fallback toasts in
- * `recovery-ui.ts`), rendered for the mobile Home notice so neither app restates a consent
+ * `review-steps-account.ts`, the undeployed-Braavos line, the two fallback toasts in
+ * `recovery-ui.ts`, and the read-only Shield tile's label), rendered for the mobile Home notice so neither app restates a consent
  * sentence. These are approval/review text pinned by `tests/i18n/review-pins-steps.ts`;
  * `{at}`, `{from}`, `{until}`, `{change}`, `{fee}`, `{date}` and `{time}` are filled in by the apps
  * exactly as the side panel's `t()` fills them.
@@ -9,6 +9,7 @@
 import { UNDEPLOYED_BRAAVOS_REFUSAL } from "@bramble/wallet-model/account-families";
 // Not a package export: the English catalog, read here only to pin the mobile copy to it.
 import { reviewStepsAccountMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-steps-account";
+import { shellMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/shell";
 import {
   RECOVERY_REVIEW_FAILED,
   RECOVERY_SUBMIT_FAILED,
@@ -42,6 +43,8 @@ const recoveryCopy = (): Readonly<Record<string, string>> => ({
   undeployedBraavos: UNDEPLOYED_BRAAVOS_REFUSAL,
   reviewFailed: RECOVERY_REVIEW_FAILED,
   submitFailed: RECOVERY_SUBMIT_FAILED,
+  // The greyed Shield tile's accessible label (`wallet-shell.ts`).
+  shieldReadOnly: shellMessages.en["shell.tile.shieldReadOnly"],
 });
 
 const quoted = (value: string): string => JSON.stringify(value);

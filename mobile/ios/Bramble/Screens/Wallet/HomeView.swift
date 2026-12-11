@@ -16,14 +16,12 @@ struct HomeView: View {
     var send: () -> Void = { /* No action unless the shell wires the send flow. */ }
     var swap: () -> Void = { /* No action unless the shell wires the swap flow. */ }
     var privacy: () -> Void = { /* No action unless the shell wires the privacy journey. */ }
-    /// The read-only flag's recovery action, dropped on any account, network or verdict change.
-    @State private var recovery: RecoveryFlowModel?
 
     var body: some View {
         VStack(alignment: .leading, spacing: BrambleMetrics.Screen.gap) {
             PortfolioHeroView()
             ShieldedHeroLabel()
-            RecoveryNoticeView(model: $recovery)
+            RecoveryNoticeView()
             if ReadyKeyNotice.shows(for: store.activeRecord) {
                 Callout(
                     icon: .alert,
@@ -41,7 +39,7 @@ struct HomeView: View {
                         .disabled(store.account == nil || store.readOnly)
                 }
                 ActionTile(title: "Receive", icon: .qrCode, action: receive)
-                ShieldActionTile(journey: privacy).disabled(store.shieldReadOnly)
+                ShieldActionTile(journey: privacy)
             }
             PortfolioTokens(open: open)
             // Where the core's staking policy is on (Mainnet): the extension's Staking tab.
@@ -51,10 +49,10 @@ struct HomeView: View {
                 }
             }
         }
-        .onChange(of: store.activeSignability) { RecoveryNoticeView.drop(&recovery) }
-        .onChange(of: store.activeRecord?.id) { RecoveryNoticeView.drop(&recovery) }
-        .onChange(of: store.network) { RecoveryNoticeView.drop(&recovery) }
-        .onDisappear { RecoveryNoticeView.drop(&recovery) }
+        .onChange(of: store.activeSignability) { RecoveryNoticeView.drop(&store.recovery) }
+        .onChange(of: store.activeRecord?.id) { RecoveryNoticeView.drop(&store.recovery) }
+        .onChange(of: store.network) { RecoveryNoticeView.drop(&store.recovery) }
+        .onDisappear { RecoveryNoticeView.drop(&store.recovery) }
     }
 }
 

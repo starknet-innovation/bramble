@@ -10,22 +10,37 @@ import XCTest
 @MainActor
 final class RecoveryFlowModelTests: XCTestCase {
     /// Answers each request with the reply the extension's node gave the same method and entry
-    /// point, at the same block when one was named; the chain is Sepolia. Refuses writes.
+    /// point, at the same block when one was named; the chain is Sepolia. Refuses (and counts)
+    /// writes; answers `failing` with a node error.
     private final class RecordedNode: RpcTransport, @unchecked Sendable {
         private let requests: [[String: Any]]
+        private let failing: String?
+        private let lock = NSLock()
+        private var writeCount = 0
 
-        init(_ requests: [[String: Any]]) {
+        /// The writes the plan attempted.
+        var writes: Int { lock.withLock { writeCount } }
+
+        init(_ requests: [[String: Any]], failing: String? = nil) {
             self.requests = requests
+            self.failing = failing
         }
 
         func post(_ body: String, to _: URL, write: Bool) throws -> String {
-            guard !write else { throw RpcTransportFailure.unreachable }
+            if write {
+                lock.withLock { writeCount += 1 }
+                throw RpcTransportFailure.unreachable
+            }
             let request = try XCTUnwrap(JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any])
             let method = request["method"] as? String
             let params = request["params"] as? [String: Any]
             let id = request["id"] ?? 0
             if method == "starknet_chainId" {
                 return try Self.text(["jsonrpc": "2.0", "id": id, "result": "0x534e5f5345504f4c4941"])
+            }
+            if method == failing {
+                let error: [String: Any] = ["code": 41, "message": "Transaction execution error"]
+                return try Self.text(["jsonrpc": "2.0", "id": id, "error": error])
             }
             let same = requests.filter { exchange in
                 exchange["method"] as? String == method && Self.selector(exchange["params"]) == Self.selector(params)
@@ -84,6 +99,7 @@ final class RecoveryFlowModelTests: XCTestCase {
     private func model(
         _ step: RecoveryStep,
         case name: String,
+        node: RecordedNode? = nil,
         ttl: Duration = RecoveryFlowModel.confirmTTL,
         track: @escaping (TransferPlan) -> Void = { _ in /* Untracked. */ }
     ) throws -> RecoveryFlowModel {
@@ -94,7 +110,7 @@ final class RecoveryFlowModelTests: XCTestCase {
             network: sepolia(),
             account: opened.record,
             step: step,
-            transport: RecordedNode(requests),
+            transport: node ?? RecordedNode(requests),
             ttl: ttl,
             track: track
         )
@@ -181,6 +197,50 @@ final class RecoveryFlowModelTests: XCTestCase {
         XCTAssertEqual(flow.stage, .idle)
         let confirmed = await flow.confirm()
         XCTAssertNil(confirmed, "nothing is armed")
+        let plan = try XCTUnwrap(plans.first)
+        XCTAssertThrowsError(try plan.advance(reply: .confirm), "the plan is closed")
+    }
+
+    func testConfirmPostsOnceAndReportsTheFailedWrite() async throws {
+        let requests: [[String: Any]] = try fixtureValue(recordedCase("no escape: start"), "requests")
+        let node = RecordedNode(requests)
+        var plans: [TransferPlan] = []
+        let flow = try model(.guardianStart, case: "no escape: start", node: node) { plans.append($0) }
+        let failure = await flow.review()
+        XCTAssertNil(failure)
+        let confirmed = await flow.confirm()
+        let outcome = try XCTUnwrap(confirmed)
+        XCTAssertFalse(outcome.succeeded)
+        XCTAssertNotEqual(outcome.message, RecoveryCopy.removalStarted)
+        XCTAssertEqual(node.writes, 1, "one write attempt, never retried")
+        XCTAssertEqual(flow.stage, .idle)
+        let plan = try XCTUnwrap(plans.first)
+        XCTAssertThrowsError(try plan.advance(reply: .confirm), "the plan is closed")
+        let again = await flow.confirm()
+        XCTAssertNil(again, "the confirmation is spent")
+        XCTAssertEqual(node.writes, 1)
+    }
+
+    func testANodeErrorAtReviewShowsTheNodesWords() async throws {
+        let requests: [[String: Any]] = try fixtureValue(recordedCase("no escape: start"), "requests")
+        let node = RecordedNode(requests, failing: "starknet_estimateFee")
+        let flow = try model(.guardianStart, case: "no escape: start", node: node)
+        let reviewed = await flow.review()
+        let failure = try XCTUnwrap(reviewed)
+        XCTAssertNotEqual(failure, RecoveryCopy.reviewFailed)
+        XCTAssertTrue(failure.hasPrefix(SendCopy.failurePrefix), failure)
+        XCTAssertEqual(flow.stage, .idle)
+    }
+
+    func testAChangeDropsAnArmedConfirmationAndClosesThePlan() async throws {
+        var plans: [TransferPlan] = []
+        let flow = try model(.guardianStart, case: "no escape: start") { plans.append($0) }
+        let failure = await flow.review()
+        XCTAssertNil(failure)
+        var held: RecoveryFlowModel? = flow
+        RecoveryNoticeView.drop(&held)
+        XCTAssertNil(held)
+        XCTAssertEqual(flow.stage, .idle)
         let plan = try XCTUnwrap(plans.first)
         XCTAssertThrowsError(try plan.advance(reply: .confirm), "the plan is closed")
     }

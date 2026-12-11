@@ -187,13 +187,15 @@ enum RecoveryInstant {
 }
 
 /// The flag on Home, and its confirmation in place of the flag's body while armed (Cancel and a
-/// danger confirm). Home owns `model` and drops it (`RecoveryNoticeView.drop`) on any change of
-/// account, network or verdict, and when Home goes away: this view is empty whenever the account
-/// signs, so it cannot watch for those itself.
+/// danger confirm). The action is the store's `recovery`, so a submission outlives Home; Home
+/// drops an armed one (`RecoveryNoticeView.drop`) on any change of account, network or verdict,
+/// and when Home goes away: this view is empty whenever the account signs, so it cannot watch for
+/// those itself.
 struct RecoveryNoticeView: View {
     @Environment(WalletStore.self) private var store
     @Environment(\.skin) private var skin
-    @Binding var model: RecoveryFlowModel?
+
+    private var model: RecoveryFlowModel? { store.recovery }
 
     var body: some View {
         let ledger = store.activeRecord?.ledger == true
@@ -246,7 +248,7 @@ struct RecoveryNoticeView: View {
     private func recover() {
         model?.cancel()
         guard let next = store.makeRecoveryModel() else { return }
-        model = next
+        store.recovery = next
         Task {
             if let failure = await next.review() { store.toast = failure }
         }
