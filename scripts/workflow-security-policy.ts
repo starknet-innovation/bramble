@@ -20,7 +20,7 @@ import { MOBILE_WORKFLOW, mobileWorkflowFailures } from "./mobile-workflow-polic
 import { releaseProvenanceFailures } from "./release-provenance-policy";
 import { dynamicExecutionFailures } from "./vendor-pin-policy";
 import { websiteDeployFailures } from "./website-deploy-policy";
-import { ciFailures } from "./workflow-ci-policy";
+import { ciFailures, prChecklistFailures } from "./workflow-ci-policy";
 import {
   credentialBoundaryFailures,
   pinnedWorkflowPresenceFailures,
@@ -407,6 +407,7 @@ const NAMED_POLICIES: Readonly<Record<string, (source: string) => string[]>> = {
   "mainnet-e2e.yml": mainnetE2eWorkflowFailures,
   [MOBILE_WORKFLOW]: mobileWorkflowFailures,
   "nightly.yml": nightlyFailures,
+  "pr-checklist.yml": prChecklistFailures,
   "release-build.yml": releaseBuildFailures,
   "release.yml": releaseFailures,
 };

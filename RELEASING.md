@@ -42,8 +42,8 @@ There are no release branches: a release is a tag on a `main` commit. Sections
    `package.json` **and** `apps/extension/public/manifest.json` to `X.Y.Z` in
    lockstep (section 1), fill the `CHANGELOG.md` `[X.Y.Z]` section
    (`bun run changelog`), and run the single-source gate.
-3. **Gates green.** The PR's required checks (`pr-guards`, `fast-checks`,
-   `release-validation`) are green, and the nightly suite (E2E, live Sepolia
+3. **Gates green.** The PR's required checks (`pr-guards`, `pr-checklist`,
+   `fast-checks`, `release-validation`) are green, and the nightly suite (E2E, live Sepolia
    import paths, sends and deploys, dependency audit, build —
    `.github/workflows/nightly.yml`) is green on `main`.
 4. **Pre-release validation (when appropriate).** Before tagging, validate the

@@ -11,7 +11,8 @@
  * extension, and a PR run may replace `bun run check` only with
  * `check:vendored`, the part of it the fast gates cannot run. Pull requests do
  * not run the E2E suite (the author runs it locally and reports it), so the
- * push to `main` must, and `pr-guards` warns when the report is missing.
+ * push to `main` must, and `pr-checklist.yml` fails a PR whose Checks section
+ * is not fully ticked or marked N/A.
  */
 import { forbidText, jobBody, requireText } from "./workflow-policy-text";
 
@@ -176,12 +177,6 @@ export const ciFailures = (source: string): string[] => {
   );
   requireText(
     failures,
-    guards,
-    "- \\[x\\] `bun run test:e2e` passes",
-    "pr-guards must warn when a pull request does not report a local E2E run",
-  );
-  requireText(
-    failures,
     validation,
     "\n    timeout-minutes: 45\n",
     "release-validation must keep a timeout so a hung run cannot hold the self-hosted runner",
@@ -197,6 +192,72 @@ export const ciFailures = (source: string): string[] => {
     validation,
     "persist-credentials: false",
     "self-hosted release validation must not leave the checkout token in .git/config",
+  );
+  return failures;
+};
+
+/**
+ * Returns every way `source` (the text of `pr-checklist.yml`) stops failing a
+ * pull request whose Checks section is incomplete. The job must re-run on a
+ * body edit, never skip (a skipped required check passes), fail through
+ * `setFailed`, and hold no token scopes since it reads only the event payload.
+ */
+export const prChecklistFailures = (source: string): string[] => {
+  const failures: string[] = [];
+  const job = jobBody(source, "pr-checklist");
+  requireText(
+    failures,
+    source,
+    "types: [opened, edited, synchronize, reopened]\n    branches: [main]\n",
+    "pr-checklist must re-run when the PR body is edited",
+  );
+  if (job === "" || job.includes("\n    if:") || job.includes("continue-on-error")) {
+    failures.push("pr-checklist is a required gate and must never report a skip");
+  }
+  requireText(
+    failures,
+    job,
+    "if (open.length > 0) {\n              core.setFailed(",
+    "pr-checklist must fail a PR whose Checks section is incomplete",
+  );
+  requireText(failures, job, "\n    permissions: {}\n", "pr-checklist must hold no token scopes");
+  // Named policies skip the baseline runner and trigger guards, so pin them here.
+  requireText(
+    failures,
+    source,
+    "\non:\n  pull_request:\n",
+    "pr-checklist must run on the pull_request trigger",
+  );
+  requireText(
+    failures,
+    job,
+    "\n    runs-on: ubuntu-latest\n",
+    "pr-checklist must run on a hosted runner",
+  );
+  // A sibling job added to this fork-reachable file must not escape to a self-hosted runner.
+  const runners = source.split("\n").filter((line) => /^\s*runs-on:/.test(line));
+  if (!runners.every((line) => line.trim() === "runs-on: ubuntu-latest")) {
+    failures.push("pr-checklist.yml must run every job on a hosted runner");
+  }
+  for (const trigger of ["pull_request_target:", "workflow_run:"]) {
+    forbidText(
+      failures,
+      source,
+      trigger,
+      `pr-checklist must never use ${trigger}; it would run with the base repository's privileges`,
+    );
+  }
+  requireText(
+    failures,
+    job,
+    'context.payload.pull_request.user.login === "dependabot[bot]"',
+    "pr-checklist must pass Dependabot PRs, whose bodies have no Checks section",
+  );
+  forbidText(
+    failures,
+    source,
+    "actions/checkout",
+    "pr-checklist must read the PR body from the event and never check out pull request code",
   );
   return failures;
 };
