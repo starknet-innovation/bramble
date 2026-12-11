@@ -87,6 +87,9 @@ class CoordinationStore(
         }
     private var syncJob: Job? = null
 
+    /** A publish in flight ([share]); a lock cancels it, closing its sockets. */
+    internal var shareJob: Job? = null
+
     /** Bumped on lock; a core call that finishes after it must not write back. */
     private var generation = 0
 
@@ -100,6 +103,8 @@ class CoordinationStore(
         generation += 1
         syncJob?.cancel()
         syncJob = null
+        shareJob?.cancel()
+        shareJob = null
         nostrKey = null
         nostrUnavailable = false
         contacts = emptyList()
@@ -252,7 +257,7 @@ class CoordinationStore(
 }
 
 /** Seconds from [System.currentTimeMillis], for the core's Unix-time inputs. */
-private const val MILLIS_PER_SECOND = 1000
+internal const val MILLIS_PER_SECOND = 1000
 
 /** Runs a blocking core call off the main thread. */
 internal suspend fun <T> work(body: () -> T): T = withContext(Dispatchers.Default) { body() }

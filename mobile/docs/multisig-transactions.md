@@ -23,6 +23,7 @@ built in app code.
 | Submit | `multisig_intent_read`, then `submit_multisig_intent(intent_id, state)` → `MultisigSubmission` | `submit` |
 | Import | `MultisigStateRead::new(network, address)`, then `import_multisig_intent(package, state, tokens)` | `importIntent` |
 | Sync | `coordination_sync_open(plan, tokens)`, then `coordination_sync_import(plan, read)` after driving each `CoordinationSyncStep::Read` until `Done` | `sync` |
+| Share securely (A6) | `share_multisig_intent(intent_id, now)` → `NostrPublishPlan` (`relay_urls`, `event_frames`, `accept_frame`, `durable`, `outcome` → `NostrShareOutcome`): one gift wrap per saved co-signer whose Stark key signs the intent | `share`, over `RelayTransport.publish` (iOS) / `publish` and `runPublishRelay` in `coordination/IntentShare.kt` (Android), one `wss` socket per relay, closed once every wrap is durable; `shareResult` (`MultisigTxText` on iOS) reads a partial delivery as an error. Offered while collecting against a fresh read of the signers |
 | Card review | `MultisigAuthorityRead` of `MultisigIntent.sender`, then `multisig_intent_review(intent_id, tokens, read)` → `MultisigIntentReview` (wallet-core #146, `v0.9.0`) | `review` |
 | Update network fee | `multisig_fee_replacement(intent_id)`, else `propose_multisig_transaction` with `MultisigProposalRequest::Repropose { intent_id }` | `updatedIntent`, `feeReplacement` |
 | Delete | `remove_multisig_intent(intent_id)` | `remove` |

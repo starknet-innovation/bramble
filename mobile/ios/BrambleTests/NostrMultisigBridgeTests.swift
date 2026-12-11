@@ -143,4 +143,73 @@ final class NostrMultisigBridgeTests: XCTestCase {
         XCTAssertEqual(record.localSignerAccountIds, [account.id])
         XCTAssertEqual(try core.multisigs(network: .sepolia).map(\.id), ["SN_SEPOLIA:0x123"])
     }
+
+    /// A shared account's proposed intent and, unless `contact` is false, a saved co-signer: the
+    /// fixture's signer 1 behind the parity suites' co-signer coordination key (address 1), which
+    /// is not this wallet's.
+    private func sharedIntent(contact: Bool = true) async throws -> (MultisigWallet, String) {
+        let wallet = try MultisigWallet.make(bundle: Bundle(for: Self.self))
+        guard case .proposed(let id) = try await wallet.propose() else {
+            XCTFail("proposed")
+            return (wallet, "")
+        }
+        if contact {
+            let keys = try XCTUnwrap(try fixture()["nostrKeys"] as? [[String: Any]])
+            let cosigner = try XCTUnwrap(keys.first { $0["index"] as? Int == 1 }?["publicKey"] as? String)
+            _ = try wallet.core.saveContact(
+                network: .sepolia,
+                label: "Co-signer",
+                address: "0x123",
+                publicKeyX: try wallet.signerKey(1),
+                nostrPublicKey: cosigner
+            )
+        }
+        return (wallet, id)
+    }
+
+    func testShareWithoutCoSignersIsRefused() async throws {
+        let (wallet, id) = try await sharedIntent(contact: false)
+        XCTAssertThrowsError(try wallet.core.shareMultisigIntent(intentId: id, now: 1_790_000_000)) { error in
+            let reason = "Save a co-signer wallet card before sharing securely"
+            XCTAssertEqual(error as? CoreError, .InvalidInput(reason: reason))
+            XCTAssertEqual(FriendlyError.message(reason), "Save a co-signer's wallet card before sharing securely.")
+        }
+    }
+
+    /// Every frame acknowledged makes the share durable; the outcome counts the one co-signer.
+    func testShareIsDurableOnceEveryWrapIsAcknowledged() async throws {
+        let (wallet, id) = try await sharedIntent()
+        let plan = try wallet.core.shareMultisigIntent(intentId: id, now: 1_790_000_000)
+        XCTAssertFalse(plan.relayUrls().isEmpty)
+        XCTAssertFalse(plan.eventFrames().isEmpty)
+        XCTAssertFalse(plan.durable())
+        await StubRelayTransport(events: []).publish(plan, policy: try wallet.core.relayPolicy())
+        XCTAssertTrue(plan.durable())
+        let outcome = try plan.outcome()
+        XCTAssertEqual(outcome.recipients, 1)
+        XCTAssertEqual(outcome.totalRecipients, 1)
+        XCTAssertEqual(try MultisigTxText.shareResult(outcome), "Shared securely with 1 co-signer")
+    }
+
+    func testShareNoRelayAcknowledgedIsUnavailable() async throws {
+        let (wallet, id) = try await sharedIntent()
+        let plan = try wallet.core.shareMultisigIntent(intentId: id, now: 1_790_000_000)
+        XCTAssertThrowsError(try plan.outcome()) { error in
+            let reason = "Secure co-signer sharing is unavailable. Try again shortly"
+            XCTAssertEqual(error as? CoreError, .Coordination(reason: reason))
+            XCTAssertEqual(FriendlyError.message(reason), "Secure sharing is unavailable. Try again shortly.")
+        }
+    }
+
+    func testShareResultCopy() throws {
+        let many = NostrShareOutcome(recipients: 2, relays: 4, totalRecipients: 2)
+        XCTAssertEqual(try MultisigTxText.shareResult(many), "Shared securely with 2 co-signers")
+        let partial = NostrShareOutcome(recipients: 1, relays: 1, totalRecipients: 3)
+        XCTAssertThrowsError(try MultisigTxText.shareResult(partial)) { error in
+            XCTAssertEqual(
+                error.localizedDescription,
+                "Reached 1 of 3 co-signers. Share again to retry the remaining delivery."
+            )
+        }
+    }
 }

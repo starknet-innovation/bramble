@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.bramble.core.AccountFamily
 import org.bramble.core.ArgentMultisigConfig
 import org.bramble.core.ConfigChange
+import org.bramble.core.CoreException
 import org.bramble.core.IntentState
 import org.bramble.core.MultisigIntent
 import org.bramble.core.MultisigProposalRequest
@@ -29,6 +30,7 @@ import org.bramble.wallet.coordination.readAuthority
 import org.bramble.wallet.coordination.readState
 import org.bramble.wallet.coordination.runPlan
 import org.bramble.wallet.coordination.settleSubmitted
+import org.bramble.wallet.coordination.shareResult
 import org.bramble.wallet.coordination.snapshotClassHash
 import org.bramble.wallet.security.DeviceClock
 import org.json.JSONArray
@@ -153,6 +155,35 @@ class MultisigTransactionsTest {
             assertEquals(MultisigTxStep.Submitted(proposal.getString("transactionHash")), sent)
             assertEquals("the threshold signature is posted exactly once", 1, node.writes.get())
             assertEquals(IntentState.SUBMITTED, stored(intent.id).state)
+        }
+
+    /**
+     * "Share securely with co-signers" (audit A6): refused with no saved co-signer; with another
+     * wallet's coordination key saved for signer 4, one wrap per co-signer, durable once a relay
+     * acknowledges every frame, and unavailable while none has.
+     */
+    @Test
+    fun shareReachesASavedCosigner() =
+        runBlocking {
+            val id = (propose() as MultisigTxStep.Proposed).intentId
+            assertThrows(CoreException::class.java) { core.shareMultisigIntent(id, NOW_MS / 1000u) }
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val dir = File(context.cacheDir, UUID.randomUUID().toString())
+            val other = WalletCore(dir.absolutePath, DeviceClock(context.contentResolver))
+            other.importWallet("parity password", OTHER_PHRASE)
+            val signers = net.getJSONArray("signers")
+            val key = (0 until signers.length()).map(signers::getJSONObject).first { it.getInt("accountIndex") == 4 }
+            val cosigner = other.nostrPublicKey()
+            core.saveContact(NetworkId.SEPOLIA, "Co-signer", "0x123", key.getString("publicKey"), cosigner)
+            val plan = core.shareMultisigIntent(id, NOW_MS / 1000u)
+            assertTrue(plan.eventFrames().isNotEmpty())
+            assertThrows(CoreException.Coordination::class.java) { plan.outcome() }
+            plan.eventFrames().forEach { frame ->
+                val event = JSONArray(frame).getJSONObject(1).getString("id")
+                plan.acceptFrame(0u, """["OK","$event",true,""]""")
+            }
+            assertTrue(plan.durable())
+            assertEquals("Shared securely with 1 co-signer", shareResult(plan.outcome()))
         }
 
     /**
@@ -297,6 +328,10 @@ class MultisigTransactionsTest {
 
     private companion object {
         const val NOW_MS: ULong = 1_790_000_000_000u
+
+        /** The BIP-39 test phrase: a public second wallet, for its coordination key. */
+        const val OTHER_PHRASE =
+            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
 
         /** More L2 gas in the estimate, so a fee update freezes other bounds (another hash). */
         const val GAS_BUMP = 0x1000

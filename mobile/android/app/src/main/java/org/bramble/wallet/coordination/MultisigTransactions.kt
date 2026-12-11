@@ -162,9 +162,15 @@ internal suspend fun runPlan(
 
 /**
  * A multisig step's refusal as the screen shows it, twin of the iOS `describeRefusal`: the core's
- * refusal ([CoreException.InvalidInput]) read through the extension's friendly copy
- * ([friendlyError]), as the side panel's multisig screens show it, then redacted like every
- * failure text; any other error as [describe] words it.
+ * refusal ([CoreException.InvalidInput], or a relay share's [CoreException.Coordination]) read
+ * through the extension's friendly copy ([friendlyError]), as the side panel's multisig screens
+ * show it, then redacted like every failure text; the app's own [CoordinationStore.Refusal] as
+ * written; any other error as [describe] words it.
  */
 fun describeRefusal(error: Throwable): String =
-    (error as? CoreException.InvalidInput)?.let { redactEndpoints(friendlyError(it.reason)) } ?: describe(error)
+    when (error) {
+        is CoordinationStore.Refusal -> error.message.orEmpty()
+        is CoreException.InvalidInput -> redactEndpoints(friendlyError(error.reason))
+        is CoreException.Coordination -> redactEndpoints(friendlyError(error.reason))
+        else -> describe(error)
+    }

@@ -51,11 +51,15 @@ import the public parity phrase on Sepolia.
   "Complete multisig setup". Add: stubbed `available` saves, `unsupported-class` shows its error.
 - **Intents**: a stub relay with one trusted package shows the held copy; an empty one "No new co-signer
   updates". **Reachability**: "Shared accounts" and "Multisigs" both open the list.
+- **Share securely** (unit, real core): `NostrMultisigBridgeTests` refuses a share with no saved co-signer,
+  makes one durable once `StubRelayTransport.publish` acknowledges every frame (one co-signer reached), reads
+  no acknowledgement as unavailable, and pins the success and partial copy; Android's `MultisigTxTextTest`
+  pins the copy and `MultisigTransactionsTest` shares to a second wallet's coordination key instrumented.
 
 ### Opt-in live checks (skipped by default, refused when `CI` is set)
 
 `BRAMBLE_MOBILE_LIVE_RELAY=wss://…` enables one Swift test that runs a read-only coordination sync
-against that relay with the **public** parity phrase (publishes nothing, since publish is unexported).
+against that relay with the **public** parity phrase (it publishes nothing: no test shares an intent to a live relay).
 `BRAMBLE_MOBILE_LIVE_SEPOLIA=1` enables an authority read of a known deployed Sepolia Argent multisig. No
 mainnet broadcast, no funds.
 

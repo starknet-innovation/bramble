@@ -205,12 +205,19 @@ func isOpen(_ intent: MultisigIntent) -> Bool {
     [.collecting, .ready, .stale].contains(intent.state)
 }
 
-/// A multisig step's refusal as the screen shows it: the core's refusal (`InvalidInput`) read
-/// through the extension's friendly copy (`FriendlyError`), as the side panel's multisig screens
-/// show it, then redacted like every failure text; any other error as `describe` words it.
+/// A multisig step's refusal as the screen shows it: the core's refusal (`InvalidInput`, or a
+/// relay share's `Coordination`) read through the extension's friendly copy (`FriendlyError`), as
+/// the side panel's multisig screens show it, then redacted like every failure text; the app's own
+/// `Refusal` as written; any other error as `describe` words it.
 func describeRefusal(_ error: Error) -> String {
-    guard case let .InvalidInput(reason)? = error as? CoreError else { return describe(error) }
-    return redactEndpoints(text: FriendlyError.message(reason))
+    if let refusal = error as? CoordinationStore.Refusal { return refusal.message }
+    switch error as? CoreError {
+    case let .InvalidInput(reason)?, let .Coordination(reason)?:
+        return redactEndpoints(text: FriendlyError.message(reason))
+
+    default:
+        return describe(error)
+    }
 }
 
 /// How a multisig plan ended when it did not reach its goal; the message is the extension's.

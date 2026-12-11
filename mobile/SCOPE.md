@@ -191,6 +191,7 @@ authorization (`docs/accounts.md` §2.7a). Not yet: private-key import and Braav
   authority read through the one RPC transport, co-signer update checks). Deleting a wallet
   removes contacts, shared accounts and coordination state; a new wallet clears leftovers.
   Deferred: deploying the multisig, intent import/signing/submission, `SignerLinked` discovery.
+  A collecting intent can be shared securely with the saved co-signers over the relays (A6).
 - *Open:* private-key import, WalletConnect in place of the injected provider, STRK20 privacy
   submission (needs an upstream Krusty privacy client), Ledger over BLE.
 

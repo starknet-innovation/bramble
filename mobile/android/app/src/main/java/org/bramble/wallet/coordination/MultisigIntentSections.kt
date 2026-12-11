@@ -18,6 +18,7 @@ import org.bramble.core.MultisigIntent
 import org.bramble.core.MultisigTxFailure
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleField
+import org.bramble.wallet.design.BrambleIconName
 import org.bramble.wallet.design.BrambleTypeScale
 import org.bramble.wallet.design.BrambleWeight
 import org.bramble.wallet.design.Disclosure
@@ -140,6 +141,25 @@ internal data class CardCalls(
     val changed: (MultisigIntent) -> Unit,
     val run: (suspend () -> String?) -> Unit,
 )
+
+/**
+ * "Share securely with co-signers": shown only while collecting against a fresh read of the
+ * signers, as the extension's card.
+ */
+@Composable
+internal fun ShareSecurely(
+    store: WalletStore,
+    intent: MultisigIntent,
+    busy: Boolean,
+    calls: CardCalls,
+) {
+    PillButton(
+        MultisigCopy.actionShareSecurely,
+        kind = PillKind.SECONDARY,
+        icon = BrambleIconName.SEND,
+        busy = busy,
+    ) { calls.run { store.coordination.share(intent) } }
+}
 
 /**
  * "Update network fee" (or "Continue" to a stored fee-updated version) on a stale intent, and
