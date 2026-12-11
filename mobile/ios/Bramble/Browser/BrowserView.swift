@@ -273,6 +273,7 @@ private struct DappWebView: UIViewRepresentable {
         content.addScriptMessageHandler(context.coordinator, contentWorld: .page, name: BrowserBridge.handlerName)
         let webView = WKWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = context.coordinator
+        context.coordinator.webView = webView
         return webView
     }
 
@@ -302,6 +303,8 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     /// The `window.webkit.messageHandlers` name `mobile-bridge.ts` posts to.
     static let handlerName = "bramble"
     private static let refused = "refused"
+    /// Posts `accountsChanged` the way `inpage.ts` listens for it, and only while the page is still
+    /// at the origin the list was read for.
     private static let tickSeconds = 1
     /// The feed check runs every 30 minutes. The core skips a fresh list.
     private static let feedIntervalSeconds = 1_800
@@ -310,6 +313,7 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
     /// The network the browser shows, for a locked chain-id read.
     var shown: NetworkId
     var requested: URL?
+    weak var webView: WKWebView?
     private let committed: (URL) -> Void
     private let blocked: (String) -> Void
     private var page: URL?
@@ -326,6 +330,33 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         self.shown = shown
         self.committed = committed
         self.blocked = blocked
+        super.init()
+        sink.page.emit = { [weak self] origin, accounts in self?.emitAccounts(origin, accounts) }
+    }
+
+    /// Sends the page `accountsChanged`. Both values go in as JSON literals, never as script text.
+    /// Plain `evaluateJavaScript`: `callAsyncJavaScript`'s Swift overlay links `libswiftWebKit`,
+    /// which the iOS 18 runtime does not ship, and the app then fails to launch.
+    private func emitAccounts(_ origin: String, _ accounts: [String]) {
+        guard let data = try? JSONSerialization.data(withJSONObject: [origin, accounts]),
+              let args = String(data: data, encoding: .utf8) else { return }
+        webView?.evaluateJavaScript(Self.accountsChangedScript(args), completionHandler: nil)
+    }
+
+    /// Posts `accountsChanged` the way `inpage.ts` listens for it, only while the page is still at
+    /// the origin the list was read for. `args` is the JSON array `[origin, accounts]`. Nothing the
+    /// page can replace runs before the origin check: the values are read straight from the array
+    /// literal's own elements, never through `Function.prototype.apply` or an iterator, so a later
+    /// document at another origin cannot intercept the list.
+    nonisolated static func accountsChangedScript(_ args: String) -> String {
+        """
+        (function (args) {
+          var origin = args[0];
+          if (window.location.origin === origin) {
+            window.postMessage({ target: "bramble:page", event: "accountsChanged", data: args[1] }, origin);
+          }
+        })(\(args));
+        """
     }
 
     /// Settles cards while the browser is open. A slow feed fetch cannot delay expiry.
@@ -401,6 +432,7 @@ final class BrowserBridge: NSObject, WKScriptMessageHandlerWithReply, WKNavigati
         release()
         navigating = false
         page = webView.url
+        sink.page.committed(DappOrigin.origin(of: webView.url))
         if let url = webView.url { committed(url) }
     }
 
