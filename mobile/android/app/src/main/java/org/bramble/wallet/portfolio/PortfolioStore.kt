@@ -252,13 +252,18 @@ class PortfolioStore(
                 if (gen != generation) return
                 if (outcome is BalanceOutcome.Balances) {
                     balances = snapshots.loaded(current.accountId, current.network.network, outcome.rows, clock())
-                    balanceError =
-                        null
+                    balanceError = null
+                    recompute() // Home shows the main rows while the held-token probe reads.
+                    trackHeldTokens(gen, force)?.let { held ->
+                        val all = outcome.rows + held
+                        balances = snapshots.loaded(current.accountId, current.network.network, all, clock())
+                    }
                 } else {
                     val saved = snapshots.failed(current.accountId, current.network.network)
                     if (saved != null) balances = saved else balanceError = balanceFailureCopy(outcome == null)
                 }
-                persistDocuments(directory, preferences, prices, snapshots)
+                // The probe suspends: a lock or a wallet removal meanwhile must not rewrite the files.
+                directory.takeIf { gen == generation }?.let { persistDocuments(it, preferences, prices, snapshots) }
             }
         }
         // Rows before prices, as iOS: Home must not read "No tracked balances" while prices load.
