@@ -113,6 +113,9 @@ describe("add account quantum switch", () => {
     expect(h.mount.querySelectorAll("[data-add-kind]").length).toBe(0);
     expect(h.mount.querySelectorAll("[data-quantum-scheme]").length).toBe(2);
     expect(h.mount.textContent).toContain("Leave at least 2 STRK for the network fee");
+    expect(h.mount.textContent).toContain(
+      "The account contract hasn't finished its security audit.",
+    );
 
     click(h.mount, "[data-quantum-switch]");
     expect(h.mount.querySelectorAll("[data-add-kind]").length).toBe(4);
