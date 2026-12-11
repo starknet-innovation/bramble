@@ -184,6 +184,10 @@ authorization (`docs/accounts.md` §2.7a). Not yet: private-key import and Braav
   authority read through the one RPC transport, co-signer update checks). Deleting a wallet
   removes contacts, shared accounts and coordination state; a new wallet clears leftovers.
   Deferred: deploying the multisig, intent import/signing/submission, `SignerLinked` discovery.
+- *In-app browser and dApp connect (P16)* (`docs/portfolio-activity.md` T5). Sites connect
+  through wallet-core's `DappSession` cards; Settings › Connected sites (wallet-core A9) lists every
+  connected site with the accounts it was given and disconnects one account or the whole site, and
+  an open page hears `accountsChanged` after a revoke, an account or network change, or a lock.
 - *Open:* private-key import, WalletConnect in place of the injected provider, STRK20 privacy
   submission (needs an upstream Krusty privacy client), Ledger over BLE.
 
