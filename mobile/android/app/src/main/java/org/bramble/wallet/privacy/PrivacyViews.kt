@@ -110,13 +110,14 @@ fun PrivacyBlocker.copy(): Triple<String, String, String> =
 fun ShieldActionTile(
     tile: ShieldTile,
     modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     journey: () -> Unit,
 ) {
     val (label, accessibility) = tile.copy()
     ActionTile(
         label,
         BrambleIconName.SHIELD,
-        enabled = tile != ShieldTile.NO_STRK_TOKEN,
+        enabled = enabled && tile != ShieldTile.NO_STRK_TOKEN,
         modifier = modifier.semantics { contentDescription = accessibility },
         onClick = journey,
     )

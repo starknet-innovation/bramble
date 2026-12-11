@@ -267,6 +267,28 @@ standalone deployment on both networks; 0.3.0 and 0.3.1 upgraded to 0.4.0) and e
 `BrambleTests/ReadyTransferBridgeTests.swift` replay it request by request and require the same
 bodies, signature arrays and hashes; `bun run check` fails when the fixture drifts.
 
+### 2.7b Read-only flag and second-factor recovery (audit A14)
+
+Home shows the extension's read-only flag (`readOnlyNotice`, `recovery-view.ts`) under the total and
+its one action: removing a Braavos 2FA signer or a Ready guardian with the phrase
+(`RecoveryNotice.{swift,kt}`, `RecoveryFlowModel.{swift,kt}`; copy generated into
+`RecoveryCopy.generated.*` by `scripts/mobile-assets/recovery-copy.ts`).
+
+- **Verdict.** `core.accountSignability` (`account_signability.rs`), read on the first endpoint that
+  proves the chain beside the deployment read. Advisory and fail-open, as the extension's; the send
+  plan keeps its fail-closed checks. Cleared on lock and account or network switch. A read-only
+  account greys Send and Swap (Shield too, except an undeployed Braavos account, which reads "Not
+  deployed"), and the pre-fix Ready notice drops "Move funds". A Ledger account gets no action.
+- **Step**, from the latest verdict only: guardian at `ready` → `GuardianComplete`, other guardian
+  states → `GuardianStart`, 2FA → `TwoFactor`. `core.prepareRecovery` refuses the wrong family
+  before any plan (`recoveryRefusalMessage`); the plan refuses a step the chain no longer agrees with.
+- **Confirm.** The plan runs to `.review`; the panel states `recoveryReview()` with `maxFee` as
+  `formatFri` and instants as `DD/MM/YY at HHhMM UTC`. Confirm is the acknowledgement and submits
+  once, never retried. It disarms after 60 s, on Cancel, on any account, network or verdict change,
+  and when Home goes away; the verdict is re-read after a submit.
+- **Tests.** `RecoveryNotice*` (every branch, copy, instant, fee); `RecoveryFlowModelTests` /
+  `RecoveryFlowTest` replay the Ready reviews of `extension-account-recovery.jsonl`; no broadcast.
+
 ### 2.8 Copy affordance (new `DesignSystem/CopyButton.swift`, `App/Clipboard.swift`)
 
 - **SCOPE.md amendment (made in this workstream):** the clipboard line changes from "Addresses

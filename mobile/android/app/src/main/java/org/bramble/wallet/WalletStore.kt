@@ -18,6 +18,7 @@ import org.bramble.core.DeploymentState
 import org.bramble.core.InternalException
 import org.bramble.core.NetworkInfo
 import org.bramble.core.SecurityStatus
+import org.bramble.core.Signability
 import org.bramble.core.Strk20ShieldPlan
 import org.bramble.core.TransferPlan
 import org.bramble.core.WalletCore
@@ -121,6 +122,13 @@ class WalletStore(
      * account switch.
      */
     var deployment by mutableStateOf(DeploymentState.UNKNOWN)
+        internal set
+
+    /**
+     * Home's read-only verdict for the active account (`WalletStoreRecovery.kt`): advisory, as the
+     * extension's. Null until read, after a lock and on account or network switch.
+     */
+    var signability by mutableStateOf<Signability?>(null)
         internal set
 
     /** When each observed activity record was last read (wall ms), for the extension's cadence. */
@@ -297,6 +305,7 @@ class WalletStore(
         spend = null
         LedgerSigner.shared?.close()
         deployment = DeploymentState.UNKNOWN
+        signability = null
         observationTicker?.cancel()
         observationTicker = null
         observedAtMs.clear()
@@ -337,6 +346,7 @@ class WalletStore(
         reloadAccounts(ticket, ensure = false)
         if (activeRecord?.id != before) {
             deployment = DeploymentState.UNKNOWN
+            signability = null
             portfolio.lock()
             refreshBalances(ticket)
         }
@@ -366,6 +376,7 @@ class WalletStore(
     internal suspend fun enterWallet(ticket: Long) {
         accountState = AccountsSnapshot()
         deployment = DeploymentState.UNKNOWN
+        signability = null
         if (calls.work(ticket) { core.recoveryPending() }) {
             route = Route.DISCOVERY
             scheduleIdleLock()

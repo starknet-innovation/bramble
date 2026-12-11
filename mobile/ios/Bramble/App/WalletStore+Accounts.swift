@@ -37,9 +37,17 @@ extension WalletStore {
         portfolio.lock()
         network = active.network
         deployment = .unknown
+        signability = nil
         await reloadAccounts()
         scheduleIdleLock()
         await refreshBalances(reset: true)
+    }
+
+    /// The recovery phrase, through the core's password-checked reveal.
+    func revealPhrase(password: String) async throws -> [String] {
+        let walletCore = core
+        defer { refreshSecurity(); scheduleIdleLock() }
+        return try await work { try walletCore.revealRecoveryPhrase(password: password).words }
     }
 
     /// This network's accounts the drawer, Send and Manage list (`hiddenAccountIds` left out).

@@ -58,6 +58,8 @@ final class WalletStore {
     @ObservationIgnored private var idleTimer: Task<Void, Never>?
     /// The core's judgement of the selected account's deployment, for the privacy gates.
     var deployment: DeploymentState = .unknown
+    /// Home's read-only verdict and the account it was read for (WalletStore+Recovery.swift).
+    var signability: (accountId: String, verdict: Signability)?
     /// Open transfer plans, closed on lock (defence in depth: the core refuses them anyway).
     var nftGallery: AccountNftGallery?
     var plans: [TransferPlan] = []
@@ -218,6 +220,7 @@ final class WalletStore {
         LedgerSigner.shared.close()
         observedAtMs = [:]
         deployment = .unknown
+        signability = nil
         core.lock()
         refreshSecurity()
         coordination.reset()
@@ -229,12 +232,6 @@ final class WalletStore {
         activeRecord = nil
         tab = .home
         if core.status() != .noWallet { route = .locked }
-    }
-
-    func revealPhrase(password: String) async throws -> [String] {
-        let walletCore = core
-        defer { refreshSecurity(); scheduleIdleLock() }
-        return try await work { try walletCore.revealRecoveryPhrase(password: password).words }
     }
 
     func deleteWallet(password: String) async throws {

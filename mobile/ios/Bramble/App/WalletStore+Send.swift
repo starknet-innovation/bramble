@@ -89,6 +89,7 @@ extension WalletStore {
         guard let account = activeRecord else { return }
         let network = networkInfo
         deployment = await rpc.deploymentState(of: account.address, on: network)
+        await refreshSignability(of: account, on: network)
         await observeActivity()
     }
 

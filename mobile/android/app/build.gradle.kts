@@ -17,6 +17,8 @@ val providerScript: File = rootDir.resolve("../web/bramble-provider.generated.js
 val multisigFixture: File = rootDir.resolve("../core/tests/fixtures/extension-multisig-transactions.json")
 // The Speculos transcripts the Ledger Bluetooth driver replays (ledger/LedgerBleDriverTest).
 val ledgerFixture: File = rootDir.resolve("../core/tests/fixtures/extension-ledger.jsonl")
+// The extension's recorded recovery reviews (RecoveryFlowTest).
+val recoveryFixture: File = rootDir.resolve("../core/tests/fixtures/extension-account-recovery.jsonl")
 // Argent Multisig 0.2's CASM as Argent publishes it (sha256 ca265846…), cut to the three fields the
 // core hashes against the pin; FixtureNode answers starknet_getCompiledCasm with it.
 val multisigCasm: File = rootDir.resolve("../core/tests/fixtures/argent-multisig-0.2.0.casm")
@@ -42,8 +44,9 @@ val copyParityFixture by tasks.registering(Copy::class) {
     check(coordinationFixture.isFile) { "missing $coordinationFixture" }
     check(multisigFixture.isFile) { "missing $multisigFixture" }
     check(ledgerFixture.isFile) { "missing $ledgerFixture" }
+    check(recoveryFixture.isFile) { "missing $recoveryFixture" }
     check(multisigCasm.isFile) { "missing $multisigCasm" }
-    from(parityFixture, coordinationFixture, multisigFixture, ledgerFixture, multisigCasm)
+    from(parityFixture, coordinationFixture, multisigFixture, ledgerFixture, recoveryFixture, multisigCasm)
     into(brambleTestAssets)
 }
 
