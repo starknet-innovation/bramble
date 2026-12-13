@@ -66,13 +66,17 @@ fun ManageAccountsScreen(
     back: () -> Unit,
 ) {
     var choosing by remember { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
-        verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
-    ) {
-        if (choosing) {
+    if (choosing) {
+        // Outside the page's scroll: the chooser's stages (Ledger, Find my other accounts) scroll
+        // themselves, which needs a bounded height.
+        Column(Modifier.fillMaxSize().padding(horizontal = BrambleSpace.lg)) {
             AddAccountChooser(store, close = { choosing = false }, added = { choosing = false })
-        } else {
+        }
+    } else {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
+            verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
+        ) {
             FlowHeader("Accounts & groups", network = store.networkLabel, back = back)
             ActiveAccountSection(store)
             Eyebrow("Accounts")

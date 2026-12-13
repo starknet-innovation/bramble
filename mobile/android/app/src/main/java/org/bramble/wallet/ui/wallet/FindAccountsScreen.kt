@@ -2,6 +2,8 @@ package org.bramble.wallet.ui.wallet
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -12,6 +14,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -73,7 +76,11 @@ fun FindAccountsScreen(
     // A network switch restarts an open search on the new network.
     LaunchedEffect(store.network) { if (driver != null) search() }
 
-    Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
+    // The groups can list dozens of rows; the screen scrolls in its host's bounded height, as iOS's does.
+    Column(
+        Modifier.verticalScroll(rememberScrollState()),
+        verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
+    ) {
         FlowHeader(
             "Find my other accounts",
             subtitle = "Search this wallet's accounts on ${store.networkInfo.name}",
