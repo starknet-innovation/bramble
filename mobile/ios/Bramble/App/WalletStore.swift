@@ -221,6 +221,9 @@ final class WalletStore {
         observedAtMs = [:]
         deployment = .unknown
         signability = nil
+        // Cancelled, not only dropped: a review in flight then ends quietly instead of toasting
+        // "Couldn't review the recovery" over the lock screen. A submission is left to finish.
+        recovery?.cancel()
         recovery = nil
         core.lock()
         refreshPageAccounts()

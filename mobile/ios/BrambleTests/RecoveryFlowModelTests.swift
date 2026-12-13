@@ -15,18 +15,22 @@ final class RecoveryFlowModelTests: XCTestCase {
     private final class RecordedNode: RpcTransport, @unchecked Sendable {
         private let requests: [[String: Any]]
         private let failing: String?
+        private let gate: (() -> Void)?
         private let lock = NSLock()
         private var writeCount = 0
 
         /// The writes the plan attempted.
         var writes: Int { lock.withLock { writeCount } }
 
-        init(_ requests: [[String: Any]], failing: String? = nil) {
+        /// `gate` runs before each request is answered, off the main actor.
+        init(_ requests: [[String: Any]], failing: String? = nil, gate: (() -> Void)? = nil) {
             self.requests = requests
             self.failing = failing
+            self.gate = gate
         }
 
         func post(_ body: String, to _: URL, write: Bool) throws -> String {
+            gate?()
             if write {
                 lock.withLock { writeCount += 1 }
                 throw RpcTransportFailure.unreachable
@@ -243,5 +247,36 @@ final class RecoveryFlowModelTests: XCTestCase {
         XCTAssertEqual(flow.stage, .idle)
         let plan = try XCTUnwrap(plans.first)
         XCTAssertThrowsError(try plan.advance(reply: .confirm), "the plan is closed")
+    }
+
+    func testADropWhileTheReviewIsInFlightArmsNothingAndShowsNothing() async throws {
+        let requests: [[String: Any]] = try fixtureValue(recordedCase("no escape: start"), "requests")
+        let entered = DispatchSemaphore(value: 0)
+        let released = DispatchSemaphore(value: 0)
+        let node = RecordedNode(requests) {
+            entered.signal()
+            released.wait()
+            released.signal()
+        }
+        var plans: [TransferPlan] = []
+        let flow = try model(.guardianStart, case: "no escape: start", node: node) { plans.append($0) }
+        let review = Task { await flow.review() }
+        // The review is waiting on the node: a lock, or an account, network or verdict change.
+        while !Self.taken(entered) {
+            try await Task.sleep(for: .milliseconds(20))
+        }
+        var held: RecoveryFlowModel? = flow
+        RecoveryNoticeView.drop(&held)
+        released.signal()
+        let failure = await review.value
+        XCTAssertNil(failure, "a dropped review shows no toast")
+        XCTAssertEqual(flow.stage, .idle)
+        let plan = try XCTUnwrap(plans.first)
+        XCTAssertThrowsError(try plan.advance(reply: .confirm), "the plan is closed")
+    }
+
+    /// Whether `semaphore` was signalled, without waiting (kept synchronous for async callers).
+    nonisolated private static func taken(_ semaphore: DispatchSemaphore) -> Bool {
+        semaphore.wait(timeout: .now()) == .success
     }
 }

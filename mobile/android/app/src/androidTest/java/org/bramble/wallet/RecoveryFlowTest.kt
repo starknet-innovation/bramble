@@ -5,6 +5,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
@@ -250,6 +251,32 @@ class RecoveryFlowTest {
             repeat(POLLS) { if (flow.stage != RecoveryFlowModel.Stage.Idle) delay(POLL_MS) }
             assertEquals(RecoveryFlowModel.Stage.Idle, flow.stage)
             assertEquals(1, node.writes.get())
+            assertTrue("the plan is closed", isClosed(plans.first()))
+        }
+
+    @Test
+    fun droppedMidReviewIsQuiet() =
+        runBlocking(Dispatchers.Main) {
+            val plans = mutableListOf<TransferPlan>()
+            val node = RecordedNode(requests("no escape: start"))
+            val entered = CountDownLatch(1)
+            val held = CountDownLatch(1)
+            val gated =
+                RpcPost { url, body, write ->
+                    entered.countDown()
+                    held.await()
+                    node.post(url, body, write)
+                }
+            val (core, record) = readyWallet()
+            val flow =
+                RecoveryFlowModel(core, sepolia, record, RecoveryStep.GUARDIAN_START, scope, gated) { plans += it }
+            val review = scope.async { flow.review() }
+            withContext(Dispatchers.IO) { entered.await() }
+            // The review is waiting on the node: a lock, or an account, network or verdict change.
+            assertNull(droppedRecovery(flow))
+            held.countDown()
+            assertNull("a dropped review shows no toast", review.await())
+            assertEquals(RecoveryFlowModel.Stage.Idle, flow.stage)
             assertTrue("the plan is closed", isClosed(plans.first()))
         }
 

@@ -321,6 +321,9 @@ class WalletStore(
         LedgerSigner.shared?.close()
         deployment = DeploymentState.UNKNOWN
         signability = null
+        // Cancelled, not only dropped: a review in flight then ends quietly instead of toasting
+        // "Couldn't review the recovery" over the lock screen. A submission is left to finish.
+        recovery?.cancel()
         recovery = null
         observationTicker?.cancel()
         observationTicker = null
