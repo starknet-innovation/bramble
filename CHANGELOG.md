@@ -32,8 +32,8 @@ switched off, to be turned on separately.
 
 ### Changed
 - Account search reads protected addresses after the other account types at
-  each index, so it is less likely to stop on a rate-limited node, and says
-  it can take a minute or two (#1193).
+  each index, so it no longer stops on a rate-limited node, and says it can
+  take a minute or two (#1193).
 
 ### Fixed
 - The side panel no longer stays on "Finding your Ledger" when the browser
