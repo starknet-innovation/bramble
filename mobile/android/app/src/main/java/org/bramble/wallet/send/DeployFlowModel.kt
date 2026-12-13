@@ -180,6 +180,9 @@ class DeployFlowModel(
                         DeploySponsorship.HELD -> hold()
                         else -> Unit
                     }
+                } else {
+                    // Pressed or left meanwhile: the late offer is never shown, so end it (as iOS does).
+                    sponsored?.cancel()
                 }
             }
         }
@@ -192,8 +195,14 @@ class DeployFlowModel(
         if (driver == null || session == null) return
         sponsor = null
         stage = Stage.SUBMITTING
-        val step = session.submit(driver)
-        if (closed) return close()
+        // Leaving mid-submit cancels this caller once the core has its answer: close the plan then.
+        val step =
+            try {
+                session.submit(driver)
+            } finally {
+                if (closed) close()
+            }
+        if (closed) return
         val failure = (step as? SponsoredDeployStep.Failed)?.message
         when {
             step is SponsoredDeployStep.Submitted -> {
@@ -243,9 +252,10 @@ class DeployFlowModel(
             delay(SPONSORED_RECHECK_MS)
             val plan = preparePlan() ?: continue
             track(plan)
-            val started = SendDriver(plan, network, transport, account)
+            // Held as the model's plan meanwhile, so leaving mid-read (close) cancels it.
+            val started = SendDriver(plan, network, transport, account).also { driver = it }
             val review = session.recheck(plan, started)?.takeIf { stage == Stage.HELD && !closed }
-            if (review?.deploymentFee == null || review.alreadyDeployed) plan.cancel() else driver = started
+            if (review?.deploymentFee == null || review.alreadyDeployed) close(leaving = false)
             when {
                 // The hold stands, or nothing could be read: re-check again.
                 review == null -> {}

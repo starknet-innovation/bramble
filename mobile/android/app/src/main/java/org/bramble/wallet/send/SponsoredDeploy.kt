@@ -122,10 +122,15 @@ class SponsoredDeploySession(
         val confirmed = offer ?: return null
         offer = null
         submitting = true
-        return withContext(NonCancellable) {
-            val now = System.currentTimeMillis().toULong()
-            driveSponsoredDeploy(confirmed, SponsoredDeployReply.Confirm(now), driver::read, route.http)
-        }.also { submitting = false }
+        // A caller cancelled meanwhile gets CancellationException as this returns: still clear the flag.
+        return try {
+            withContext(NonCancellable) {
+                val now = System.currentTimeMillis().toULong()
+                driveSponsoredDeploy(confirmed, SponsoredDeployReply.Confirm(now), driver::read, route.http)
+            }
+        } finally {
+            submitting = false
+        }
     }
 
     /**

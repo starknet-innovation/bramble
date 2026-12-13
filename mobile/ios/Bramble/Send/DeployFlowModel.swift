@@ -151,7 +151,7 @@ final class DeployFlowModel {
                 return
             }
             if review.alreadyDeployed {
-                close()
+                release()
                 stage = .alreadyDeployed
             } else if let deploymentFee = review.deploymentFee, review.canConfirm {
                 fee = deploymentFee

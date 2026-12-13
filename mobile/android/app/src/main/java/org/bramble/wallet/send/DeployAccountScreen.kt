@@ -59,6 +59,9 @@ fun DeployAccountScreen(
         return
     }
     DisposableEffect(model) { onDispose { model.close() } }
+    // The screen's scope, not the form's: Deploy keeps running into the receipt (the chain's answer,
+    // "Account deployed"), and the form leaves composition as the receipt replaces it.
+    val scope = rememberCoroutineScope()
     LaunchedEffect(model) { model.open(store.deployment) }
     // While held the screen re-checks on its own; leaving stops it.
     LaunchedEffect(model.stage) { if (model.stage == DeployFlowModel.Stage.HELD) model.watchHold() }
@@ -75,7 +78,7 @@ fun DeployAccountScreen(
         if (model.stage == DeployFlowModel.Stage.SUBMITTED) {
             Submitted(store, model, viewActivity = { leave(viewActivity) }, back = { leave(back) })
         } else {
-            DeployForm(store, model, account)
+            DeployForm(store, model, account) { scope.launch { model.deploy() } }
         }
         Spacer(Modifier.height(BrambleSpace.lg))
     }
@@ -87,9 +90,9 @@ private fun DeployForm(
     store: WalletStore,
     model: DeployFlowModel,
     account: AccountRecord,
+    deploy: () -> Unit,
 ) {
     val skin = LocalSkin.current
-    val scope = rememberCoroutineScope()
     val view = deployView(model.stage, model.fee, model.problem, model.sponsor)
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
         Receipt(
@@ -125,7 +128,8 @@ private fun DeployForm(
                 icon = BrambleIconName.CHECK,
                 busy = view.busy,
                 enabled = view.enabled,
-            ) { scope.launch { model.deploy() } }
+                onClick = deploy,
+            )
         }
         StatusLine(view.status)
     }
