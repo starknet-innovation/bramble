@@ -88,11 +88,13 @@ final class PortfolioActivityTests: XCTestCase {
         snapshot(app, "home-ready")
     }
 
-    /// (2) Manage tokens: hide STRK, see "1 not shown", show it again. (3) Add by contract, then
-    /// find held tokens.
+    /// (2) Manage tokens: the held USDC is tracked on its own; remove it. Hide STRK, see "1 not
+    /// shown", show it again. (3) Add by contract, then find held tokens, which finds USDC again.
     private func manageTokensStory(_ app: XCUIApplication) {
         tap(app.buttons["Portfolio actions"])
         tap(app.buttons["Manage tokens"])
+        XCTAssertTrue(element(app, "tracked-USDC").waitForExistence(timeout: 15), "the held USDC is tracked")
+        tap(app.buttons["Remove USDC"])
         XCTAssertTrue(app.staticTexts["2 tracked"].waitForExistence(timeout: 5))
         tap(app.buttons["Hide STRK"])
         XCTAssertTrue(app.buttons["Show STRK"].waitForExistence(timeout: 5))

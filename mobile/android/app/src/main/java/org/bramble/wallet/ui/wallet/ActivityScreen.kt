@@ -74,6 +74,8 @@ private const val ACTIVITY_POLL_MS = 60_000L
  * and settles pending records; the refresh control forces a read; while visible the feed re-checks
  * every 60 s. Above the feed: the search, the filters and the sort ([ActivityToolbar]), and the
  * counterparty summary while a search resolves one party; Export CSV shares the whole feed.
+ * Between the title and the feed: the "Signed for relay" rows ([RelaySection]), which the feed's
+ * controls never touch.
  */
 @Composable
 fun ActivityScreen(store: WalletStore) {
@@ -120,6 +122,7 @@ fun ActivityScreen(store: WalletStore) {
             }
             ExportCsvButton(store)
         }
+        RelaySection(portfolio.relays)
         if (unavailable) StatusLine(activityUnavailableNotice())
         val feed = portfolio.feed
         if (feed.total > 0) {
@@ -341,7 +344,7 @@ internal fun recordFacts(
 
 /** One `dt`/`dd` pair of the expansion, with an optional trailing control. */
 @Composable
-private fun ActivityFact(
+internal fun ActivityFact(
     label: String,
     value: String,
     mono: Boolean = false,
@@ -366,15 +369,15 @@ private fun ActivityFact(
 /** The expansion's fixed fact labels (`transactionRow`'s `dt`s). */
 private const val DETAIL_LABEL = "Detail"
 private const val VALUE_AT_SUBMISSION_LABEL = "Value at submission"
-private const val NETWORK_FEE_LABEL = "Network fee"
+internal const val NETWORK_FEE_LABEL = "Network fee"
 private const val NETWORK_LABEL = "Network"
 private const val TOKEN_CONTRACT_LABEL = "Token contract"
 private const val COPY_TOKEN_CONTRACT_LABEL = "Copy token contract address"
 private const val SUBMITTED_LABEL = "Submitted"
-private const val STATUS_LABEL = "Status"
+internal const val STATUS_LABEL = "Status"
 
 /** The disclosure chevron's turn while the row is open. */
-private const val DISCLOSURE_OPEN_DEGREES = 90f
+internal const val DISCLOSURE_OPEN_DEGREES = 90f
 
 /** The status ink for a row's [tone]: muted when settled, warning, positive or danger otherwise. */
 private fun toneColor(

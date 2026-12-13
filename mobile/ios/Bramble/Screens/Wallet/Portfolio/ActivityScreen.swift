@@ -4,8 +4,10 @@ import SwiftUI
 /// `activityScreen` from `activity-views.ts`: the Activity dock for the active account and network,
 /// fed by the explorer lane or the RPC scan, grouped by UTC day. Above the feed: the search, the
 /// filters and the sort (`ActivityFilterBar`), and the counterparty summary while a search resolves
-/// one party; Export CSV shares the whole feed. Opening the tab reads history when due; the refresh
-/// control forces a read; while visible the feed re-checks every 60 s.
+/// one party; Export CSV shares the whole feed. Between the title and the feed: the "Signed for
+/// relay" rows (`RelaySignatureSection`), which the feed's controls never touch. Opening the tab
+/// reads history when due; the refresh control forces a read; while visible the feed re-checks
+/// every 60 s.
 struct ActivityScreen: View {
     @Environment(WalletStore.self) private var store
     @Environment(\.skin) private var skin
@@ -20,6 +22,7 @@ struct ActivityScreen: View {
         let view = portfolio.activityView
         VStack(alignment: .leading, spacing: BrambleMetrics.Screen.gap) {
             header
+            RelaySignatureSection(rows: portfolio.relays)
             if view?.historyUnavailable == true {
                 Text(activityUnavailableNotice())
                     .brambleText(BrambleTypeScale.label)

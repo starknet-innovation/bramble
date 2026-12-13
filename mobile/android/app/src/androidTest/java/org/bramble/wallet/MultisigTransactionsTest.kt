@@ -6,6 +6,7 @@ import kotlinx.coroutines.runBlocking
 import org.bramble.core.AccountFamily
 import org.bramble.core.ArgentMultisigConfig
 import org.bramble.core.ConfigChange
+import org.bramble.core.CoreException
 import org.bramble.core.IntentState
 import org.bramble.core.MultisigIntent
 import org.bramble.core.MultisigProposalRequest
@@ -18,11 +19,13 @@ import org.bramble.core.StaleReason
 import org.bramble.core.TokenPreferences
 import org.bramble.core.WalletCore
 import org.bramble.core.argentSignerGuid
+import org.bramble.core.gatewayRefusalMessage
 import org.bramble.core.supportedNetworks
 import org.bramble.wallet.coordination.ChainPost
 import org.bramble.wallet.coordination.IntentAction
 import org.bramble.wallet.coordination.IntentCardText
 import org.bramble.wallet.coordination.MultisigCopy
+import org.bramble.wallet.coordination.MultisigTxException
 import org.bramble.wallet.coordination.MultisigTxText
 import org.bramble.wallet.coordination.SignatureFragment
 import org.bramble.wallet.coordination.readAuthority
@@ -235,9 +238,31 @@ class MultisigTransactionsTest {
             assertEquals("only the refused submission was posted", 1, node.writes.get())
         }
 
+    /**
+     * The wallet gateway refuses the submission before forwarding it (audit A3): the core ends
+     * `GatewayRefused`, the screen shows its sentence, nothing is filed and the intent stays ready.
+     */
+    @Test
+    fun gatewayRefusalStaysReady() =
+        runBlocking {
+            assertEquals("wallet.nodes.starknet.org", URL(network.rpcUrls.first()).host)
+            val intent = ready()
+            node.gatewayRefusal = "screening_denied"
+            val submission = core.submitMultisigIntent(intent.id, intentRead(intent.id))
+            val refused = runPlan(network, node) { submission.advance(it) }
+            assertEquals(MultisigTxStep.GatewayRefused("screening_denied"), refused)
+            assertEquals(gatewayRefusalMessage("screening_denied"), MultisigTxException(refused).message)
+            assertEquals(IntentState.READY, stored(intent.id).state)
+            assertEquals("the refused submission was posted once", 1, node.writes.get())
+            node.gatewayRefusal = null
+            val again = core.submitMultisigIntent(intent.id, intentRead(intent.id))
+            val sent = runPlan(network, node) { again.advance(it) }
+            assertEquals(MultisigTxStep.Submitted(proposal.getString("transactionHash")), sent)
+        }
+
     @Test
     fun deletedIntentIsGone() =
-        runBlocking {
+        runBlocking<Unit> {
             val id = (propose() as MultisigTxStep.Proposed).intentId
             core.removeMultisigIntent(id)
             assertTrue(core.multisigIntents(multisigId).isEmpty())
@@ -295,6 +320,32 @@ class MultisigTransactionsTest {
             assertEquals(account.getString("classHash"), snapshotClassHash(intent))
         }
 
+    /** `wallet.renameMultisig` (audit A7): a name round-trips, none clears it, untrimmed is refused. */
+    @Test
+    fun renameSetsAndClears() {
+        assertEquals("Treasury", core.renameMultisig(multisigId, "Treasury").name)
+        assertNull(core.renameMultisig(multisigId, null).name)
+        assertThrows(CoreException::class.java) { core.renameMultisig(multisigId, " x") }
+        assertThrows(CoreException::class.java) { core.renameMultisig("nope", "x") }
+    }
+
+    /**
+     * The silent refresh a shared account's view runs on open (audits A8/A20), as
+     * `CoordinationStore.refreshShared` drives it; an unreachable chain leaves the record as stored.
+     */
+    @Test
+    fun refreshIgnoresAnOfflineChain() =
+        runBlocking {
+            suspend fun refresh(post: ChainPost) =
+                core.multisigRefreshRead(multisigId, NOW_MS).let { stale ->
+                    readState(network, post) { stale }
+                    core.refreshMultisig(readAuthority(address, network, post), null, stale)
+                }
+            val refreshed = refresh(node)
+            assertTrue(refreshed.hasCurrentConfig)
+            assertEquals(refreshed, refresh { _, _, _ -> error("offline") })
+        }
+
     private companion object {
         const val NOW_MS: ULong = 1_790_000_000_000u
 
@@ -329,6 +380,9 @@ private class MultisigNode(
     /** The node refuses the next writes' signed fee, as a sequencer does once gas prices rose. */
     @Volatile var refuseFee = false
 
+    /** The wallet gateway's pre-forward code (a 403) for the next writes, or null to accept them. */
+    @Volatile var gatewayRefusal: String? = null
+
     /** Added to the recorded estimate's L2 gas consumed. */
     @Volatile var gasBump = 0
     val writes = AtomicInteger()
@@ -361,6 +415,12 @@ private class MultisigNode(
         val id = request.getLong("id")
         val selector =
             request.optJSONObject("params")?.optJSONObject("request")?.optString("entry_point_selector") ?: ""
+        val refusal = gatewayRefusal
+        if (request.getString("method") == "starknet_addInvokeTransaction" && refusal != null) {
+            check(write)
+            writes.incrementAndGet()
+            throw RefusedWriteException(HTTP_FORBIDDEN, """{"error":"$refusal"}""")
+        }
         if (request.getString("method") == "starknet_addInvokeTransaction" && refuseFee) {
             check(write)
             writes.incrementAndGet()
@@ -413,6 +473,9 @@ private class MultisigNode(
         const val FEE_REFUSED =
             """{"code":55,"message":"Account validation failed","data":"Max L2 gas price (0x1) is """ +
                 """lower than the actual gas price: 0x2"}"""
+
+        /** The status the gateway sends `screening_denied` and `address_not_allowed` on. */
+        const val HTTP_FORBIDDEN = 403
 
         /** A landed transaction's status. */
         val ACCEPTED = JSONObject(mapOf("finality_status" to "ACCEPTED_ON_L2", "execution_status" to "SUCCEEDED"))

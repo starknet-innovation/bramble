@@ -241,6 +241,13 @@ class MultisigTxTextTest {
     }
 
     @Test
+    fun namesTrimAndBlankClears() {
+        assertEquals("Treasury", multisigNameInput("  Treasury \n"))
+        assertEquals(null, multisigNameInput("   "))
+        assertEquals(null, multisigNameInput(""))
+    }
+
+    @Test
     fun failureCopyIsTheExtensions() {
         assertEquals("This transaction was already sent.", MultisigTxText.failure(MultisigTxFailure.ALREADY_SENT))
         assertEquals(

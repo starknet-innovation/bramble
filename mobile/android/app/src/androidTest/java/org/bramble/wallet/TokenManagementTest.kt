@@ -28,10 +28,15 @@ class TokenManagementTest {
         r.waitForButton("Create a new wallet")
         openPublicWalletOn(FixtureNode(deployed = true, funded = true))
         r.waitForHome()
-        val tracked = r.onMain { portfolio.tracked.size }
 
         r.tapDescribed("Portfolio actions")
         r.tap("Manage tokens")
+        // The held USDC is tracked on its own by the load's probe; removed, it stays removed. The
+        // count is read only after the removal, so the probe can no longer change it.
+        r.waitFor(hasTestTag("tracked-USDC"), TIMEOUT_MS)
+        r.tapDescribed("Remove USDC")
+        rule.waitUntil(TIMEOUT_MS) { r.onMain { portfolio.tracked.none { it.token.symbol == "USDC" } } }
+        val tracked = r.onMain { portfolio.tracked.size }
         r.waitForText("$tracked tracked")
         r.tapDescribed("Hide STRK")
         r.waitFor(hasContentDescription("Show STRK"))

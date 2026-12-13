@@ -1,5 +1,3 @@
-import Foundation
-
 extension DappRequestSink {
     /// `json` re-indented one value per line: it is never parsed, so no number or key order can
     /// change between what is shown and what is signed. String contents are copied verbatim; only

@@ -91,9 +91,7 @@ final class WalletStore {
     init(core: WalletCore, rpc: RpcClient = RpcClient()) {
         self.core = core
         self.rpc = rpc
-        portfolio = PortfolioStore(activity: core.activityBook()) { [core] network, preferences in
-            core.explorerFallbackAllowed(network: network, preferences: preferences)
-        }
+        portfolio = PortfolioStore(core: core)
         network = UserDefaults.standard.string(forKey: "network") == "sepolia" ? .sepolia : .mainnet
         security = core.securityStatus()
         route = core.status() == .noWallet ? .onboarding : .locked
@@ -414,10 +412,6 @@ final class WalletStore {
         if case .failed = portfolio.balances { return false }
         return true
     }
-
-    /// The active account's one activity list: this wallet's transactions and on-chain history,
-    /// as the core's log holds them (the same rows the Activity screen groups).
-    var activity: [ActivityEntry] { portfolio.activityView?.entries ?? [] }
 }
 
 /// User-facing text for a core error, in the extension's wording. Never includes input. The one
