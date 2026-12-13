@@ -314,9 +314,10 @@ this address on {network}. Check the address and network."; every other refusal 
    the driver's current generation; one function builds every selection (`selection(for:)`,
    Android `selectionFor`); scan rows never carry an address.
 2. Before every write with address picks, the driver runs each lookup again on the row's address
-   (at most 4 at once), aborts on any refusal, drops the write if the search restarted meanwhile, and never retries the write past "wallet changed during the account
-   check". The core accepts an address only against a proof under 60 s old of the same network,
-   family, class and coordinate.
+   (at most 4 at once), aborts on any refusal, drops the write if the search restarted
+   meanwhile, and never retries the write past "wallet changed during the account check". The
+   core accepts an address only against a proof under 60 s old of the same network, family,
+   class and coordinate.
 3. Witness bodies go only to `witnessRpcUrl()`, primary bodies only to `primaryRpcUrls()`.
 4. `recoveryScanReset` (which drops the scan and every proof) runs on entering the screen and on
    every restart; late results are dropped by generation, checked before every scan call to the

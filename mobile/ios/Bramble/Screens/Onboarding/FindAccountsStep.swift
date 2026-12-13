@@ -161,6 +161,7 @@ private struct AddressFinder: View {
             VStack(alignment: .leading, spacing: BrambleMetrics.Onboarding.fieldsGap) {
                 BrambleField(label: "Account address", placeholder: "0x…", text: bounded, mono: true)
                     .disabled(driver.finding)
+                    .onSubmit(find)
                 StatusLine(text: "On \(store.networkInfo.name)")
                 PillButton("Find account", kind: .secondary, busy: driver.finding) { find() }
                     .disabled(driver.scanning || driver.finding || driver.restoring)
@@ -175,6 +176,8 @@ private struct AddressFinder: View {
     }
 
     private func find() {
+        // Return in the field searches too (the extension's Enter, Android's `onSubmit`).
+        guard !driver.scanning, !driver.finding, !driver.restoring else { return }
         line = nil
         Task {
             let before = driver.found.count
