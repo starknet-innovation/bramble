@@ -96,9 +96,7 @@ fun FindAccountsScreen(
             PillButton("Search for accounts", icon = BrambleIconName.SEARCH, onClick = ::search)
         } else {
             // A new search is a new driver: the fields' own state (open groups, index) resets too.
-            key(current) {
-                RecoveryScanFields(store, current)
-            }
+            key(current) { RecoveryScanFields(store, current) }
             PillButton(
                 "Add selected accounts",
                 busy = adding,
