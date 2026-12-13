@@ -197,7 +197,7 @@ final class NostrMultisigBridgeTests: XCTestCase {
         XCTAssertThrowsError(try plan.outcome()) { error in
             let reason = "Secure co-signer sharing is unavailable. Try again shortly"
             XCTAssertEqual(error as? CoreError, .Coordination(reason: reason))
-            XCTAssertEqual(FriendlyError.message(reason), "Secure sharing is unavailable. Try again shortly.")
+            XCTAssertEqual(describeRefusal(error), "Secure sharing is unavailable. Try again shortly.")
         }
     }
 
@@ -207,7 +207,7 @@ final class NostrMultisigBridgeTests: XCTestCase {
         let partial = NostrShareOutcome(recipients: 1, relays: 1, totalRecipients: 3)
         XCTAssertThrowsError(try MultisigTxText.shareResult(partial)) { error in
             XCTAssertEqual(
-                error.localizedDescription,
+                describeRefusal(error),
                 "Reached 1 of 3 co-signers. Share again to retry the remaining delivery."
             )
         }
