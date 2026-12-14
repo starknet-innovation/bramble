@@ -151,10 +151,12 @@ enum DappStrk20Cards {
             )
 
         case let .strk20Invoke(_, _, _, actions, _):
+            // A shadow invoke says who can move what its calls leave behind (Sweep, in Settings).
+            let control = actions.contains { $0.hasPrefix(shadowActionPrefix) } ? [DappCopy.strk20ShadowControl] : []
             return Strk20CardCopy(
                 title: DappCopy.strk20InvokeTitle,
                 action: DappCopy.strk20Approve,
-                lines: actions.isEmpty ? [DappCopy.strk20Outcome] : actions,
+                lines: actions.isEmpty ? [DappCopy.strk20Outcome] : actions + control,
                 hint: nil,
                 constraints: DappCopy.strk20Constraints
             )

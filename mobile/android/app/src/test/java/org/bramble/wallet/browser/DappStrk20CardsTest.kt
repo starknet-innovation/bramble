@@ -53,8 +53,10 @@ class DappStrk20CardsTest {
     fun invokeShowsExactActions() {
         val line = "Shadow account Market, nonce 0x1, collect all. Calls: 0x47.swap([])"
         val copy = strk20Copy(DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, listOf(line), false), origin)!!
-        assertEquals(listOf(line), copy.lines)
+        assertEquals(listOf(line, DappCopy.strk20ShadowControl), copy.lines)
         assertEquals(DappCopy.strk20Constraints, copy.constraints)
+        val pool = DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, listOf("Pool call"), false)
+        assertEquals("no control line without a shadow invoke", listOf("Pool call"), strk20Copy(pool, origin)!!.lines)
     }
 
     @Test

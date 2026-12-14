@@ -11,14 +11,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bramble.core.Strk20ShadowScope
 import org.bramble.core.WalletCore
@@ -32,8 +36,11 @@ import org.bramble.wallet.design.FlowHeader
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.MenuDivider
 import org.bramble.wallet.design.MenuGroup
+import org.bramble.wallet.design.PillButton
+import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.errors.friendlyError
+import org.bramble.wallet.send.LocalShowActivity
 import java.math.BigInteger
 
 /**
@@ -79,7 +86,9 @@ fun WalletStore.shadowScopes(): List<Strk20ShadowScope>? = ShadowAccounts.read(w
 
 /**
  * `shadowAccountsFlow`: one row per recorded scope with its site, label and nonces. A scope recorded
- * under another anonymizer is listed in muted text with the reason it cannot be reached.
+ * under another anonymizer is listed in muted text with the reason it cannot be reached; any other
+ * has Check balances, which lists its shadow accounts, each with Sweep while it holds a tracked
+ * token and private sends are on.
  */
 @Composable
 fun ShadowAccountsScreen(
@@ -90,15 +99,29 @@ fun ShadowAccountsScreen(
     var loaded by remember { mutableStateOf(false) }
     // The records, or null when the read failed.
     var scopes by remember { mutableStateOf<List<Strk20ShadowScope>?>(null) }
+    // ponytail: the open sweep is screen state; a confirmed one keeps settling in the store's scope
+    // after a recreation, but its receipt is not shown again. Hold it on the store if that matters.
+    var sweeping by remember { mutableStateOf<Strk20Sweep?>(null) }
+    val showActivity = LocalShowActivity.current
     LaunchedEffect(accountId) {
         scopes = withContext(Dispatchers.Default) { store.shadowScopes() }
         loaded = true
+    }
+    sweeping?.let { sweep ->
+        DisposableEffect(sweep) { onDispose { sweep.close() } }
+        ShadowSweepScreen(store, sweep, viewActivity = showActivity, leave = { sweeping = null })
+        return
     }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
         FlowHeader(DappCopy.shadowAccountsTitle, network = store.networkLabel, back = back)
+        Text(
+            DappCopy.shadowAccountsReadReason,
+            color = LocalSkin.current.muted,
+            style = textStyle(BrambleTypeScale.body),
+        )
         val listed = scopes
         when {
             !loaded -> {}
@@ -115,7 +138,12 @@ fun ShadowAccountsScreen(
                 MenuGroup {
                     listed.forEachIndexed { index, scope ->
                         if (index > 0) MenuDivider()
-                        ScopeRow(scope)
+                        key(accountId, scope.origin, scope.label) {
+                            ScopeRow(store, scope) { nonce ->
+                                sweeping =
+                                    store.makeSweep(scope, nonce)?.apply { begin() }
+                            }
+                        }
                     }
                 }
             }
@@ -124,26 +152,50 @@ fun ShadowAccountsScreen(
     }
 }
 
+/** One scope, with Check balances and its answer while it is under the current anonymizer. */
 @Composable
-private fun ScopeRow(scope: Strk20ShadowScope) {
+private fun ScopeRow(
+    store: WalletStore,
+    scope: Strk20ShadowScope,
+    sweep: (String) -> Unit,
+) {
+    var outcome by remember { mutableStateOf<ShadowBalances.Outcome?>(null) }
+    var checking by remember { mutableStateOf(false) }
+    val coroutines = rememberCoroutineScope()
     val skin = LocalSkin.current
     val tone = if (scope.current) skin.text else skin.muted
     val mono = textStyle(BrambleTypeScale.mono, mono = true)
     Column(
-        Modifier
-            .fillMaxWidth()
-            .padding(horizontal = BrambleSpace.lg, vertical = BrambleSpace.md)
-            .semantics(mergeDescendants = true) {},
-        verticalArrangement = Arrangement.spacedBy(BrambleSpace.xxs),
+        Modifier.fillMaxWidth().padding(horizontal = BrambleSpace.lg, vertical = BrambleSpace.md),
+        verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm),
     ) {
-        Text(scope.origin, color = tone, style = textStyle(BrambleTypeScale.mono, BrambleWeight.semibold, mono = true))
-        Text(scope.label, color = tone, style = textStyle(BrambleTypeScale.body))
-        if (scope.nonces.isNotEmpty()) {
-            Text(ShadowAccounts.nonces(scope), color = skin.muted, style = mono)
+        Column(
+            Modifier.semantics(mergeDescendants = true) {},
+            verticalArrangement = Arrangement.spacedBy(BrambleSpace.xxs),
+        ) {
+            Text(
+                scope.origin,
+                color = tone,
+                style = textStyle(BrambleTypeScale.mono, BrambleWeight.semibold, mono = true),
+            )
+            Text(scope.label, color = tone, style = textStyle(BrambleTypeScale.body))
+            if (scope.nonces.isNotEmpty()) {
+                Text(ShadowAccounts.nonces(scope), color = skin.muted, style = mono)
+            }
+            if (!scope.current) {
+                val line = ShadowAccounts.otherAnonymizer(scope)
+                Text(line, color = skin.muted, style = textStyle(BrambleTypeScale.caption))
+            }
         }
-        if (!scope.current) {
-            val line = ShadowAccounts.otherAnonymizer(scope)
-            Text(line, color = skin.muted, style = textStyle(BrambleTypeScale.caption))
+        if (scope.current) {
+            PillButton(DappCopy.shadowAccountsCheck, kind = PillKind.SECONDARY, busy = checking) {
+                checking = true
+                coroutines.launch {
+                    outcome = store.checkShadowBalances(scope)
+                    checking = false
+                }
+            }
+            outcome?.let { ShadowBalancesList(it, PrivacyWrites.capabilities.canSendPrivately, sweep) }
         }
     }
 }

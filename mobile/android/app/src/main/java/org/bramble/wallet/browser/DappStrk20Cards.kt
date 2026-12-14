@@ -145,10 +145,15 @@ internal fun strk20Copy(
         }
 
         is DappCard.Strk20Invoke -> {
+            // A shadow invoke says who can move what its calls leave behind (Sweep, in Settings).
+            val control =
+                listOf(
+                    DappCopy.strk20ShadowControl,
+                ).filter { kind.actions.any { it.startsWith(SHADOW_ACTION_PREFIX) } }
             Strk20CardCopy(
                 DappCopy.strk20InvokeTitle,
                 DappCopy.strk20Approve,
-                kind.actions.ifEmpty { listOf(DappCopy.strk20Outcome) },
+                kind.actions.ifEmpty { listOf(DappCopy.strk20Outcome) } + control,
                 null,
                 DappCopy.strk20Constraints,
             )

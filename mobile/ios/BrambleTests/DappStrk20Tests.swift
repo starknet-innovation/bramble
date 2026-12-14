@@ -61,6 +61,19 @@ final class DappStrk20Tests: XCTestCase {
         XCTAssertEqual(odd.lines[1], "Site-chosen scope label {origin}")
     }
 
+    func testAShadowInvokeSaysSweepCanMoveWhatItLeaves() throws {
+        func lines(_ actions: [String]) throws -> [String] {
+            let kind = DappCard.strk20Invoke(
+                accountId: "a", address: "0x1", network: .mainnet, actions: actions, addressPoisoning: false
+            )
+            return try XCTUnwrap(DappStrk20Cards.copy(kind, origin: origin)).lines
+        }
+        let shadow = "Shadow account Market, nonce 0x1, collect all. Calls: 0x47.swap([])"
+        XCTAssertEqual(try lines([shadow]), [shadow, DappCopy.strk20ShadowControl])
+        XCTAssertTrue(DappCopy.strk20ShadowControl.contains("Sweep in Settings"))
+        XCTAssertEqual(try lines(["Pool call"]), ["Pool call"], "no control line without a shadow invoke")
+    }
+
     func testShadowRequestsOffMainnetAreNotSetUp() {
         XCTAssertEqual(DappStrk20Cards.notice(shadow(.sepolia), origin: origin) { [:] }, .servicesUnavailable)
         let invoke = DappCard.strk20Invoke(
