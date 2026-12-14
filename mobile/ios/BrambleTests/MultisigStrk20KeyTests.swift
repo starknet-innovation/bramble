@@ -67,7 +67,10 @@ final class MultisigStrk20KeyTests: XCTestCase {
         core: WalletCore? = nil,
         rpc: RpcTransport? = nil,
         relays: RelayTransport = StubRelayTransport(events: []),
-        persisted: (() -> Void)? = nil
+        persisted: (() -> Void)? = nil,
+        publishing: @escaping (Task<NostrShareOutcome, Error>?) -> Void = { _ in
+            // Untracked: no store to lock.
+        }
     ) throws -> MultisigStrk20Key {
         let service = ScriptedPrivacyService(script: try script("unregistered"))
         return MultisigStrk20Key(
@@ -78,7 +81,8 @@ final class MultisigStrk20KeyTests: XCTestCase {
             relays: relays,
             privacy: (service, service),
             preferences: { TokenPreferences(persisted: nil) },
-            persist: { persisted?() }
+            persist: { persisted?() },
+            publishing: publishing
         )
     }
 
@@ -168,6 +172,20 @@ final class MultisigStrk20KeyTests: XCTestCase {
         await theirs.load()
         XCTAssertEqual(theirs.phase, .ready(.held))
         XCTAssertEqual(theirs.balances.reading, .settled(registration: .unregistered))
+    }
+
+    /// A share's publish is handed to the store's lock-cancel while it runs, then released.
+    func testShareHandsItsPublishToTheLockCancel() async throws {
+        let setup = try await setup()
+        var handed: [Bool] = []
+        let model = try model(setup) { handed.append($0 != nil) }
+        model.create()
+        await model.task?.value
+        XCTAssertEqual(handed, [], "only a share publishes")
+        model.share()
+        await model.task?.value
+        XCTAssertEqual(handed, [true, false])
+        XCTAssertFalse(model.failed, model.result ?? "")
     }
 
     func testShareWithoutASavedCoOwnerIsRefused() async throws {

@@ -232,7 +232,9 @@ this wallet has a key or a conflict mark; a release build never shows an empty s
   the extension's "Argent multisig authority could not be verified" refusal.
 - **Share** (`share_multisig_strk20_key`) returns a `NostrPublishPlan`, published by the same
   relay transport as an intent's share (`wss:` only) and counted by `plan.outcome()`; the result
-  copy, partial delivery included, is the intent share's, as in the extension. Its outcome records
+  copy, partial delivery included, is the intent share's, as in the extension. The publish in
+  flight is the store's (`publishTask` on iOS, `shareJob` on Android), so a lock cancels it and
+  closes its relay sockets, as for an intent share. Its outcome records
   that a co-owner holds the key, which registration later checks.
 - **Drop** (`forget_multisig_strk20_key`) asks once in place, as the extension: the first tap shows
   "This wallet forgets the viewing key. Co-owners who have it still can. Press again to drop it.",

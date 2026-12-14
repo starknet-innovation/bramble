@@ -11,7 +11,7 @@ final class CoordinationStore {
     @ObservationIgnored unowned let wallet: WalletStore
     @ObservationIgnored private var syncTask: Task<CoordinationSyncOutcome, Error>?
     /// A publish in flight (`share`); a lock cancels it, closing its sockets.
-    @ObservationIgnored private var publishTask: Task<NostrShareOutcome, Error>?
+    @ObservationIgnored var publishTask: Task<NostrShareOutcome, Error>?
     /// Bumped on lock; a core call that finishes after it must not write public state back.
     @ObservationIgnored private var generation = 0
     /// Shared accounts with a silent refresh in flight (`refreshShared`).

@@ -5,13 +5,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import org.bramble.core.MultisigAuthorityRead
 import org.bramble.core.MultisigAuthorityStatus
 import org.bramble.core.MultisigStrk20KeyStatus
 import org.bramble.core.NetworkInfo
 import org.bramble.core.TokenPreferences
-import org.bramble.core.WalletCore
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.portfolio.tokensChanged
 import org.bramble.wallet.privacy.PrivacyModel
@@ -96,16 +97,16 @@ internal fun strk20SectionShows(
 internal val strk20KeyWrites: Boolean get() = PrivacyWrites.capabilities.canRegister
 
 /**
- * The section's state and its core calls for the shared account [multisigId]. Authority reads go
- * through [chainPost]; the balance read is a [PrivacyModel] of its own, apart from the active
+ * The section's state and its core calls for the shared account [multisigId], over [coordination]'s
+ * core and chain transport; a share in flight is its `shareJob`, so a lock closes the relay sockets
+ * as it does an intent share's. The balance read is a [PrivacyModel] of its own, apart from the active
  * account's. [preferences] are the tracked tokens a read covers, and [persist] saves them after a
  * read that finished.
  */
 class MultisigStrk20Key(
-    private val core: WalletCore,
+    private val coordination: CoordinationStore,
     private val network: NetworkInfo,
     private val multisigId: String,
-    private val chainPost: ChainPost,
     private val preferences: () -> TokenPreferences,
     private val persist: () -> Unit,
 ) {
@@ -131,6 +132,8 @@ class MultisigStrk20Key(
 
     /** The balances the key reads. */
     val balances = PrivacyModel()
+
+    private val core get() = coordination.core
 
     /** Reads the key status, then the balances when the key is held. Run on open and after a sync. */
     suspend fun load() {
@@ -169,13 +172,21 @@ class MultisigStrk20Key(
         run(Strk20KeyControl.SHARE) {
             val read = authority()
             val now = (System.currentTimeMillis() / MILLIS_PER_SECOND).toULong()
-            val outcome =
-                withContext(Dispatchers.IO) {
-                    val plan = core.shareMultisigStrk20Key(multisigId, read, now)
-                    publish(plan, core.relayPolicy())
-                    plan.outcome()
+            // Held as the store's shareJob, as `CoordinationStore.share`: a lock cancels it.
+            coroutineScope {
+                val job =
+                    async(Dispatchers.IO) {
+                        val plan = core.shareMultisigStrk20Key(multisigId, read, now)
+                        publish(plan, core.relayPolicy())
+                        plan.outcome()
+                    }
+                coordination.shareJob = job
+                try {
+                    shareResult(job.await())
+                } finally {
+                    if (coordination.shareJob === job) coordination.shareJob = null
                 }
-            shareResult(outcome)
+            }
         }
 
     /** The first tap arms Drop and shows its prompt; the second forgets this wallet's key. */
@@ -219,7 +230,13 @@ class MultisigStrk20Key(
             var last = core.multisigStrk20AuthorityRead(multisigId)
             for (url in network.rpcUrls) {
                 val read = core.multisigStrk20AuthorityRead(multisigId)
-                drive(chainPost, URL(url), { read.nextRequest() }, read::acceptResponse, read::transportFailed)
+                drive(
+                    coordination.chainPost,
+                    URL(url),
+                    { read.nextRequest() },
+                    read::acceptResponse,
+                    read::transportFailed,
+                )
                 last = read
                 if (read.status() != MultisigAuthorityStatus.NETWORK_UNAVAILABLE) break
             }
@@ -234,10 +251,9 @@ class MultisigStrk20Key(
 /** The private-balance section's model for the shared account [id], over the store's transports. */
 fun WalletStore.multisigStrk20Key(id: String): MultisigStrk20Key =
     MultisigStrk20Key(
-        core = walletCore,
+        coordination = coordination,
         network = networkInfo,
         multisigId = id,
-        chainPost = coordination.chainPost,
         preferences = { portfolio.preferences },
         persist = { portfolio.tokensChanged() },
     )

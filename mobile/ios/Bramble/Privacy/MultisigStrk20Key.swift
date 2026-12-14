@@ -39,6 +39,9 @@ final class MultisigStrk20Key {
     @ObservationIgnored private let privacy: (privacy: PrivacyTransport, rpc: RpcTransport)
     @ObservationIgnored private let preferences: () -> TokenPreferences
     @ObservationIgnored private let persist: () -> Void
+    /// Hands a share's publish to the store's lock-cancel (`CoordinationStore.publishTask`), nil
+    /// once it ends, as an intent's share: a lock then closes its relay sockets.
+    @ObservationIgnored private let publishing: (Task<NostrShareOutcome, Error>?) -> Void
     /// The running control's work, reload included (awaited by tests).
     @ObservationIgnored private(set) var task: Task<Void, Never>?
 
@@ -50,7 +53,8 @@ final class MultisigStrk20Key {
         relays: RelayTransport,
         privacy: (privacy: PrivacyTransport, rpc: RpcTransport),
         preferences: @escaping () -> TokenPreferences,
-        persist: @escaping () -> Void
+        persist: @escaping () -> Void,
+        publishing: @escaping (Task<NostrShareOutcome, Error>?) -> Void
     ) {
         self.core = core
         self.network = network
@@ -60,6 +64,7 @@ final class MultisigStrk20Key {
         self.privacy = privacy
         self.preferences = preferences
         self.persist = persist
+        self.publishing = publishing
     }
 
     /// Whether this build offers the key's writes (Create, Share): registration's capability, as
@@ -153,13 +158,15 @@ final class MultisigStrk20Key {
             let read = try await model.authority()
             let walletCore = model.core, id = model.multisigId, transport = model.relays
             let now = UInt64(Date().timeIntervalSince1970)
-            let outcome = try await Self.detached { () async throws -> NostrShareOutcome in
+            let publish = Task.detached(priority: .userInitiated) { () async throws -> NostrShareOutcome in
                 let plan = try walletCore.shareMultisigStrk20Key(multisigId: id, read: read, now: now)
                 await transport.publish(plan, policy: try walletCore.relayPolicy())
                 try Task.checkCancellation()
                 return try plan.outcome()
             }
-            return try MultisigTxText.shareResult(outcome)
+            model.publishing(publish)
+            defer { model.publishing(nil) }
+            return try MultisigTxText.shareResult(try await publish.value)
         }
     }
 
@@ -243,7 +250,8 @@ extension CoordinationStore {
             relays: relays,
             privacy: PrivacyTransports.launch(rpc: wallet.rpc.transport),
             preferences: { wallet.portfolio.preferences },
-            persist: { wallet.portfolio.persist() }
+            persist: { wallet.portfolio.persist() },
+            publishing: { [weak self] task in self?.publishTask = task }
         )
     }
 }
