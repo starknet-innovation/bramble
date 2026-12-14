@@ -3,15 +3,19 @@ import SwiftUI
 
 /// A shared account's "Private balances" (`multisig-strk20-key-view.ts`): the note that the
 /// viewing key reveals all of this multisig's private activity, the key's status, the balances it
-/// reads, and Create, Share and Drop. `MultisigStrk20Key` decides; this only draws.
+/// reads, Create, Share and Drop, and while held the private actions
+/// (`MultisigStrk20ActionsView`). `MultisigStrk20Key` decides; this only draws.
 struct MultisigStrk20Section: View {
     @Environment(\.skin) private var skin
     let model: MultisigStrk20Key
-    let network: NetworkId
+    let network: NetworkInfo
+    /// The multisig's address, and the tracked tokens a deposit can take.
+    let address: String
+    let tokens: [TokenConfig]
 
     var body: some View {
         let canWrite = MultisigStrk20Key.canWrite
-        if MultisigStrk20Key.shows(model.phase, network: network, canWrite: canWrite) {
+        if MultisigStrk20Key.shows(model.phase, network: network.network, canWrite: canWrite) {
             VStack(alignment: .leading, spacing: BrambleSpace.md) {
                 Text(MultisigSetupCopy.strk20Title).brambleText(BrambleTypeScale.body, weight: BrambleWeight.bold)
                 Text(MultisigSetupCopy.strk20KeyNote).brambleText(BrambleTypeScale.caption).foregroundStyle(skin.muted)
@@ -24,7 +28,16 @@ struct MultisigStrk20Section: View {
 
                 case .ready(let status):
                     StatusLine(text: MultisigStrk20Key.line(status, dropArmed: model.dropArmed))
-                    if status == .held { balances }
+                    if status == .held {
+                        balances
+                        MultisigStrk20ActionsView(
+                            model: model.actions,
+                            reading: model.balances.reading,
+                            network: network,
+                            address: address,
+                            tokens: tokens
+                        )
+                    }
                     controls(MultisigStrk20Key.controls(status, canWrite: canWrite))
                 }
                 StatusLine(text: model.result, tone: model.failed ? .danger : .muted)

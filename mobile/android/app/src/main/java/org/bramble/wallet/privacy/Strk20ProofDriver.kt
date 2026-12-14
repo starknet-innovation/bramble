@@ -13,6 +13,7 @@ import org.bramble.core.PrivacyPurpose
 import org.bramble.core.PrivacyReply
 import org.bramble.core.PrivacyStep
 import org.bramble.core.StepReply
+import org.bramble.core.Strk20CallSetPreparationInterface
 import org.bramble.core.Strk20Progress
 import org.bramble.core.Strk20ProofException
 import org.bramble.core.Strk20ProofPurpose
@@ -51,7 +52,7 @@ typealias Strk20Post = suspend (url: String, body: ByteArray, timeoutMs: Int, ma
 class Strk20ProofDriver(
     val endpoint: RpcEndpoint,
     network: NetworkId,
-    private val clock: () -> ULong,
+    internal val clock: () -> ULong,
     private val privacy: Strk20Post = ::privacyHttpsPost,
     private val gateway: String? = privacyDiscoveryUrl(network)?.let(::strk20Gateway),
     private val http: PortfolioTransport = BoundedHttp,
@@ -164,7 +165,7 @@ class Strk20ProofDriver(
     }
 
     /** The reply to one proof step; null for a review, which is the caller's. */
-    private suspend fun answer(step: Strk20ProofStep): PrivacyReply? =
+    internal suspend fun answer(step: Strk20ProofStep): PrivacyReply? =
         when (step) {
             is Strk20ProofStep.Post -> {
                 // A failed sponsor quote is the core's self-paid route, decided before review.
@@ -189,7 +190,7 @@ class Strk20ProofDriver(
                 null
             }
 
-            // Multisig outcomes have no screen here: fail closed.
+            // A multisig outcome ends only [callSet]; anywhere else, fail closed.
             is Strk20ProofStep.Held, is Strk20ProofStep.CallSetProved -> {
                 throw Strk20ProofException.Refused()
             }
@@ -318,4 +319,29 @@ fun strk20Allowed(
         uri.rawFragment == null &&
         uri.path.split('/').none { it == ".." } &&
         url.startsWith(gateway)
+}
+
+/**
+ * Runs a multisig registration or shield ([Strk20CallSetPreparationInterface]) to `Held` (the
+ * CallSet the co-owners sign first) or, once resumed with their signatures, `CallSetProved` (the
+ * proof, kept by the core on this device). Any other terminal step is refused. Throws the core's
+ * refusal; cancellation or any failure cancels the preparation.
+ */
+suspend fun Strk20ProofDriver.callSet(session: Strk20CallSetPreparationInterface): Strk20ProofStep {
+    var reply: PrivacyReply = PrivacyReply.Start(clock())
+    var ended = false
+    try {
+        while (true) {
+            kotlin.coroutines.coroutineContext.ensureActive()
+            val answered = reply
+            val step = withContext(Dispatchers.Default) { session.advance(answered) }
+            if (step is Strk20ProofStep.Held || step is Strk20ProofStep.CallSetProved) {
+                ended = true
+                return step
+            }
+            reply = answer(step) ?: throw Strk20ProofException.Refused()
+        }
+    } finally {
+        if (!ended) session.cancel()
+    }
 }

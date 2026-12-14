@@ -83,6 +83,8 @@ struct SharedAccountHomeView: View {
         .task {
             let model = strk20 ?? store.coordination.strk20Key(id)
             strk20 = model
+            // A proposed private intent opens its card, as a proposed transfer does.
+            model.actions.onProposed = { open(.intent(multisigId: id, intentId: $0)) }
             await model.load()
         }
         .onDisappear { strk20?.cancel() }
@@ -131,7 +133,14 @@ struct SharedAccountHomeView: View {
 
     @ViewBuilder private var tokens: some View {
         publicTokens
-        if let strk20 { MultisigStrk20Section(model: strk20, network: store.network) }
+        if let strk20, let record {
+            MultisigStrk20Section(
+                model: strk20,
+                network: store.networkInfo,
+                address: record.address,
+                tokens: store.portfolio.tracked.map(\.token)
+            )
+        }
     }
 
     @ViewBuilder private var publicTokens: some View {

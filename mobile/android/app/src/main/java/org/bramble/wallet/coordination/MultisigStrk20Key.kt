@@ -109,6 +109,7 @@ class MultisigStrk20Key(
     private val multisigId: String,
     private val preferences: () -> TokenPreferences,
     private val persist: () -> Unit,
+    signers: () -> List<String> = { emptyList() },
 ) {
     /** Loading, failed, or the key's status. */
     var phase by mutableStateOf<Strk20KeyPhase>(Strk20KeyPhase.Loading)
@@ -133,6 +134,9 @@ class MultisigStrk20Key(
     /** The balances the key reads. */
     val balances = PrivacyModel()
 
+    /** Register, Deposit and the CallSet cards, over the same core and transports. */
+    val actions = MultisigStrk20Actions(coordination, network, multisigId, signers)
+
     private val core get() = coordination.core
 
     /** Reads the key status, then the balances when the key is held. Run on open and after a sync. */
@@ -145,6 +149,7 @@ class MultisigStrk20Key(
         }
         phase = Strk20KeyPhase.Ready(status)
         if (status != MultisigStrk20KeyStatus.HELD) return balances.reset()
+        actions.loadCards()
         // A failed authority read fails the balance read, which offers Try again.
         val read = runCatching { authority() }.getOrNull()
         val tokens = preferences()
@@ -220,33 +225,40 @@ class MultisigStrk20Key(
         load()
     }
 
-    /**
-     * A fresh authority read of the multisig, pinned by the core to this unlock, over each endpoint
-     * until one answers. No endpoint answering is the extension's unverified refusal; any other
-     * status goes to the core, which refuses it with its own reason.
-     */
-    private suspend fun authority(): MultisigAuthorityRead =
-        withContext(Dispatchers.IO) {
-            var last = core.multisigStrk20AuthorityRead(multisigId)
-            for (url in network.rpcUrls) {
-                val read = core.multisigStrk20AuthorityRead(multisigId)
-                drive(
-                    coordination.chainPost,
-                    URL(url),
-                    { read.nextRequest() },
-                    read::acceptResponse,
-                    read::transportFailed,
-                )
-                last = read
-                if (read.status() != MultisigAuthorityStatus.NETWORK_UNAVAILABLE) break
-            }
-            val status = last.status()
-            if (status == null || status == MultisigAuthorityStatus.NETWORK_UNAVAILABLE) {
-                throw CoordinationStore.Refusal(AUTHORITY_UNREADABLE)
-            }
-            last
-        }
+    private suspend fun authority(): MultisigAuthorityRead = multisigStrk20Authority(coordination, network, multisigId)
 }
+
+/**
+ * A fresh authority read of the multisig [multisigId], pinned by the core to this unlock, over each
+ * endpoint until one answers. No endpoint answering is the extension's unverified refusal; any other
+ * status goes to the core, which refuses it with its own reason.
+ */
+internal suspend fun multisigStrk20Authority(
+    coordination: CoordinationStore,
+    network: NetworkInfo,
+    multisigId: String,
+): MultisigAuthorityRead =
+    withContext(Dispatchers.IO) {
+        val core = coordination.core
+        var last = core.multisigStrk20AuthorityRead(multisigId)
+        for (url in network.rpcUrls) {
+            val read = core.multisigStrk20AuthorityRead(multisigId)
+            drive(
+                coordination.chainPost,
+                URL(url),
+                { read.nextRequest() },
+                read::acceptResponse,
+                read::transportFailed,
+            )
+            last = read
+            if (read.status() != MultisigAuthorityStatus.NETWORK_UNAVAILABLE) break
+        }
+        val status = last.status()
+        if (status == null || status == MultisigAuthorityStatus.NETWORK_UNAVAILABLE) {
+            throw CoordinationStore.Refusal(AUTHORITY_UNREADABLE)
+        }
+        last
+    }
 
 /** The private-balance section's model for the shared account [id], over the store's transports. */
 fun WalletStore.multisigStrk20Key(id: String): MultisigStrk20Key =
@@ -256,4 +268,10 @@ fun WalletStore.multisigStrk20Key(id: String): MultisigStrk20Key =
         multisigId = id,
         preferences = { portfolio.preferences },
         persist = { portfolio.tokensChanged() },
+        signers = {
+            coordination.multisigs
+                .firstOrNull { it.id == id }
+                ?.localSignerAccountIds
+                .orEmpty()
+        },
     )

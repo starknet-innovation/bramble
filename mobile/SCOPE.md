@@ -189,8 +189,8 @@ address only, and a link reads "That doesn't look like a Starknet address." The 
    apps' proof host, DEBUG switch, activation, self-paid and sponsored shield, private send and
    unshield, the settle poll and "Unlock private transactions" are in place (`docs/privacy.md`
    §11); receipt watching follows. An Argent multisig's private balances: create, share and drop
-   its shared viewing key, and read its balances (`docs/privacy-writes.md` §12); its private
-   writes follow.
+   its shared viewing key, read its balances, and register and deposit through the CallSet round
+   and a proof-bearing intent (`docs/privacy-writes.md` §12); transfer and withdraw follow.
 
 **Phase 2 — feature parity.**
 - *Portfolio and activity — done* (`docs/portfolio-activity.md`). Fiat prices in USD/EUR/GBP with

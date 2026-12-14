@@ -5,6 +5,7 @@ import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
 import org.bramble.core.PrivacyCapabilities
 import org.bramble.core.PrivacyReply
+import org.bramble.core.Strk20CallSetPreparationInterface
 import org.bramble.core.Strk20Progress
 import org.bramble.core.Strk20ProofException
 import org.bramble.core.Strk20ProofPurpose
@@ -53,6 +54,42 @@ class Strk20ProofDriverTest {
         val core = PrivacyCapabilities(false, false, false, false)
         assertEquals(core, PrivacyWrites.withOverride(core, false))
         assertEquals(PrivacyCapabilities(true, true, true, true), PrivacyWrites.withOverride(core, true))
+    }
+
+    @Test
+    fun callSetEndsAtItsProof() {
+        val driver =
+            Strk20ProofDriver(
+                RpcEndpoint(NETWORK) { _, _, _ -> error("no RPC") },
+                NetworkId.MAINNET,
+                clock = { 1uL },
+                privacy = { _, _, _, _ -> error("no post") },
+                gateway = gateway,
+            )
+        val proved = StubCallSet(mutableListOf(Strk20ProofStep.Wait(0uL), Strk20ProofStep.CallSetProved("a:0x1", 7uL)))
+        assertTrue(runBlocking { driver.callSet(proved) } is Strk20ProofStep.CallSetProved)
+        assertFalse(proved.cancelled)
+        val refused = StubCallSet(mutableListOf(Strk20ProofStep.Wait(0uL)))
+        try {
+            runBlocking { driver.callSet(refused) }
+            fail("the core refused")
+        } catch (expected: Strk20ProofException) {
+            assertTrue("a refusal releases the preparation's claim", refused.cancelled)
+        }
+    }
+
+    /** A CallSet preparation answering [steps] in turn, then refusing. */
+    private class StubCallSet(
+        private val steps: MutableList<Strk20ProofStep>,
+    ) : Strk20CallSetPreparationInterface {
+        var cancelled = false
+
+        override fun advance(reply: PrivacyReply): Strk20ProofStep =
+            steps.removeFirstOrNull() ?: throw Strk20ProofException.Refused()
+
+        override fun cancel() {
+            cancelled = true
+        }
     }
 
     @Test

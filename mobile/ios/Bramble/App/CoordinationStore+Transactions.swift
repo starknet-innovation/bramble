@@ -324,6 +324,7 @@ protocol MultisigTxPlan: Sendable {
 
 extension MultisigProposal: MultisigTxPlan {}
 extension MultisigSubmission: MultisigTxPlan {}
+extension Strk20AccountProposal: MultisigTxPlan {}
 
 /// Relays one multisig plan's steps over one bound endpoint (`RpcEndpoint`: the endpoint that
 /// proves the chain serves the whole plan; a write is sent exactly once, never redirected).

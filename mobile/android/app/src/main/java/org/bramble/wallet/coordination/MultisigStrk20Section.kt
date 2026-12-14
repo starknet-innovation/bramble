@@ -17,9 +17,10 @@ import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.bramble.core.MultisigStrk20KeyStatus
-import org.bramble.core.NetworkId
+import org.bramble.core.NetworkInfo
 import org.bramble.core.PrivacyReading
 import org.bramble.core.PrivacyRegistration
+import org.bramble.core.TokenConfig
 import org.bramble.core.privacyConfigured
 import org.bramble.wallet.design.BrambleIconName
 import org.bramble.wallet.design.BrambleRadius
@@ -41,18 +42,21 @@ import org.bramble.wallet.privacy.PrivacyCopy
 /**
  * A shared account's "Private balances" (`multisig-strk20-key-view.ts`), twin of the iOS
  * `MultisigStrk20Section`: the note that the viewing key reveals all of this multisig's private
- * activity, the key's status, the balances it reads, and Create, Share and Drop. [model] decides;
+ * activity, the key's status, the balances it reads, Create, Share and Drop, and while held the
+ * private actions ([MultisigStrk20ActionsSection]). [model] decides;
  * this only draws. [scope] is the screen's, so work outlives a control leaving the composition.
  */
 @Composable
 internal fun MultisigStrk20Section(
     model: MultisigStrk20Key,
-    network: NetworkId,
+    network: NetworkInfo,
+    address: String,
+    tokens: List<TokenConfig>,
     scope: CoroutineScope,
 ) {
     val skin = LocalSkin.current
     val canWrite = strk20KeyWrites
-    if (!strk20SectionShows(model.phase, privacyConfigured(network), canWrite)) return
+    if (!strk20SectionShows(model.phase, privacyConfigured(network.network), canWrite)) return
     Column(
         Modifier
             .fillMaxWidth()
@@ -78,7 +82,10 @@ internal fun MultisigStrk20Section(
 
             is Strk20KeyPhase.Ready -> {
                 StatusLine(strk20KeyLine(phase.status, model.dropArmed), StatusTone.MUTED)
-                if (phase.status == MultisigStrk20KeyStatus.HELD) Balances(model, scope)
+                if (phase.status == MultisigStrk20KeyStatus.HELD) {
+                    Balances(model, scope)
+                    MultisigStrk20ActionsSection(model.actions, model.balances.reading, address, tokens, scope)
+                }
                 Controls(model, strk20KeyControls(phase.status, canWrite), scope)
             }
         }

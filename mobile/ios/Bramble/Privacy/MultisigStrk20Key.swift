@@ -30,6 +30,8 @@ final class MultisigStrk20Key {
     private(set) var dropArmed = false
     /// The balances the key reads; a shared account's own reading, apart from the active account's.
     let balances = PrivacyModel()
+    /// Register, Deposit and the CallSet cards, over the same core and transports.
+    let actions: MultisigStrk20Actions
 
     @ObservationIgnored private let core: WalletCore
     @ObservationIgnored private let network: NetworkInfo
@@ -54,6 +56,7 @@ final class MultisigStrk20Key {
         privacy: (privacy: PrivacyTransport, rpc: RpcTransport),
         preferences: @escaping () -> TokenPreferences,
         persist: @escaping () -> Void,
+        signers: @escaping () -> [String] = { [] },
         publishing: @escaping (Task<NostrShareOutcome, Error>?) -> Void
     ) {
         self.core = core
@@ -65,6 +68,16 @@ final class MultisigStrk20Key {
         self.preferences = preferences
         self.persist = persist
         self.publishing = publishing
+        actions = MultisigStrk20Actions(
+            core: core,
+            network: network,
+            multisigId: multisigId,
+            rpc: rpc,
+            relays: relays,
+            privacy: privacy,
+            signers: signers,
+            publishing: publishing
+        )
     }
 
     /// Whether this build offers the key's writes (Create, Share): registration's capability, as
@@ -123,6 +136,7 @@ final class MultisigStrk20Key {
             balances.reset()
             return
         }
+        await actions.loadCards()
         // A failed authority read fails the balance read, which offers Try again.
         let read = try? await authority()
         let tokens = preferences()
@@ -191,6 +205,7 @@ final class MultisigStrk20Key {
         task = nil
         busy = nil
         balances.reset()
+        actions.cancel()
     }
 
     /// Runs one control's work, then reloads; a refusal reads through `describeRefusal`.
@@ -220,8 +235,17 @@ final class MultisigStrk20Key {
     /// endpoint until one answers. No endpoint answering is the extension's unverified refusal;
     /// any other status goes to the core, which refuses it with its own reason.
     private func authority() async throws -> MultisigAuthorityRead {
-        let walletCore = core, id = multisigId, info = network, transport = rpc
-        let read = try await Self.detached {
+        try await Self.authority(core: core, multisigId: multisigId, network: network, rpc: rpc)
+    }
+
+    /// `authority()` for any model of this multisig (the private actions' too).
+    static func authority(
+        core walletCore: WalletCore,
+        multisigId id: String,
+        network info: NetworkInfo,
+        rpc transport: RpcTransport
+    ) async throws -> MultisigAuthorityRead {
+        let read = try await detached {
             try await ChainReads.multisig(on: info, via: transport) {
                 try walletCore.multisigStrk20AuthorityRead(multisigId: id)
             } status: { $0.status() }
@@ -232,7 +256,7 @@ final class MultisigStrk20Key {
         return read
     }
 
-    private static func detached<T: Sendable>(_ body: @escaping @Sendable () async throws -> T) async throws -> T {
+    static func detached<T: Sendable>(_ body: @escaping @Sendable () async throws -> T) async throws -> T {
         try await Task.detached(priority: .userInitiated, operation: body).value
     }
 }
@@ -251,6 +275,7 @@ extension CoordinationStore {
             privacy: PrivacyTransports.launch(rpc: wallet.rpc.transport),
             preferences: { wallet.portfolio.preferences },
             persist: { wallet.portfolio.persist() },
+            signers: { [weak self] in self?.multisigs.first { $0.id == id }?.localSignerAccountIds ?? [] },
             publishing: { [weak self] task in self?.publishTask = task }
         )
     }

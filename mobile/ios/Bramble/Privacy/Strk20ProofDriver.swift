@@ -71,6 +71,34 @@ actor Strk20ProofDriver {
         }
     }
 
+    /// Runs a multisig registration or shield (`Strk20CallSetPreparation`) to `held` (the CallSet
+    /// the co-owners sign first) or, once resumed with their signatures, `callSetProved` (the
+    /// proof, kept by the core on this device). Any other terminal step is refused. Throws the
+    /// core's refusal; cancelling the task, or any failure, cancels the preparation.
+    func callSet(_ session: Strk20CallSetPreparationProtocol) async throws -> Strk20ProofStep {
+        var reply = PrivacyReply.start(nowMs: clock.monotonicMs())
+        do {
+            while true {
+                try Task.checkCancellation()
+                let step = try session.advance(reply: reply)
+                switch step {
+                case .held, .callSetProved:
+                    return step
+
+                case .review, .shieldReview, .sponsoredShieldReview:
+                    throw Strk20ProofError.Refused
+
+                default:
+                    guard let next = try await answer(step) else { throw Strk20ProofError.Refused }
+                    reply = next
+                }
+            }
+        } catch {
+            session.cancel()
+            throw error
+        }
+    }
+
     /// Relays a private send or unshield (`Strk20SpendSession`) from `first` until it needs the
     /// person (`review`) or ends (`submitted`, `outcomeUnknown`). Relay bodies go only inside the
     /// gateway, like a proof body, and are wiped; `relayExecute` is posted once and never retried,
@@ -199,7 +227,7 @@ actor Strk20ProofDriver {
             return nil
 
         case .held, .callSetProved:
-            // Multisig outcomes have no screen here: fail closed.
+            // A multisig outcome ends only `callSet`; anywhere else, fail closed.
             throw Strk20ProofError.Refused
         }
     }

@@ -129,6 +129,9 @@ const SETUP_PREFIXES = [
 const SETUP_SINGLES = [
   "multisig.add.subtitle",
   "multisig.list.create",
+  // The private-balance deposit form's amount and a CallSet card's Sign.
+  "multisig.propose.amount",
+  "review.multisig.strk20.sign",
   "multisig.signers.addParticipant",
   "multisig.signers.copyKey",
   "multisig.sync.keyConflict",

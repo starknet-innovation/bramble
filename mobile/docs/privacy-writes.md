@@ -32,8 +32,8 @@ its default port, no credentials, query, fragment or `..`);
 the sponsor route is a sibling of the gateway directory, and neither body carries the viewing key.
 The answer goes back through `answer_sponsor_quote` with the wall-clock Unix ms, the only wall
 time the flow reads. Any failure, refusal or late answer is the core's self-paid route, decided
-before review. The terminal steps the apps have no screen for (`Held` and `CallSetProved`,
-multisig) end the session as `Strk20ProofError.Refused`.
+before review. The multisig terminal steps (`Held` and `CallSetProved`) end only
+`callSet`, the multisig driver (§12); anywhere else they are `Strk20ProofError.Refused`.
 
 **DEBUG capability switch.** `PrivacyWrites` reads `privacy_capabilities()`; a DEBUG build started
 with `-BrambleStrk20Writes` (iOS) or the boolean extra `BrambleStrk20Writes` (Android,
@@ -253,4 +253,61 @@ wrapped inside the core. Refusals read through `describeRefusal` (`FriendlyError
 Tests: `MultisigStrk20KeyTests` (iOS, over a real core on Mainnet, a canned authority node, the
 stub relay and the scripted privacy service: create, read, share, drop, a co-owner's sync
 receiving the key, an unreachable chain, a lock, the section rules) and `MultisigStrk20KeyTest`
-(JVM, the section rules). Register, deposit, transfer and withdraw follow in later changes.
+(JVM, the section rules).
+
+### 12.1 Register and deposit (`MultisigStrk20Actions.swift` / `.kt`, `MultisigStrk20ActionsView.swift`, `MultisigStrk20ActionsSection.kt`)
+
+While the key is held, the section adds the extension's action row: **Register** while the
+multisig's reading is settled unregistered (`can_register`), **Deposit** once it is registered
+(`can_shield`), neither while the reading is unsettled; the gate is §11's `PrivacyWrites`, the
+DEBUG switch included. Deposit opens the extension's form: a tracked token, the amount in token
+units, and Continue (`prepare_multisig_strk20_shield`, a self-shield: no recipient).
+
+Two rounds, in the order wallet-core's own test runs them
+(`privacy/callsets_tests.rs`, `multisig_registration_callset_collects_two_signers_after_restart`):
+
+1. **CallSet.** `prepare_multisig_strk20_registration` / `_shield` (fresh authority read) is
+   relayed by `Strk20ProofDriver.callSet` (§11's host rules: gateway-only posts, wiped bodies, one
+   endpoint) to `Held`; the core has stored the redacted authorization. This wallet signs it at
+   once (`sign_multisig_strk20_callset` with its first local signer the core accepts), as the
+   extension's `collectFragment` does. Below the threshold the line is "Waiting for co-owners."
+   The core refuses while this wallet holds the only copy of the key (the extension's
+   `soleKeyCopy`), so the key's Share comes first.
+2. **Proof and intent.** At the threshold, `resume_multisig_strk20_callset` is relayed to
+   `CallSetProved` (the proof stays in the core, on this device), `propose_multisig_strk20_account`
+   is driven like any proposal (`MultisigTxDriver.run` / `runPlan`) to `Proposed`, and the intent's
+   card opens; the line is "Sign the transaction." A threshold of one runs both rounds in one tap.
+
+**Cards** (`multisig_strk20_callsets`) list each CallSet with the extension's
+`reviewMultisigStrk20Calls` words: "Privacy pool · compile_actions", the account (full width),
+the network, and the decoded action ("Register this multisig's private balance", "Deposit 1.5
+STRK", …), all from what the digest covers. One control, from the core's `offer`: **Sign** (this
+wallet's fragment; "You signed." or "You signed. Waiting for co-owners."), **Share** (the
+authorization and its fragments to the saved co-signers, `share_multisig_strk20_callset`, published
+and lock-cancelled as the key's share is; "Shared with {count} co-signers." or the partial-share
+line), or, on this wallet's own request once signed to its threshold and not yet proved,
+**Continue** (round 2). A relayed send's `Send` and `Refresh` are not offered yet. Co-owners
+receive authorizations and fragments through the coordination sync, as they receive the key.
+
+**Intent card.** The frozen intent is an ordinary multisig intent (its summary is the core's, e.g.
+"Register the multisig viewing key"), so co-owners sign, share and submit it from the existing
+card. Only the device holding the proof bytes can submit: elsewhere the core refuses and the card
+shows that refusal. The extension's card shows nothing extra for a proof-bearing intent, nor does
+mobile's.
+
+**Departures and gaps.** The extension re-runs Register or Deposit to resume a signed request;
+mobile names that **Continue** on the card (the core never resumes from a fresh preparation).
+wallet-core `v0.19.0`'s `refresh_multisig_strk20` covers relay proofs only and nothing marks an
+account intent stale with `StaleReason::Proof`: an expired proof window fails at Submit
+(`PreparationUnavailable`) and the person registers or deposits again. The stale card already reads
+`staleProofExpired` when a core sets it. The deposit form lists token symbols without their public
+balances. A proof made but not yet proposed (a crash between the two) is not offered Continue.
+
+Tests: `MultisigStrk20ActionsTests` (iOS, two real cores: a 2-of-2 registration held and signed
+here, shared, signed and shared back by the co-owner through their sync, then Continue up to the
+prover; a 1-of-2 registration proving in the same tap; the sole-copy refusal; an unbundled deposit
+token; the card words, entries and Continue rules; `callSet` against a stub session),
+`MultisigStrk20ActionsTest` (JVM, the rules and share copy) and `Strk20ProofDriverTest`
+(`callSetEndsAtItsProof`). The offline prover's placeholder proof is not bound to the shared key,
+which only the core knows, so the core refuses it: the proof → `propose_multisig_strk20_account` →
+intent leg is covered by wallet-core alone.

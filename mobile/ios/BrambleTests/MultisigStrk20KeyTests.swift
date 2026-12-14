@@ -7,59 +7,10 @@ import XCTest
 /// the balance read, and the section's rules. Nothing reaches a network.
 @MainActor
 final class MultisigStrk20KeyTests: XCTestCase {
-    private static let multisigAddress = "0x123"
-    /// The BIP-39 test vector phrase: a co-owner other than the published wallet.
-    private static let coOwnerPhrase = Array(repeating: "abandon", count: 11).joined(separator: " ") + " about"
+    private typealias Setup = MultisigStrk20Setup
 
-    private struct Setup {
-        let core: WalletCore
-        let multisigId: String
-        let node: AuthorityNode
-        /// The other signer's wallet: the multisig is watched there, this wallet saved as a contact.
-        let coOwner: WalletCore
-    }
-
-    /// This wallet's Mainnet account and a co-owner's as the 1-of-2 signers of `0x123`, the co-owner
-    /// saved as a contact with their wallet card's Nostr key when `contact` is true.
     private func setup(contact: Bool = true) async throws -> Setup {
-        let core = try unlockedCore()
-        let own = try XCTUnwrap(try core.ensureNetworkAccount(network: .mainnet))
-        let coOwner = try WalletCore(
-            dataDir: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path,
-            clock: DeviceClock()
-        )
-        try coOwner.importWallet(password: testPassword, phrase: Self.coOwnerPhrase)
-        let other = try XCTUnwrap(try coOwner.restoreRecoveredAccounts(network: .mainnet, selections: [
-            RecoverySelection(family: .openZeppelin, accountIndex: 0, classHash: nil)
-        ]).first)
-        let guids = try [own.publicKey, other.publicKey].map { try argentSignerGuid(publicKey: $0) }
-        let node = AuthorityNode(guids: guids.sorted(by: Self.feltOrder))
-        let read = try await ChainReads.authority(of: Self.multisigAddress, on: try mainnet(), via: node)
-        let record = try core.addMultisig(read: read, signers: nil)
-        let theirs = try await ChainReads.authority(of: Self.multisigAddress, on: try mainnet(), via: node)
-        _ = try coOwner.addMultisig(read: theirs, signers: nil)
-        _ = try coOwner.saveContact(
-            network: .mainnet,
-            label: "Co-owner",
-            address: own.address,
-            publicKeyX: own.publicKey,
-            nostrPublicKey: try core.nostrPublicKey()
-        )
-        if contact {
-            _ = try core.saveContact(
-                network: .mainnet,
-                label: "Co-owner",
-                address: other.address,
-                publicKeyX: other.publicKey,
-                nostrPublicKey: try coOwner.nostrPublicKey()
-            )
-        }
-        return Setup(core: core, multisigId: record.id, node: node, coOwner: coOwner)
-    }
-
-    private static func feltOrder(_ lhs: String, _ rhs: String) -> Bool {
-        let (left, right) = (lhs.dropFirst(2).drop { $0 == "0" }, rhs.dropFirst(2).drop { $0 == "0" })
-        return left.count == right.count ? left < right : left.count < right.count
+        try await MultisigStrk20Setup.make(contact: contact)
     }
 
     private func model(
@@ -229,9 +180,79 @@ final class MultisigStrk20KeyTests: XCTestCase {
     }
 }
 
-/// Answers a multisig authority read for any address on Mainnet: the pinned class, threshold 1,
+/// A real core on Mainnet watching `0x123` with a co-owner's wallet (shared by the multisig STRK20 suites).
+@MainActor
+struct MultisigStrk20Setup {
+    static let multisigAddress = "0x123"
+    /// The BIP-39 test vector phrase: a co-owner other than the published wallet.
+    static let coOwnerPhrase = Array(repeating: "abandon", count: abandonWords).joined(separator: " ") + " about"
+    private static let abandonWords = 11
+
+    let core: WalletCore
+    let multisigId: String
+    let node: AuthorityNode
+    /// The other signer's wallet: the multisig is watched there, this wallet saved as a contact.
+    let coOwner: WalletCore
+    /// Each wallet's vault record that signs for the multisig.
+    var ownSigner = ""
+    var coOwnerSigner = ""
+
+    /// This wallet's Mainnet account and a co-owner's as the `threshold`-of-2 signers of `0x123`, the
+    /// co-owner saved as a contact with their wallet card's Nostr key when `contact` is true (each
+    /// saves the other).
+    static func make(contact: Bool = true, threshold: Int = 1) async throws -> Self {
+        let walletCore = try unlockedCore()
+        let own = try XCTUnwrap(try walletCore.ensureNetworkAccount(network: .mainnet))
+        let coOwnerCore = try WalletCore(
+            dataDir: FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString).path,
+            clock: DeviceClock()
+        )
+        try coOwnerCore.importWallet(password: testPassword, phrase: Self.coOwnerPhrase)
+        let other = try XCTUnwrap(try coOwnerCore.restoreRecoveredAccounts(network: .mainnet, selections: [
+            RecoverySelection(family: .openZeppelin, accountIndex: 0, classHash: nil)
+        ]).first)
+        let guids = try [own.publicKey, other.publicKey].map { try argentSignerGuid(publicKey: $0) }
+        let authority = AuthorityNode(guids: guids.sorted(by: Self.feltOrder), threshold: threshold)
+        // Contacts first: a saved record keeps its signer keys only when every GUID resolves.
+        _ = try coOwnerCore.saveContact(
+            network: .mainnet,
+            label: "Co-owner",
+            address: own.address,
+            publicKeyX: own.publicKey,
+            nostrPublicKey: try walletCore.nostrPublicKey()
+        )
+        if contact {
+            _ = try walletCore.saveContact(
+                network: .mainnet,
+                label: "Co-owner",
+                address: other.address,
+                publicKeyX: other.publicKey,
+                nostrPublicKey: try coOwnerCore.nostrPublicKey()
+            )
+        }
+        let read = try await ChainReads.authority(of: Self.multisigAddress, on: try mainnet(), via: authority)
+        let record = try walletCore.addMultisig(read: read, signers: nil)
+        let theirs = try await ChainReads.authority(of: Self.multisigAddress, on: try mainnet(), via: authority)
+        _ = try coOwnerCore.addMultisig(read: theirs, signers: nil)
+        return Self(
+            core: walletCore,
+            multisigId: record.id,
+            node: authority,
+            coOwner: coOwnerCore,
+            ownSigner: own.id,
+            coOwnerSigner: other.id
+        )
+    }
+
+    static func feltOrder(_ lhs: String, _ rhs: String) -> Bool {
+        let (left, right) = (lhs.dropFirst("0x".count).drop { $0 == "0" }, rhs.dropFirst("0x".count).drop { $0 == "0" })
+        return left.count == right.count ? left < right : left.count < right.count
+    }
+}
+
+/// Answers a multisig authority read for any address on Mainnet: the pinned class, `threshold`,
 /// and `guids` as the signers; a nonce read answers zero.
-private struct AuthorityNode: RpcTransport {
+struct AuthorityNode: RpcTransport {
     /// The pinned Argent Multisig 0.2 class the authority read checks.
     private static let argentClass = "0x07aeca3456816e3b833506d7cc5c1313d371fbdb0ae95ee70af72a4ddbf42594"
     private static let mainnetChainId = "0x534e5f4d41494e"
@@ -241,6 +262,7 @@ private struct AuthorityNode: RpcTransport {
     private static let hexRadix = 16
 
     let guids: [String]
+    var threshold = 1
 
     func post(_ body: String, to _: URL, write _: Bool) throws -> String {
         let request = try JSONSerialization.jsonObject(with: Data(body.utf8)) as? [String: Any] ?? [:]
@@ -262,19 +284,21 @@ private struct AuthorityNode: RpcTransport {
 
         default:
             // `get_threshold` (selector 0x1753…), else `get_signer_guids` as a length-prefixed array.
-            selector.hasPrefix("0x1753") ? ["0x1"] : ["0x\(String(guids.count, radix: Self.hexRadix))"] + guids
+            selector.hasPrefix("0x1753")
+                ? ["0x\(String(threshold, radix: Self.hexRadix))"]
+                : ["0x\(String(guids.count, radix: Self.hexRadix))"] + guids
         }
         let data = try JSONSerialization.data(withJSONObject: ["jsonrpc": "2.0", "id": id, "result": result])
         return String(decoding: data, as: UTF8.self)
     }
 }
 
-private struct UnreachableNode: RpcTransport {
+struct UnreachableNode: RpcTransport {
     func post(_: String, to _: URL, write _: Bool) throws -> String { throw URLError(.notConnectedToInternet) }
 }
 
 /// The stub relay's publish, keeping each event it accepted for a co-owner's sync.
-private final class RecordingRelay: RelayTransport, @unchecked Sendable {
+final class RecordingRelay: RelayTransport, @unchecked Sendable {
     private let lock = NSLock()
     private var kept: [String] = []
 
