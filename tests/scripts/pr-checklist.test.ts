@@ -40,6 +40,16 @@ describe("pr-checklist", () => {
     expect(await run(body)).toEqual([]);
   });
 
+  test("accepts the template's documented partial-run form", async () => {
+    const example = template.match(/"(N\/A: partial[^"]*)"/)?.[1];
+    expect(example).toBeDefined();
+    const body = ticked.replace(
+      "- [x] `bun run check` passes",
+      `- [ ] \`bun run check\` ${example}`,
+    );
+    expect(await run(body)).toEqual([]);
+  });
+
   test("passes Dependabot, whose body has no Checks section", async () => {
     expect(await run("Bumps x from 1 to 2.", "dependabot[bot]")).toEqual([]);
   });

@@ -17,6 +17,8 @@
 <!--
 REQUIRED. The `pr-checklist` check fails this PR until every box below is
 ticked, or has "N/A: <reason>" on the same line (e.g. "N/A: docs-only").
+Ran only part of it? Leave it unticked and say which part:
+"N/A: partial, every gate but check:argent (offline)".
 Tick a box only after you ran that command on the commit you pushed, and
 re-run after any later code change. CI does not run E2E on pull requests:
 your local run is the only one before merge. A false tick is a breach of

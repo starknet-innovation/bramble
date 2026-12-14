@@ -107,7 +107,9 @@ ticked or marked `N/A: <reason>`.** It cannot see whether you ran anything; that
 - Report it in the PR's Checks section. Tick a box only after a passing run of that command on
   the commit you pushed; re-run after any later change to code. If a box truly does not apply,
   leave it unticked and append `N/A: <reason>` on the same line (a docs-only change, or an offline
-  sandbox without the vendored outputs). "Did not get to it" is not a reason: run it.
+  sandbox without the vendored outputs). A partial run is unticked too, with what ran and what
+  did not: `N/A: partial, every gate but check:argent (offline)`. "Did not get to it" is not a
+  reason: run it.
 - **Never tick a box for a command you did not run, or that failed.** A false tick is the most
   serious mistake an agent can make in this repository: it ships unverified code to `main` under
   a claim that it was verified. If you cannot run a check, say so plainly.
