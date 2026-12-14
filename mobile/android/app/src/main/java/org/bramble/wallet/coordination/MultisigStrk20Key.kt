@@ -181,7 +181,9 @@ class MultisigStrk20Key(
     /** The first tap arms Drop and shows its prompt; the second forgets this wallet's key. */
     suspend fun drop() {
         if (!dropArmed) {
+            // The prompt replaces the last action's line, as the extension's one status line.
             dropArmed = true
+            result = null
             return
         }
         run(Strk20KeyControl.DROP) {

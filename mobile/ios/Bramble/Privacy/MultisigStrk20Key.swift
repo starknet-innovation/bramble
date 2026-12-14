@@ -166,7 +166,9 @@ final class MultisigStrk20Key {
     /// The first tap arms Drop and shows its prompt; the second forgets this wallet's key.
     func drop() {
         guard dropArmed else {
+            // The prompt replaces the last action's line, as the extension's one status line.
             dropArmed = true
+            result = nil
             return
         }
         run(.drop) { model in
