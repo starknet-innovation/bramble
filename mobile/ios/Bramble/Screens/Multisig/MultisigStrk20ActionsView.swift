@@ -76,6 +76,7 @@ struct MultisigStrk20ActionsView: View {
     private func cardView(_ card: Strk20CallSetReview, canWrite: Bool) -> some View {
         VStack(alignment: .leading, spacing: BrambleSpace.xs) {
             Text(MultisigStrk20CardText.title).brambleText(BrambleTypeScale.body, weight: BrambleWeight.semibold)
+                .foregroundStyle(skin.text)
             ForEach(MultisigStrk20CardText.lines(card, network: network, address: address), id: \.self) { line in
                 Text(line).brambleText(BrambleTypeScale.caption).foregroundStyle(skin.muted)
             }
