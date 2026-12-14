@@ -135,7 +135,7 @@ class MultisigStrk20Key(
     val balances = PrivacyModel()
 
     /** Register, Deposit and the CallSet cards, over the same core and transports. */
-    val actions = MultisigStrk20Actions(coordination, network, multisigId, signers)
+    val actions = MultisigStrk20Actions(coordination, network, multisigId, signers, preferences)
 
     private val core get() = coordination.core
 

@@ -37,6 +37,8 @@ final class MultisigStrk20Actions {
 
     /// The CallSet cards (`multisigStrk20Callsets`), refreshed after each action and on load.
     private(set) var cards: [Strk20CallSetReview] = []
+    /// Co-owners' relay invites (`multisigStrk20RelayInvites`, `MultisigStrk20Actions+Invites.swift`).
+    private(set) var invites: [Strk20RelayInviteReview] = []
     /// The kinds with a live proof-bearing intent stored here (`proposedKinds`), so a proved
     /// request is not proposed twice.
     private(set) var proposed: Set<Strk20CallSetKind> = []
@@ -64,6 +66,8 @@ final class MultisigStrk20Actions {
     @ObservationIgnored private let privacy: (privacy: PrivacyTransport, rpc: RpcTransport)
     /// This wallet's vault records among the multisig's signers.
     @ObservationIgnored private let signers: () -> [String]
+    /// The tracked tokens an invite's approvals are decoded against.
+    @ObservationIgnored let preferences: () -> TokenPreferences
     @ObservationIgnored private let publishing: (Task<NostrShareOutcome, Error>?) -> Void
 
     init(
@@ -74,6 +78,7 @@ final class MultisigStrk20Actions {
         relays: RelayTransport,
         privacy: (privacy: PrivacyTransport, rpc: RpcTransport),
         signers: @escaping () -> [String],
+        preferences: @escaping () -> TokenPreferences = { TokenPreferences(persisted: nil) },
         publishing: @escaping (Task<NostrShareOutcome, Error>?) -> Void
     ) {
         self.core = core
@@ -83,6 +88,7 @@ final class MultisigStrk20Actions {
         self.relays = relays
         self.privacy = privacy
         self.signers = signers
+        self.preferences = preferences
         self.publishing = publishing
     }
 
@@ -160,9 +166,19 @@ final class MultisigStrk20Actions {
         cards = (try? await MultisigStrk20Key.detached {
             try walletCore.multisigStrk20Callsets(multisigId: id, read: read)
         }) ?? []
+        await loadInvites(read)
         proposed = Self.proposedKinds((try? await MultisigStrk20Key.detached {
             try walletCore.multisigIntents(multisigId: id)
         }) ?? [])
+    }
+
+    /// Reads co-owners' relay invites under `read`; a failed read leaves none listed, so nothing can be signed.
+    func loadInvites(_ read: MultisigAuthorityRead) async {
+        let walletCore = core, id = multisigId, tokens = preferences()
+        let now = UInt64(Date().timeIntervalSince1970)
+        invites = (try? await MultisigStrk20Key.detached {
+            try walletCore.multisigStrk20RelayInvites(multisigId: id, read: read, tokens: tokens, now: now)
+        }) ?? []
     }
 
     func register() {
@@ -192,9 +208,7 @@ final class MultisigStrk20Actions {
     func sign(_ card: Strk20CallSetReview) {
         run(.card(card.id)) { model in
             let signed = try await model.signLocally(card.id)
-            return signed.signed < signed.threshold
-                ? MultisigSetupCopy.strk20SignedWaiting
-                : MultisigSetupCopy.strk20Signed
+            return Self.signedLine(signed.signed, threshold: signed.threshold)
         }
     }
 
@@ -203,18 +217,32 @@ final class MultisigStrk20Actions {
     func share(_ card: Strk20CallSetReview) {
         run(.card(card.id)) { model in
             let read = try await model.authority()
-            let walletCore = model.core, transport = model.relays, id = card.id
-            let now = UInt64(Date().timeIntervalSince1970)
-            let publish = Task.detached(priority: .userInitiated) { () async throws -> NostrShareOutcome in
-                let plan = try walletCore.shareMultisigStrk20Callset(id: id, read: read, now: now)
-                await transport.publish(plan, policy: try walletCore.relayPolicy())
-                try Task.checkCancellation()
-                return try plan.outcome()
+            let walletCore = model.core, id = card.id
+            return try await model.publish { now in
+                try walletCore.shareMultisigStrk20Callset(id: id, read: read, now: now)
             }
-            model.publishing(publish)
-            defer { model.publishing(nil) }
-            return try Self.shared(try await publish.value)
         }
+    }
+
+    /// Publishes the wraps `plan` builds at the current Unix second, held by the store's
+    /// lock-cancel, and reads the result as the extension's CallSet share does.
+    func publish(_ plan: @escaping @Sendable (UInt64) throws -> NostrPublishPlan) async throws -> String {
+        let walletCore = core, transport = relays
+        let now = UInt64(Date().timeIntervalSince1970)
+        let publish = Task.detached(priority: .userInitiated) { () async throws -> NostrShareOutcome in
+            let wraps = try plan(now)
+            await transport.publish(wraps, policy: try walletCore.relayPolicy())
+            try Task.checkCancellation()
+            return try wraps.outcome()
+        }
+        publishing(publish)
+        defer { publishing(nil) }
+        return try Self.shared(try await publish.value)
+    }
+
+    /// "You signed. Waiting for co-owners." below the threshold, else "You signed."
+    static func signedLine(_ signed: UInt32, threshold: UInt32) -> String {
+        signed < threshold ? MultisigSetupCopy.strk20SignedWaiting : MultisigSetupCopy.strk20Signed
     }
 
     /// A card's Continue: proves the signed request and freezes its intent, or, once proved,
@@ -285,18 +313,23 @@ final class MultisigStrk20Actions {
 
     /// Signs `id` with the first of this wallet's signers the core accepts (one that has not signed).
     private func signLocally(_ id: String) async throws -> Strk20CallSetReview {
-        // ponytail: tries each local signer in turn; a per-card "who signed" from the core would pick directly.
         let read = try await authority()
         let walletCore = core
+        return try await firstSigner { signer in
+            try walletCore.signMultisigStrk20Callset(id: id, signerAccountId: signer, read: read)
+        }
+    }
+
+    /// Runs `sign` with each of this wallet's signers in turn until the core accepts one.
+    func firstSigner<T: Sendable>(_ sign: @escaping @Sendable (String) throws -> T) async throws -> T {
+        // ponytail: tries each local signer in turn; a per-card "who signed" from the core would pick directly.
         // The extension's refusal when no local account signs for this multisig.
         var refusal: Error = CoordinationStore.Refusal(
             message: FriendlyError.message("selected account is not a current Argent multisig signer")
         )
         for signer in signers() {
             do {
-                return try await MultisigStrk20Key.detached {
-                    try walletCore.signMultisigStrk20Callset(id: id, signerAccountId: signer, read: read)
-                }
+                return try await MultisigStrk20Key.detached { try sign(signer) }
             } catch {
                 refusal = error
             }

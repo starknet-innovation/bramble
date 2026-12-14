@@ -4,8 +4,9 @@ import SwiftUI
 /// The private-balance section's actions while the key is held (`multisig-strk20-key-view.ts`):
 /// Register, or Deposit, Transfer and Withdraw; their form (token, amount, a recipient for a send or
 /// an unshield); a send's or unshield's review before it is signed; the CallSet cards with Sign,
-/// Share, Continue, Send and Refresh; "Unlock anyway" after an unknown relay outcome; and the last
-/// action's line. `MultisigStrk20Actions` decides; this only draws.
+/// Share, Continue, Send and Refresh; co-owners' relay invites with Sign and Share; "Unlock anyway"
+/// after an unknown relay outcome; and the last action's line. `MultisigStrk20Actions` decides; this
+/// only draws.
 struct MultisigStrk20ActionsView: View {
     @Environment(\.skin) private var skin
     let model: MultisigStrk20Actions
@@ -41,6 +42,9 @@ struct MultisigStrk20ActionsView: View {
             ForEach(model.cards, id: \.id) { card in
                 let canWrite = MultisigStrk20Actions.writes(card, capabilities: capabilities, network: network)
                 cardView(card, canWrite: canWrite)
+            }
+            ForEach(model.invites, id: \.id) { invite in
+                inviteView(invite, canWrite: MultisigStrk20Actions.invitesWrite(capabilities))
             }
             StatusLine(text: model.result, tone: model.failed ? .danger : .muted)
             if model.unlockOffered { unlock }
@@ -139,6 +143,33 @@ struct MultisigStrk20ActionsView: View {
                 Text(line).brambleText(BrambleTypeScale.caption).foregroundStyle(skin.muted)
             }
             if canWrite { cardControl(card) }
+        }
+        .padding(BrambleSpace.md)
+        .background(skin.sunken, in: RoundedRectangle(cornerRadius: BrambleRadius.md, style: .continuous))
+        .accessibilityElement(children: .contain)
+    }
+
+    /// A co-owner's relay invite: the core's decoded title and lines (the extension's typed-data
+    /// review), then Sign or Share. Nothing draws when there are none.
+    private func inviteView(_ invite: Strk20RelayInviteReview, canWrite: Bool) -> some View {
+        VStack(alignment: .leading, spacing: BrambleSpace.xs) {
+            Text(invite.title).brambleText(BrambleTypeScale.body, weight: BrambleWeight.semibold)
+                .foregroundStyle(skin.text)
+            // By position: two approvals of the same amount read the same.
+            ForEach(Array(invite.lines.enumerated()), id: \.offset) { _, line in
+                Text(line).brambleText(BrambleTypeScale.caption).foregroundStyle(skin.muted)
+            }
+            if canWrite {
+                let signs = invite.offer == .sign
+                PillButton(
+                    signs ? MultisigSetupCopy.reviewStrk20Sign : MultisigSetupCopy.strk20Share,
+                    kind: .secondary,
+                    icon: signs ? nil : .send,
+                    busy: model.busy == .card(invite.id),
+                    small: true
+                ) { signs ? model.sign(invite) : model.share(invite) }
+                    .disabled(model.busy != nil)
+            }
         }
         .padding(BrambleSpace.md)
         .background(skin.sunken, in: RoundedRectangle(cornerRadius: BrambleRadius.md, style: .continuous))

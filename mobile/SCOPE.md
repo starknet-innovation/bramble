@@ -191,8 +191,8 @@ address only, and a link reads "That doesn't look like a Starknet address." The 
    §11); receipt watching follows. An Argent multisig's private balances: create, share and drop
    its shared viewing key, read its balances, register and deposit through the CallSet round
    and a proof-bearing intent, and send privately and unshield through the same round and one
-   relay write, the relay fee shown on every card (`docs/privacy-writes.md` §12); the co-owner
-   relay invite (typed-data round) follows.
+   relay write, the relay fee shown on every card, and review, sign and share a co-owner's relay
+   invite (typed-data round; no wallet originates one yet) (`docs/privacy-writes.md` §12).
 
 **Phase 2 — feature parity.**
 - *Portfolio and activity — done* (`docs/portfolio-activity.md`). Fiat prices in USD/EUR/GBP with
