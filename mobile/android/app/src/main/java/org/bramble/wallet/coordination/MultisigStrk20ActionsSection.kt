@@ -60,7 +60,7 @@ internal fun MultisigStrk20ActionsSection(
     var depositing by remember { mutableStateOf(false) }
     val idle = model.busy == null
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
-        val entries = strk20Entries(reading, capabilities)
+        val entries = strk20Entries(reading, capabilities, model.cards)
         if (entries.isNotEmpty()) {
             Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
                 entries.forEach { entry ->
@@ -165,7 +165,7 @@ private fun CardControl(
     val busy = model.busy == Strk20Busy.Card(card.id)
     val enabled = model.busy == null
     when {
-        strk20Continues(card) -> {
+        strk20Continues(card, model.proposed) -> {
             PillButton(
                 MultisigSetupCopy.strk20Continue,
                 kind = PillKind.SECONDARY,
@@ -208,40 +208,64 @@ private fun CardControl(
  * `review-scope.ts`), decoded by the core from what the digest covers, never a sender's label.
  */
 internal object MultisigStrk20CardText {
-    const val TITLE = "Privacy pool · compile_actions"
+    const val TITLE = MultisigSetupCopy.reviewStrk20Title
     private const val FELT_DIGITS = 64
 
+    /**
+     * The generated `reviewStrk20*` lines with their placeholders filled; the action line is absent
+     * when its token or recipient does not decode, as the extension refuses it.
+     */
     fun lines(
         card: Strk20CallSetReview,
         network: NetworkInfo,
         address: String,
     ): List<String> {
         val value = amount(card, network)
-        val recipient = card.recipient
-        val action =
+        val toSelf = card.recipient?.let { same(it, address) }
+        val template =
             when (card.kind) {
                 Strk20CallSetKind.REGISTER -> {
-                    "Register this multisig's private balance"
+                    MultisigSetupCopy.reviewStrk20Register
                 }
 
                 Strk20CallSetKind.DEPOSIT -> {
-                    value?.let { "Deposit $it" }
+                    MultisigSetupCopy.reviewStrk20Deposit
                 }
 
                 Strk20CallSetKind.WITHDRAW -> {
-                    if (value == null || recipient == null) null else "Withdraw $value to ${party(recipient, address)}"
+                    toSelf?.let {
+                        pick(it, MultisigSetupCopy.reviewStrk20WithdrawHere, MultisigSetupCopy.reviewStrk20Withdraw)
+                    }
                 }
 
                 Strk20CallSetKind.TRANSFER -> {
-                    when {
-                        value == null || recipient == null -> null
-                        same(recipient, address) -> "Keep $value in this multisig"
-                        else -> "Send $value to ${padded(recipient)}"
+                    toSelf?.let {
+                        pick(it, MultisigSetupCopy.reviewStrk20Keep, MultisigSetupCopy.reviewStrk20Send)
                     }
                 }
             }
-        return listOfNotNull("Account ${padded(address)}", "Network ${network.name}", action)
+        val action =
+            template
+                ?.takeIf { card.kind == Strk20CallSetKind.REGISTER || value != null }
+                ?.let {
+                    IntentCardText.fill(
+                        it,
+                        "value" to value.orEmpty(),
+                        "recipient" to card.recipient?.let(::padded).orEmpty(),
+                    )
+                }
+        return listOfNotNull(
+            IntentCardText.fill(MultisigSetupCopy.reviewStrk20Account, "account" to padded(address)),
+            IntentCardText.fill(MultisigSetupCopy.reviewStrk20Network, "network" to network.name),
+            action,
+        )
     }
+
+    private fun pick(
+        toSelf: Boolean,
+        here: String,
+        there: String,
+    ) = if (toSelf) here else there
 
     /** `1.5 STRK` in the token's own decimals; null for a token this network does not bundle. */
     private fun amount(
@@ -257,11 +281,6 @@ internal object MultisigStrk20CardText {
             }
         return text?.let { "$it ${token.symbol}" }
     }
-
-    private fun party(
-        recipient: String,
-        address: String,
-    ) = if (same(recipient, address)) "this multisig" else padded(recipient)
 
     /** `addressText`: the felt at its full 64-digit width. */
     fun padded(felt: String): String = "0x" + felt.lowercase().removePrefix("0x").padStart(FELT_DIGITS, '0')

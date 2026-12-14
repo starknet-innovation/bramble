@@ -20,7 +20,7 @@ struct MultisigStrk20ActionsView: View {
     var body: some View {
         let capabilities = PrivacyWrites.capabilities
         VStack(alignment: .leading, spacing: BrambleSpace.md) {
-            entries(MultisigStrk20Actions.entries(reading, capabilities: capabilities))
+            entries(MultisigStrk20Actions.entries(reading, capabilities: capabilities, cards: model.cards))
             if depositing { depositForm }
             ForEach(model.cards, id: \.id) { card in
                 cardView(card, canWrite: capabilities.canRegister || capabilities.canShield)
@@ -90,7 +90,7 @@ struct MultisigStrk20ActionsView: View {
     private func cardControl(_ card: Strk20CallSetReview) -> some View {
         let busy = model.busy == .card(card.id)
         Group {
-            if MultisigStrk20Actions.continues(card) {
+            if MultisigStrk20Actions.continues(card, proposed: model.proposed) {
                 PillButton(MultisigSetupCopy.strk20Continue, kind: .secondary, busy: busy, small: true) {
                     model.resume(card)
                 }
@@ -111,33 +111,44 @@ struct MultisigStrk20ActionsView: View {
 /// A CallSet card's words: the extension's `reviewMultisigStrk20Calls` (`privacy/multisig/call-review.ts`,
 /// `review-scope.ts`), decoded by the core from what the digest covers, never a sender's label.
 enum MultisigStrk20CardText {
-    static let title = "Privacy pool · compile_actions"
+    static let title = MultisigSetupCopy.reviewStrk20Title
     private static let feltDigits = 64
 
+    /// The generated `reviewStrk20*` lines with their placeholders filled; the action line is
+    /// absent when its token or recipient does not decode, as the extension refuses it.
     static func lines(_ card: Strk20CallSetReview, network: NetworkInfo, address: String) -> [String] {
-        let head = ["Account \(padded(address))", "Network \(network.name)"]
+        let fill = MultisigTxText.fill
+        let head = [
+            fill(MultisigSetupCopy.reviewStrk20Account, ["account": padded(address)]),
+            fill(MultisigSetupCopy.reviewStrk20Network, ["network": network.name])
+        ]
         let value = amount(card, network: network)
-        let party = card.recipient.map { sameAddress($0, address) ? "this multisig" : padded($0) }
-        let action: String? = switch card.kind {
-        case .register:
-            "Register this multisig's private balance"
+        let toSelf = card.recipient.map { sameAddress($0, address) }
+        let template: String? = switch (card.kind, toSelf) {
+        case (.register, _):
+            MultisigSetupCopy.reviewStrk20Register
 
-        case .deposit:
-            value.map { "Deposit \($0)" }
+        case (.deposit, _):
+            MultisigSetupCopy.reviewStrk20Deposit
 
-        case .withdraw:
-            value.flatMap { value in party.map { "Withdraw \(value) to \($0)" } }
+        case (.withdraw, true?):
+            MultisigSetupCopy.reviewStrk20WithdrawHere
 
-        case .transfer:
-            value.flatMap { value in
-                card.recipient.map { recipient in
-                    sameAddress(recipient, address)
-                        ? "Keep \(value) in this multisig"
-                        : "Send \(value) to \(padded(recipient))"
-                }
-            }
+        case (.withdraw, false?):
+            MultisigSetupCopy.reviewStrk20Withdraw
+
+        case (.transfer, true?):
+            MultisigSetupCopy.reviewStrk20Keep
+
+        case (.transfer, false?):
+            MultisigSetupCopy.reviewStrk20Send
+
+        default:
+            nil
         }
-        return head + (action.map { [$0] } ?? [])
+        let needsValue = card.kind != .register
+        guard let template, !needsValue || value != nil else { return head }
+        return head + [fill(template, ["value": value ?? "", "recipient": card.recipient.map(padded) ?? ""])]
     }
 
     /// `1.5 STRK` in the token's own decimals; nil for a token this network does not bundle.

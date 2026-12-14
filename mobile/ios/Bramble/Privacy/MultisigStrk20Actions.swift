@@ -26,6 +26,9 @@ final class MultisigStrk20Actions {
 
     /// The CallSet cards (`multisigStrk20Callsets`), refreshed after each action and on load.
     private(set) var cards: [Strk20CallSetReview] = []
+    /// The kinds with a live proof-bearing intent stored here (`proposedKinds`), so a proved
+    /// request is not proposed twice.
+    private(set) var proposed: Set<Strk20CallSetKind> = []
     private(set) var busy: Busy?
     /// The last action's line: what it did, or a refusal (`failed`).
     private(set) var result: String?
@@ -66,25 +69,43 @@ final class MultisigStrk20Actions {
     }
 
     /// The extension's action row while the key is held: Register before the multisig is registered
-    /// (`canRegister`), Deposit once it is (`canShield`); nothing while the reading is unsettled.
-    static func entries(_ reading: PrivacyReading, capabilities: PrivacyCapabilities) -> [Busy] {
+    /// (`canRegister`), Deposit once it is (`canShield`); nothing while the reading is unsettled, and
+    /// neither while an unsubmitted request of its kind is listed (the core has no way to discard
+    /// one, and a second would race it for the same nonce).
+    static func entries(
+        _ reading: PrivacyReading,
+        capabilities: PrivacyCapabilities,
+        cards: [Strk20CallSetReview] = []
+    ) -> [Busy] {
+        let open = Set(cards.filter { !$0.submitted }.map(\.kind))
         switch reading {
         case .settled(registration: .unregistered):
-            capabilities.canRegister ? [.register] : []
+            return capabilities.canRegister && !open.contains(.register) ? [.register] : []
 
         case .settled(registration: .registered):
-            capabilities.canShield ? [.deposit] : []
+            return capabilities.canShield && !open.contains(.deposit) ? [.deposit] : []
 
         default:
-            []
+            return []
         }
     }
 
-    /// "Continue" on a card: this wallet's own request, signed to its threshold and not yet proved.
-    /// A relayed send or unshield is not offered here.
-    static func continues(_ card: Strk20CallSetReview) -> Bool {
-        card.preparedHere && !card.proofReady && card.signed >= card.threshold
+    /// "Continue" on a card: this wallet's own register or deposit, signed to its threshold and not
+    /// submitted; before its proof it proves, after it proposes again, unless an intent of its kind
+    /// is still live. A relayed send or unshield is not offered here.
+    static func continues(_ card: Strk20CallSetReview, proposed: Set<Strk20CallSetKind> = []) -> Bool {
+        card.preparedHere && !card.submitted && card.signed >= card.threshold
             && [.register, .deposit].contains(card.kind)
+            && !(card.proofReady && proposed.contains(card.kind))
+    }
+
+    /// The kinds of `intents` that are live proof-bearing intents: neither stale nor rejected.
+    static func proposedKinds(_ intents: [MultisigIntent]) -> Set<Strk20CallSetKind> {
+        // ponytail: matched on the core's summaries (`propose.rs`); a CallSet id on the intent would be exact.
+        let kinds: [String: Strk20CallSetKind] = [
+            "Register the multisig viewing key": .register, "Shield into the multisig": .deposit
+        ]
+        return Set(intents.filter { ![.stale, .rejected].contains($0.state) }.compactMap { kinds[$0.summary] })
     }
 
     func loadCards() async {
@@ -93,6 +114,9 @@ final class MultisigStrk20Actions {
         cards = (try? await MultisigStrk20Key.detached {
             try walletCore.multisigStrk20Callsets(multisigId: id, read: read)
         }) ?? []
+        proposed = Self.proposedKinds((try? await MultisigStrk20Key.detached {
+            try walletCore.multisigIntents(multisigId: id)
+        }) ?? [])
     }
 
     func register() {
@@ -147,9 +171,12 @@ final class MultisigStrk20Actions {
         }
     }
 
-    /// A card's Continue: proves the signed request and freezes its intent.
+    /// A card's Continue: proves the signed request and freezes its intent, or, once proved,
+    /// freezes it again (a failed or interrupted proposal; the core reads the stored proof).
     func resume(_ card: Strk20CallSetReview) {
-        run(.card(card.id)) { model in try await model.prove(card.id) }
+        run(.card(card.id)) { model in
+            card.proofReady ? try await model.propose(card.id) : try await model.prove(card.id)
+        }
     }
 
     func cancel() {
@@ -187,8 +214,15 @@ final class MultisigStrk20Actions {
         guard case let .callSetProved(proved, _) = try await driver().callSet(session) else {
             throw Strk20ProofError.Refused
         }
+        return try await propose(proved)
+    }
+
+    /// The proof-bearing intent over the proof the core holds for `id`; its card opens.
+    private func propose(_ id: String) async throws -> String {
+        let read = try await authority()
+        let walletCore = core
         let proposal = try await MultisigStrk20Key.detached {
-            try walletCore.proposeMultisigStrk20Account(callsetId: proved, read: read)
+            try walletCore.proposeMultisigStrk20Account(callsetId: id, read: read)
         }
         let step = try await MultisigTxDriver.run(proposal, network: network, transport: rpc)
         guard case let .proposed(intentId) = step else { throw MultisigTxError(step) }
@@ -251,8 +285,25 @@ final class MultisigStrk20Actions {
         }
     }
 
+    /// The line a failure earns. A core reason goes through `FriendlyError`; one it has no
+    /// sentence for (it would come back as written) reads "Couldn't prepare this private action."
     static func describe(_ error: Error) -> String {
-        guard let proof = error as? Strk20ProofError else { return describeRefusal(error) }
-        return Strk20Activation.raw(proof).map { FriendlyError.message($0) } ?? MultisigSetupCopy.strk20PrepareFailed
+        if let refusal = error as? CoordinationStore.Refusal { return refusal.message }
+        let raw: String? = switch error {
+        case let proof as Strk20ProofError:
+            Strk20Activation.raw(proof)
+
+        case let CoreError.InvalidInput(reason), let CoreError.Coordination(reason):
+            reason
+
+        default:
+            nil
+        }
+        guard let raw else {
+            return error is Strk20ProofError ? MultisigSetupCopy.strk20PrepareFailed : describeRefusal(error)
+        }
+        let friendly = FriendlyError.message(raw, context: MultisigSetupCopy.strk20PrepareFailed)
+        return friendly == raw.trimmingCharacters(in: .whitespacesAndNewlines)
+            ? MultisigSetupCopy.strk20PrepareFailed : redactEndpoints(text: friendly)
     }
 }

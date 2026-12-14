@@ -1,5 +1,6 @@
 package org.bramble.wallet.coordination
 
+import org.bramble.core.CoreException
 import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
 import org.bramble.core.PrivacyCapabilities
@@ -58,11 +59,32 @@ class MultisigStrk20ActionsTest {
     }
 
     @Test
+    fun openRequestHidesItsEntry() {
+        val unregistered = PrivacyReading.Settled(PrivacyRegistration.UNREGISTERED)
+        val registered = PrivacyReading.Settled(PrivacyRegistration.REGISTERED)
+        assertEquals(emptyList<Strk20Busy>(), strk20Entries(unregistered, all, listOf(card)))
+        assertEquals(listOf(Strk20Busy.Register), strk20Entries(unregistered, all, listOf(card.copy(submitted = true))))
+        val deposit = card.copy(kind = Strk20CallSetKind.DEPOSIT)
+        assertEquals(emptyList<Strk20Busy>(), strk20Entries(registered, all, listOf(deposit)))
+    }
+
+    @Test
+    fun rawReasonReadsTheGenericLine() {
+        assertEquals(
+            MultisigSetupCopy.strk20PrepareFailed,
+            describeStrk20Refusal(CoreException.InvalidInput("invalid STRK20 account intent")),
+        )
+    }
+
+    @Test
     fun continueNeedsASignedRequest() {
         assertFalse("one signature short of two", strk20Continues(card))
         val ready = card.copy(signed = 2u)
         assertTrue(strk20Continues(ready))
-        assertFalse("already proved", strk20Continues(ready.copy(proofReady = true)))
+        val proved = ready.copy(proofReady = true)
+        assertTrue("proved, not proposed: propose again", strk20Continues(proved))
+        assertFalse("its intent is live", strk20Continues(proved, setOf(Strk20CallSetKind.REGISTER)))
+        assertFalse("already submitted", strk20Continues(ready.copy(submitted = true)))
         assertFalse("only the wallet holding the request proves it", strk20Continues(ready.copy(preparedHere = false)))
         assertFalse(
             "a relayed send is not continued here",
