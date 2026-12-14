@@ -120,7 +120,6 @@ internal fun ShadowSweepScreen(
             is SweepStage.Review -> {
                 stage.lines.forEach { StatusLine(it) }
                 PillButton(DappCopy.shadowAccountsConfirmSweep, icon = BrambleIconName.CHECK, onClick = model::submit)
-                PillButton(DappCopy.signDeny, kind = PillKind.SECONDARY, onClick = leave)
             }
 
             SweepStage.Working -> {

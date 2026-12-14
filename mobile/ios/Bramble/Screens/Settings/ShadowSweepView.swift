@@ -95,10 +95,8 @@ struct ShadowSweepView: View {
             VStack(alignment: .leading, spacing: BrambleSpace.sm) {
                 ForEach(Array(lines.enumerated()), id: \.offset) { _, line in StatusLine(text: line) }
             }
-            HStack(spacing: BrambleSpace.sm) {
-                PillButton(DappCopy.signDeny, kind: .secondary, action: leave)
-                PillButton(DappCopy.shadowAccountsConfirmSweep, icon: .check) { model.submit() }
-            }
+            // The extension's review has Confirm only; the header's back leaves (and cancels).
+            PillButton(DappCopy.shadowAccountsConfirmSweep, icon: .check) { model.submit() }
 
         case .working:
             VStack(spacing: BrambleSpace.lg) {
