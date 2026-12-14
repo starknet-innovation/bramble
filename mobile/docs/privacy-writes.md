@@ -324,3 +324,33 @@ token; the card words, entries and Continue rules; `callSet` against a stub sess
 (`callSetEndsAtItsProof`). The offline prover's placeholder proof is not bound to the shared key,
 which only the core knows, so the core refuses it: the proof → `propose_multisig_strk20_account` →
 intent leg is covered by wallet-core alone.
+
+### 12.2 A co-owner's CallSet (same card)
+
+A co-owner's wallet receives a CallSet authorization through "Check for updates": the core's
+coordination sync imports `bramble.multisig.strk20-authorization` only from a saved current
+co-signer and only when it reviews against this wallet's copy of the key and the live signer set
+(`import_strk20_callset`). The section then reloads, as it does on every open, and the CallSet
+appears on the same card as the wallet's own, with the same review lines (decoded from the
+restored calls, never the sender's label). The difference is the control, as in the extension:
+**Continue** only on a request prepared here (`prepared_here`); on a co-owner's, **Sign** while a
+local signer has not signed a collecting round, then **Share** to return the fragment. A ready
+authorization stays listed with Share, so the fragment can be returned again (the extension's
+"Ready CallSet records stay visible so a co-owner can return the fragment"). The share is
+lock-cancelled as in §12.1.
+
+**Gating per kind:** a card's control shows for a register under `can_register` and a deposit
+under `can_shield`. A relayed send or unshield CallSet (one a co-owner prepared in the extension)
+is listed without a control: its digest also covers a fee withdrawal (`fee_*`) the card does not
+show, so mobile does not offer to sign it until the card can.
+
+**Ledger:** wallet-core `v0.19.0` signs a CallSet only with a software signer; it never offers
+`Sign` to a Ledger account (no device path yet) and refuses one in `sign_multisig_strk20_callset`.
+A wallet whose only signer is a Ledger account therefore sees Share, not Sign. The intent card's
+Ledger co-sign (#1115) applies once the proof-bearing intent exists.
+
+Tests: the 2-of-2 case in `MultisigStrk20ActionsTests` runs the co-owner's side on a second real
+core: sync, Sign, Share, reopen with the ready card still listed, Share again; the originator then
+syncs and continues to the prover. `testACardsControlFollowsItsKindsCapability` (iOS) and
+`controlFollowsItsKind` / `coOwnerNeverContinues` (JVM)
+pin the rules.

@@ -80,6 +80,23 @@ final class MultisigStrk20ActionsTests: XCTestCase {
         XCTAssertEqual(entries(.settled(registration: .registered), none, []), [])
     }
 
+    func testACardsControlFollowsItsKindsCapability() {
+        let writes = MultisigStrk20Actions.writes
+        let registerOnly = PrivacyCapabilities(
+            canRegister: true, canShield: false, canSendPrivately: true, canUnshield: true
+        )
+        XCTAssertTrue(writes(.register, registerOnly))
+        XCTAssertFalse(writes(.deposit, registerOnly))
+        let shieldOnly = PrivacyCapabilities(
+            canRegister: false, canShield: true, canSendPrivately: true, canUnshield: true
+        )
+        XCTAssertTrue(writes(.deposit, shieldOnly))
+        XCTAssertFalse(writes(.register, shieldOnly))
+        // A relayed send or unshield also signs a fee withdrawal the card does not show.
+        XCTAssertFalse(writes(.transfer, registerOnly))
+        XCTAssertFalse(writes(.withdraw, registerOnly))
+    }
+
     func testAnOpenRequestHidesItsEntry() throws {
         let all = PrivacyCapabilities(canRegister: true, canShield: true, canSendPrivately: false, canUnshield: false)
         let entries = MultisigStrk20Actions.entries
@@ -205,6 +222,19 @@ final class MultisigStrk20ActionsTests: XCTestCase {
         theirs.share(signed)
         await theirs.task?.value
         XCTAssertFalse(theirs.failed, theirs.result ?? "")
+        XCTAssertEqual(theirs.result, "Shared with 1 co-signers.")
+
+        // The screen opened again: the ready authorization is still listed, so the fragment can be
+        // returned again, and it is still not this wallet's to continue.
+        let reopened = try actions(setup, core: setup.coOwner, signer: setup.coOwnerSigner, relays: backRelay)
+        await reopened.loadCards()
+        let kept = try XCTUnwrap(reopened.cards.first)
+        XCTAssertEqual([kept.signed, kept.threshold], [2, 2])
+        XCTAssertEqual(kept.offer, .share)
+        XCTAssertFalse(MultisigStrk20Actions.continues(kept))
+        reopened.share(kept)
+        await reopened.task?.value
+        XCTAssertFalse(reopened.failed, reopened.result ?? "")
 
         try await sync(setup.core, setup, events: backRelay.events)
         await own.loadCards()

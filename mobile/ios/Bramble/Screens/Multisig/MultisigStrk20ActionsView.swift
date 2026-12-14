@@ -23,7 +23,7 @@ struct MultisigStrk20ActionsView: View {
             entries(MultisigStrk20Actions.entries(reading, capabilities: capabilities, cards: model.cards))
             if depositing { depositForm }
             ForEach(model.cards, id: \.id) { card in
-                cardView(card, canWrite: capabilities.canRegister || capabilities.canShield)
+                cardView(card, canWrite: MultisigStrk20Actions.writes(card.kind, capabilities: capabilities))
             }
             StatusLine(text: model.result, tone: model.failed ? .danger : .muted)
         }

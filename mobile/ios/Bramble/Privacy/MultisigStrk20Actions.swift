@@ -99,6 +99,22 @@ final class MultisigStrk20Actions {
             && !(card.proofReady && proposed.contains(card.kind))
     }
 
+    /// Whether this build offers a card's control (Continue, Sign, Share), a co-owner's card
+    /// included: a register by `canRegister`, a deposit by `canShield`. A relayed send or unshield
+    /// also signs a fee withdrawal this card does not show, so it is never offered here.
+    static func writes(_ kind: Strk20CallSetKind, capabilities: PrivacyCapabilities) -> Bool {
+        switch kind {
+        case .register:
+            capabilities.canRegister
+
+        case .deposit:
+            capabilities.canShield
+
+        default:
+            false
+        }
+    }
+
     /// The kinds of `intents` that are live proof-bearing intents: neither stale nor rejected.
     static func proposedKinds(_ intents: [MultisigIntent]) -> Set<Strk20CallSetKind> {
         // ponytail: matched on the core's summaries (`propose.rs`); a CallSet id on the intent would be exact.

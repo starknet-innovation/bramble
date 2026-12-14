@@ -89,8 +89,7 @@ internal fun MultisigStrk20ActionsSection(
             }
         }
         if (depositing) DepositForm(model, tokens, scope)
-        val canWrite = capabilities.canRegister || capabilities.canShield
-        model.cards.forEach { card -> Card(model, card, address, canWrite, scope) }
+        model.cards.forEach { card -> Card(model, card, address, strk20Writes(card.kind, capabilities), scope) }
         StatusLine(model.result, if (model.failed) StatusTone.DANGER else StatusTone.MUTED)
     }
 }

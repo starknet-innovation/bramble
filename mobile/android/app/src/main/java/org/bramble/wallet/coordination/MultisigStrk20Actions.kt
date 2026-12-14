@@ -97,6 +97,21 @@ internal fun strk20Continues(
         card.kind in setOf(Strk20CallSetKind.REGISTER, Strk20CallSetKind.DEPOSIT) &&
         !(card.proofReady && card.kind in proposed)
 
+/**
+ * Whether this build offers a card's control (Continue, Sign, Share), a co-owner's card included: a
+ * register by `canRegister`, a deposit by `canShield`. A relayed send or unshield also signs a fee
+ * withdrawal this card does not show, so it is never offered here.
+ */
+internal fun strk20Writes(
+    kind: Strk20CallSetKind,
+    capabilities: PrivacyCapabilities,
+): Boolean =
+    when (kind) {
+        Strk20CallSetKind.REGISTER -> capabilities.canRegister
+        Strk20CallSetKind.DEPOSIT -> capabilities.canShield
+        else -> false
+    }
+
 // ponytail: matched on the core's summaries (`propose.rs`); a CallSet id on the intent would be exact.
 private val ACCOUNT_INTENT_KINDS =
     mapOf(

@@ -48,6 +48,26 @@ class MultisigStrk20ActionsTest {
         )
 
     @Test
+    fun controlFollowsItsKind() {
+        val registerOnly = all.copy(canShield = false)
+        assertTrue(strk20Writes(Strk20CallSetKind.REGISTER, registerOnly))
+        assertFalse(strk20Writes(Strk20CallSetKind.DEPOSIT, registerOnly))
+        assertTrue(strk20Writes(Strk20CallSetKind.DEPOSIT, all.copy(canRegister = false)))
+        val every = all.copy(canSendPrivately = true, canUnshield = true)
+        // A relayed send or unshield also signs a fee withdrawal the card does not show.
+        assertFalse(strk20Writes(Strk20CallSetKind.TRANSFER, every))
+        assertFalse(strk20Writes(Strk20CallSetKind.WITHDRAW, every))
+        assertFalse(strk20Writes(Strk20CallSetKind.REGISTER, none))
+    }
+
+    @Test
+    fun coOwnerNeverContinues() {
+        val received = card.copy(preparedHere = false, signed = 2u, offer = Strk20CallSetOffer.SHARE)
+        assertFalse("only the wallet holding the request proves it", strk20Continues(received))
+        assertTrue(strk20Continues(received.copy(preparedHere = true)))
+    }
+
+    @Test
     fun entriesFollowTheReading() {
         val unregistered = PrivacyReading.Settled(PrivacyRegistration.UNREGISTERED)
         val registered = PrivacyReading.Settled(PrivacyRegistration.REGISTERED)
