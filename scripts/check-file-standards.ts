@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import ts from "typescript";
 import { actionReferences, isPinnedActionReference, WORKFLOW_DIR } from "./workflow-inventory";
 
 const MAX_LINES = 500;
@@ -156,28 +157,45 @@ const VAULT_SERVICE_WIRING_FILES = new Set([
   "packages/platform/vault/src/service/service.ts",
 ]);
 
-// The argument text of each `describe/test/it.skip(...)` call, up to its matching
-// parenthesis. Quoted text is skipped whole, so a paren inside a reason string
-// cannot end the call early. An unclosed call yields the rest of the file.
-const skipCallArguments = (text: string): string[] =>
-  [...text.matchAll(/\b(?:describe|test|it)\.skip\s*\(/g)].map((match) => {
-    const start = (match.index ?? 0) + match[0].length;
-    let depth = 1;
-    for (let at = start; at < text.length; at += 1) {
-      const char = text[at] ?? "";
-      if (char === '"' || char === "'" || char === "`") {
-        const close = text.indexOf(char, at + 1);
-        at = close === -1 ? text.length : close;
-      } else if (char === "(") depth += 1;
-      else if (char === ")" && (depth -= 1) === 0) return text.slice(start, at);
-    }
-    return text.slice(start);
-  });
+const SKIP_OWNER = /^(?:test\.)?(?:describe|test|it)$/;
 
-// A skip parks a test when it passes no condition (`test.skip()` skips
-// unconditionally) or hands over a test body, however its title is written.
-// A conditional skip passes only a condition and a reason.
-const parksATest = (args: string): boolean => args.trim() === "" || /=>|\bfunction\b/.test(args);
+const isText = (node: ts.Node): boolean =>
+  ts.isStringLiteral(node) ||
+  ts.isNoSubstitutionTemplateLiteral(node) ||
+  ts.isTemplateExpression(node);
+
+// True when `text` uses a `describe/test/it.skip` in any form but the one a
+// runtime condition takes: called with a condition that is neither a title nor
+// a function, then at most a reason string. No arguments skip unconditionally,
+// a function argument (inline or by name) is a test body, and a skip passed
+// around uncalled cannot be checked, so each of those parks a test. Parsed
+// rather than matched, so quotes, escapes and comments cannot hide a body.
+const parksATest = (file: string, text: string): boolean => {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  let parked = false;
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      node.name.text === "skip" &&
+      SKIP_OWNER.test(node.expression.getText(source))
+    ) {
+      const call = node.parent;
+      const args =
+        ts.isCallExpression(call) && call.expression === node ? call.arguments : undefined;
+      const [condition, reason, ...rest] = args ?? [];
+      parked ||=
+        condition === undefined ||
+        isText(condition) ||
+        ts.isArrowFunction(condition) ||
+        ts.isFunctionExpression(condition) ||
+        (reason !== undefined && !isText(reason)) ||
+        rest.length > 0;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return parked;
+};
 
 const failures: string[] = [];
 
@@ -275,7 +293,7 @@ for (const file of await walk(".")) {
     (/\b(?:describe|test|it)\.only\s*\(/.test(text) ||
       (/\b(?:describe|test|it)\.skip\s*\(/.test(text) &&
         // An allowlisted file may skip on a condition, never park a test.
-        (!CONDITIONAL_SKIP_FILES.has(file) || skipCallArguments(text).some(parksATest))))
+        (!CONDITIONAL_SKIP_FILES.has(file) || parksATest(file, text))))
   ) {
     failures.push(`${file} must not commit focused or skipped tests`);
   }

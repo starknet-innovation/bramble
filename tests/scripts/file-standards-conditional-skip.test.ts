@@ -29,15 +29,15 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { force: true, recursive: true })));
 });
 
-test.each(['!process.env.X,\n    "why (see the setup)"', 'isCi() && !flag("a, b")'])(
-  "an allowlisted file may skip on a condition: %s",
-  async (condition) => {
-    const result = await runChecker(
-      `test("t", () => {\n  ${SKIP}(\n    ${condition},\n  );\n});\n`,
-    );
-    expect(result.stderr).not.toContain("skipped tests");
-  },
-);
+test.each([
+  '!process.env.X,\n    "why (see the setup)"',
+  'isCi() && !flag("a, b")',
+  '!enabled, "function unavailable => later"',
+  "!previous, `needs ${NAME}`",
+])("an allowlisted file may skip on a condition: %s", async (condition) => {
+  const result = await runChecker(`test("t", () => {\n  ${SKIP}(\n    ${condition},\n  );\n});\n`);
+  expect(result.stderr).not.toContain("skipped tests");
+});
 
 test.each([
   '"parked", () => {}',
@@ -45,9 +45,18 @@ test.each([
   "`parked`, () => {}",
   "TITLE, async () => {}",
   "title(), function () {}",
+  '"parked", testBody',
+  'cond, "reason", extra',
+  '"parked \\" )", () => {}',
+  "/* temporarily disabled */",
   "",
-])("an allowlisted file may not park a test: skip(%s)", async (title) => {
-  const result = await runChecker(`${SKIP}(${title});\n`);
+])("an allowlisted file may not park a test: skip(%s)", async (args) => {
+  const result = await runChecker(`${SKIP}(${args});\n`);
   expect(result.exitCode).not.toBe(0);
   expect(result.stderr).toContain(`${FILE} must not commit focused or skipped tests`);
+});
+
+test("an allowlisted file may not pass skip around uncalled", async () => {
+  const result = await runChecker(`const park = ${SKIP};\npark("parked", () => {});\n`);
+  expect(result.exitCode).not.toBe(0);
 });

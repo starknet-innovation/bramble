@@ -85,20 +85,21 @@ const run = (command: readonly string[]): string => {
   return result.stdout.toString();
 };
 
-// A 404 is final (the asset is not published); a dropped connection, a 429 or
-// a 5xx is retried after a pause, since GitHub's download host has brief outages.
+// A 404 is final (the asset is not published). A dropped connection, also
+// mid-body, a 429 or a 5xx is retried after a pause, since GitHub's download
+// host has brief outages; anything else fails at once.
 const get = async (url: string): Promise<Uint8Array> => {
   for (let attempt = 1; ; attempt += 1) {
-    const response = await fetch(url, { signal: AbortSignal.timeout(300_000) }).catch(
-      (error: unknown) => (attempt < DOWNLOAD_ATTEMPTS ? undefined : Promise.reject(error)),
-    );
-    if (response?.status === 404) throw new NotPublished(`${url} returned HTTP 404`);
-    if (response?.ok) return new Uint8Array(await response.arrayBuffer());
-    if (
-      response &&
-      (attempt >= DOWNLOAD_ATTEMPTS || (response.status < 500 && response.status !== 429))
-    ) {
-      throw new Error(`${url} returned HTTP ${response.status}`);
+    let status: number | undefined;
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(300_000) });
+      status = response.status;
+      if (status === 404) throw new NotPublished(`${url} returned HTTP 404`);
+      if (!response.ok) throw new Error(`${url} returned HTTP ${status}`);
+      return new Uint8Array(await response.arrayBuffer());
+    } catch (error) {
+      const retryable = status === undefined || status === 429 || status >= 500 || status < 300;
+      if (error instanceof NotPublished || !retryable || attempt >= DOWNLOAD_ATTEMPTS) throw error;
     }
     await Bun.sleep(10_000 * attempt);
   }
