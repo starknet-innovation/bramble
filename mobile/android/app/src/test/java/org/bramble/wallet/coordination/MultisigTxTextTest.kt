@@ -6,6 +6,7 @@ import org.bramble.core.IntentState
 import org.bramble.core.MultisigIntent
 import org.bramble.core.MultisigIntentReview
 import org.bramble.core.MultisigTxFailure
+import org.bramble.core.NostrShareOutcome
 import org.bramble.core.ReviewText
 import org.bramble.core.RiskFlag
 import org.bramble.core.RiskFlagCode
@@ -14,6 +15,7 @@ import org.bramble.core.StaleReason
 import org.bramble.wallet.send.SendCopy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -256,5 +258,17 @@ class MultisigTxTextTest {
         )
         assertEquals(SendCopy.failureIndeterminate, MultisigTxText.failure(MultisigTxFailure.SUBMISSION_INDETERMINATE))
         assertEquals(SendCopy.failureDefault, MultisigTxText.failure(MultisigTxFailure.NODE_ERROR))
+    }
+
+    @Test
+    fun shareResultIsTheExtensions() {
+        assertEquals("Shared securely with 1 co-signer", shareResult(NostrShareOutcome(1u, 2u, 1u)))
+        assertEquals("Shared securely with 3 co-signers", shareResult(NostrShareOutcome(3u, 3u, 3u)))
+        val partial =
+            assertThrows(CoordinationStore.Refusal::class.java) {
+                shareResult(NostrShareOutcome(1u, 1u, 3u))
+            }
+        assertEquals("Reached 1 of 3 co-signers. Share again to retry the remaining delivery.", partial.message)
+        assertEquals(partial.message, describeRefusal(partial))
     }
 }

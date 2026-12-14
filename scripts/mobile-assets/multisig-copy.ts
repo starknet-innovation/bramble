@@ -50,6 +50,8 @@ const SINGLES = [
   "multisig.intents.readyToReview",
   "multisig.intents.invalidSignature",
   "multisig.intents.signatureImported",
+  "multisig.intents.sharedOne",
+  "multisig.intents.sharedMany",
 ] as const;
 
 // `review.multisig.card.signersChanged` → `cardSignersChanged`; `multisig.intents.delete` →

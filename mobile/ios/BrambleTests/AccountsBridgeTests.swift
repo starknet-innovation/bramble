@@ -136,16 +136,24 @@ final class AccountsBridgeTests: XCTestCase {
         XCTAssertTrue(driver.selected.isEmpty, "nothing active, nothing auto-selected")
         let bramble = try XCTUnwrap(driver.candidates.first { $0.family == .openZeppelin })
         XCTAssertTrue(driver.toggle(bramble))
-        let restored = try await driver.restore(on: .sepolia)
+        let restored = try await driver.restore(on: network)
         XCTAssertEqual(restored, 1)
         XCTAssertFalse(try core.recoveryPending())
     }
 
-    /// Cancels the scan (as leaving the screen or locking does) while its first batch is in flight.
-    private struct CancellingTransport: RpcTransport {
-        let cancel: @Sendable () async -> Void
+    /// Cancels the scan (as leaving the screen or locking does) while its first batch is in flight,
+    /// and counts the scan reads it is sent.
+    private final class CancellingTransport: RpcTransport, @unchecked Sendable {
+        private let cancel: @Sendable () async -> Void
+        private let lock = NSLock()
+        private var count = 0
+
+        init(cancel: @escaping @Sendable () async -> Void) { self.cancel = cancel }
+
+        var reads: Int { lock.withLock { count } }
 
         func post(_ body: String, to url: URL, write: Bool) async throws -> String {
+            if !body.contains("starknet_chainId") { lock.withLock { count += 1 } }
             await cancel()
             return try FixtureTransport(state: .unfunded).post(body, to: url, write: write)
         }
@@ -157,11 +165,16 @@ final class AccountsBridgeTests: XCTestCase {
         try core.importWallet(password: "a strong password", phrase: try fixture().mnemonic)
         let network = try XCTUnwrap(supportedNetworks().first { $0.network == .sepolia })
         var driver: RecoveryScanDriver?
-        let transport = CancellingTransport { await MainActor.run { driver?.cancel() } }
+        let transport = CancellingTransport { await MainActor.run { _ = driver?.cancel() } }
+        // The first batch's size; `start` resets the scan before it runs.
+        let batch = try core.recoveryScanNext(network: .sepolia, manualIndex: nil).requests.count
         driver = RecoveryScanDriver(core: core, rpc: RpcClient(transport: transport))
+        // `start` directly, not the driver's task, so only the generation stops it.
         await driver?.start(on: network)
         XCTAssertEqual(driver?.candidates.count, 0, "a cancelled scan does not apply its results")
         XCTAssertEqual(driver?.complete, false)
+        // Had the stopped scan handed its replies to the core, the core would have asked for more.
+        XCTAssertEqual(transport.reads, batch, "a cancelled scan never submits its replies")
     }
 
     @MainActor

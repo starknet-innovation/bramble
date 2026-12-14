@@ -181,6 +181,12 @@ struct IntentCard: View {
                 style: .pill(action == .copyPackage ? .primary : .secondary)
             )
         }
+        // Only while collecting against a fresh read of the signers, as the extension's card.
+        if intent.state == .collecting, reviewed, SignerCheck(review) == .match {
+            PillButton(MultisigCopy.actionShareSecurely, kind: .secondary, icon: .send, busy: busy) {
+                run { try await store.coordination.share(intent) }
+            }
+        }
     }
 
     /// The exact identity and calls, the decoded signer change, then "Delete saved transaction".

@@ -120,4 +120,233 @@ final class DeployFlowModelTests: XCTestCase {
         XCTAssertEqual(model.receipt.title, SendCopy.deploySubmittedTitle)
         XCTAssertNil(model.receipt.message)
     }
+
+    // MARK: Sponsored deploy (A17)
+
+    private func sponsoredModel(
+        _ offer: any SponsoredDeploymentProtocol,
+        http: any PortfolioTransport = RecordingHttp(),
+        deployed: @escaping () async -> Bool = { true }
+    ) throws -> DeployFlowModel {
+        try DeployFlowModel(
+            core: core,
+            network: sepolia(),
+            account: ozRecord(core, .sepolia),
+            transport: node,
+            sponsorship: .init(offer: { _ in offer }, http: http, deployed: deployed)
+        )
+    }
+
+    /// The real core's offer for the account, with `strk` as its last STRK read.
+    private func coreModel(strk: String?, http: RecordingHttp) throws -> DeployFlowModel {
+        let wallet = try core
+        let offer: (TransferPlan) -> any SponsoredDeploymentProtocol = { plan in
+            wallet.deploySponsorship(plan: plan, strkBalance: strk, nowUnixMs: Self.offerClockMs)
+        }
+        return try DeployFlowModel(
+            core: wallet,
+            network: sepolia(),
+            account: ozRecord(wallet, .sepolia),
+            transport: node,
+            sponsorship: .init(offer: offer, http: http) { false }
+        )
+    }
+
+    /// The wall clock the offers are asked at.
+    private static let offerClockMs: UInt64 = 1_700_000_000_000
+
+    func testAFundedAccountNeverAsksTheSponsor() async throws {
+        let http = RecordingHttp()
+        let model = try coreModel(strk: "1000000000000000000000", http: http)
+        await model.quote()
+        XCTAssertEqual(model.stage, .quoted)
+        XCTAssertNil(model.sponsor)
+        XCTAssertEqual(model.costLine?.hasPrefix(SendCopy.maximumFeePrefix), true)
+        XCTAssertTrue(http.requested.isEmpty, "a funded account never calls the gateway")
+    }
+
+    func testAnUnreadBalanceOffersNothing() async throws {
+        let http = RecordingHttp()
+        let model = try coreModel(strk: nil, http: http)
+        await model.quote()
+        XCTAssertEqual(model.stage, .quoted)
+        XCTAssertTrue(http.requested.isEmpty)
+    }
+
+    func testAnEmptyAccountAsksOnlyTheSponsorsRouteAndFallsBackWhenItDoesNotAnswer() async throws {
+        let http = RecordingHttp()
+        let model = try coreModel(strk: "0", http: http)
+        await model.quote()
+        XCTAssertEqual(http.requested.count, 1)
+        XCTAssertTrue(http.requested.allSatisfy { SponsoredDeployDriving.allowed($0) })
+        XCTAssertEqual(model.stage, .quoted, "no answer is no offer: the self-paid fee stands")
+        XCTAssertNil(model.sponsor)
+    }
+
+    func testTheSponsorsRouteIsTheOnlyPlaceARequestMayGo() {
+        XCTAssertTrue(SponsoredDeployDriving.allowed("https://wallet.nodes.starknet.org/api/sponsored-deploy/sepolia"))
+        for url in [
+            "http://wallet.nodes.starknet.org/api/sponsored-deploy/sepolia",
+            "https://wallet.nodes.starknet.org/api/sponsored-shield/sepolia",
+            "https://wallet.nodes.starknet.org.evil.example/api/sponsored-deploy/sepolia",
+            "https://wallet.nodes.starknet.org/api/sponsored-deploy/../x",
+            "https://wallet.nodes.starknet.org/api/sponsored-deploy/sepolia?x=1"
+        ] {
+            XCTAssertFalse(SponsoredDeployDriving.allowed(url), url)
+        }
+    }
+
+    func testAnOfferedDeploymentIsTheSponsorsAndNothingIsSigned() async throws {
+        let offer = ScriptedOffer([
+            .offer(sponsorship: .available, sponsor: "Starknet Foundation"),
+            .http(request: ScriptedOffer.request),
+            .submitted(transactionHash: "0x123")
+        ])
+        let model = try sponsoredModel(offer)
+        await model.quote()
+        XCTAssertEqual(model.sponsor, "Starknet Foundation")
+        XCTAssertEqual(model.costLine, "Network fee: paid by the Starknet Foundation")
+
+        await model.deploy()
+        XCTAssertEqual(model.hash, "0x123")
+        XCTAssertEqual(model.stage, .confirmed, "the account reads deployed")
+        XCTAssertFalse(node.posts.contains(where: \.write), "the sponsor broadcasts, not the wallet")
+        guard case .confirm = offer.replies.dropFirst().first else {
+            XCTFail("Deploy confirms the offer")
+            return
+        }
+        XCTAssertEqual(offer.cancels, 0)
+    }
+
+    func testADeclineFallsBackToTheSelfPaidQuote() async throws {
+        let offer = ScriptedOffer([
+            .offer(sponsorship: .available, sponsor: "Starknet Foundation"),
+            .declined
+        ])
+        let model = try sponsoredModel(offer)
+        await model.quote()
+        await model.deploy()
+        XCTAssertEqual(model.stage, .quoted)
+        XCTAssertNil(model.sponsor)
+        XCTAssertEqual(model.costLine?.hasPrefix(SendCopy.maximumFeePrefix), true)
+        XCTAssertFalse(node.posts.contains(where: \.write))
+
+        await model.deploy()
+        XCTAssertEqual(node.posts.filter(\.write).map(\.method), ["starknet_addDeployAccountTransaction"])
+    }
+
+    func testALostReplyHoldsTheScreen() async throws {
+        let offer = ScriptedOffer([
+            .offer(sponsorship: .available, sponsor: "Starknet Foundation"),
+            .outcomeUnknown(transactionHash: nil)
+        ])
+        let model = try sponsoredModel(offer)
+        await model.quote()
+        await model.deploy()
+        XCTAssertEqual(model.stage, .held)
+        XCTAssertEqual(model.status, SendCopy.failureDeploymentInProgress)
+        XCTAssertNil(model.costLine, "no Cost box while held")
+        await model.deploy()
+        XCTAssertEqual(model.stage, .held, "nothing to press while held")
+        XCTAssertFalse(node.posts.contains(where: \.write))
+        model.close()
+    }
+
+    func testAnUnknownDeploymentStatusReadsTheCoresSentence() async throws {
+        let unknown = "Couldn't confirm whether this account is deployed. Check your connection and try again."
+        let offer = ScriptedOffer([
+            .offer(sponsorship: .available, sponsor: "Starknet Foundation"),
+            .failed(message: unknown)
+        ])
+        let model = try sponsoredModel(offer)
+        await model.quote()
+        await model.deploy()
+        XCTAssertEqual(model.stage, .failed)
+        XCTAssertEqual(model.status, unknown)
+    }
+
+    func testAHeldAttemptOffersNoDeploy() async throws {
+        let model = try sponsoredModel(ScriptedOffer([.offer(sponsorship: .held, sponsor: "Starknet Foundation")]))
+        await model.quote()
+        XCTAssertEqual(model.stage, .held)
+        XCTAssertNil(model.fee)
+        model.close()
+    }
+
+    func testLeavingDuringASponsoredSubmissionDoesNotCancelIt() async throws {
+        let offer = ScriptedOffer([
+            .offer(sponsorship: .available, sponsor: "Starknet Foundation"),
+            .http(request: ScriptedOffer.request),
+            .submitted(transactionHash: "0x123")
+        ])
+        let http = RecordingHttp()
+        let model = try sponsoredModel(offer, http: http)
+        await model.quote()
+        let sent = expectation(description: "the relay request is out")
+        http.hold { sent.fulfill() }
+        let press = Task { await model.deploy() }
+        await fulfillment(of: [sent], timeout: 5)
+        model.close()
+        XCTAssertEqual(offer.cancels, 0, "leaving must not cancel a submission in flight")
+        http.release()
+        await press.value
+        XCTAssertEqual(offer.cancels, 0)
+        XCTAssertEqual(offer.replies.count, 3, "the submission ran to the core's answer")
+    }
+}
+
+/// A sponsored offer that answers each `advance` from a script and counts cancels.
+final class ScriptedOffer: SponsoredDeploymentProtocol, @unchecked Sendable {
+    /// The bounds of the scripted relay request.
+    private static let maxBodyBytes: UInt64 = 1_024
+    private static let deadlineMs: UInt64 = 1_000
+    static let request = HttpRequest(
+        method: .post,
+        url: SponsoredDeployDriving.route + "sepolia",
+        headers: [],
+        body: "{}",
+        maxBodyBytes: maxBodyBytes,
+        deadlineMs: deadlineMs
+    )
+    private var steps: [SponsoredDeployStep]
+    private(set) var replies: [SponsoredDeployReply] = []
+    private(set) var cancels = 0
+
+    init(_ steps: [SponsoredDeployStep]) { self.steps = steps }
+
+    func advance(reply: SponsoredDeployReply) -> SponsoredDeployStep {
+        replies.append(reply)
+        return steps.isEmpty ? .failed(message: "unexpected reply") : steps.removeFirst()
+    }
+
+    func cancel() { cancels += 1 }
+}
+
+/// Records the sponsor's requests and answers none; `hold` parks the next one until `release`.
+final class RecordingHttp: PortfolioTransport, @unchecked Sendable {
+    private let lock = NSLock()
+    private var urls: [String] = []
+    private var parked: (() -> Void)?
+    private var gate: CheckedContinuation<Void, Never>?
+
+    var requested: [String] { lock.withLock { urls } }
+
+    func hold(_ entered: @escaping () -> Void) { lock.withLock { parked = entered } }
+
+    func release() { lock.withLock { gate }?.resume() }
+
+    func perform(_ request: HttpRequest) async -> HttpOutcome {
+        let entered = lock.withLock {
+            urls.append(request.url)
+            defer { parked = nil }
+            return parked
+        }
+        if let entered {
+            await withCheckedContinuation { continuation in
+                lock.withLock { gate = continuation }
+                entered()
+            }
+        }
+        return .unanswered
+    }
 }

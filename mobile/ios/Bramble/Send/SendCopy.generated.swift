@@ -142,6 +142,8 @@ enum SendCopy {
     static let payUpTo = "Pay up to {amount} {token}"
     static let feeMoved = "The fee changed while you were reviewing. Check it and submit again."
     static let statusUnknownTitle = "Status unknown"
+    static let deploySponsored = "Network fee: paid by the {sponsor}"
+    static let deployFailed = "Deployment failed"
     static let failureDeploymentInProgress = "Deploying your account. This can take a few minutes."
     static let failureMultisigAuthorityChanged = "This multisig changed since this request was reviewed."
 }

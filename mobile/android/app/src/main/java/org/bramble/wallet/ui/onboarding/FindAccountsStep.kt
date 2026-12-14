@@ -10,6 +10,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -25,6 +26,7 @@ import org.bramble.core.InternalException
 import org.bramble.core.RecoveryCandidate
 import org.bramble.core.recoveryLimits
 import org.bramble.wallet.RecoveryScanDriver
+import org.bramble.wallet.RestoreInterrupted
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleField
 import org.bramble.wallet.design.BrambleIconName
@@ -40,6 +42,7 @@ import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.recoveryFailure
 import org.bramble.wallet.restoreRecoveredAccounts
 
 /** The three families in the extension's order, with their disclosure titles. */
@@ -71,7 +74,7 @@ fun FindAccountsStep(
     val driver = remember { RecoveryScanDriver(store.walletCore, store.recoveryTransport) }
     var result by remember { mutableStateOf<String?>(null) }
     var restoring by remember { mutableStateOf(false) }
-    LaunchedEffect(Unit) { driver.start(store.networkInfo) }
+    LaunchedEffect(Unit) { driver.run(scope, store.networkInfo) }
     DisposableEffect(Unit) { onDispose { driver.cancel() } }
 
     OnboardingStep(
@@ -84,9 +87,7 @@ fun FindAccountsStep(
             ),
         content = {
             Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
-                ScanStatus(store, driver) { scope.launch { driver.start(store.networkInfo) } }
-                FAMILIES.forEach { (family, title) -> FamilyDisclosure(store, driver, family, title) }
-                ManualIndex(store, driver)
+                RecoveryScanFields(store, driver)
                 StatusLine(result)
             }
         },
@@ -94,16 +95,19 @@ fun FindAccountsStep(
             PillButton(
                 "Restore selected accounts",
                 busy = restoring,
-                enabled = driver.selected.isNotEmpty() && !driver.scanning,
+                enabled = driver.selected.isNotEmpty() && !driver.scanning && !driver.finding,
             ) {
                 restoring = true
                 result = "Restoring the selected accounts into your encrypted vault…"
                 // The vault write runs off-main. Resume its store updates and navigation on Main,
                 // including when instrumentation replaces the composition dispatcher.
                 scope.launch(Dispatchers.Main) {
-                    restoreSelected(store, driver, done) {
-                        result = "Account recovery failed"
-                        store.showToast("Account recovery failed")
+                    try {
+                        restoreSelected(store, driver, done) { message ->
+                            result = message
+                            store.showToast(message)
+                        }
+                    } finally {
                         restoring = false
                     }
                 }
@@ -113,25 +117,103 @@ fun FindAccountsStep(
 }
 
 /**
- * Restores the checked rows, then [done]. A refusal from the core (or a Rust panic) runs [failed]
- * instead, which shows fixed copy rather than the core's detail; cancellation propagates.
+ * Restores the checked rows, then [done]. A refusal from the core runs [failed] with it in the
+ * reader's words ([recoveryFailure]); a Rust panic or an interrupted write ([RestoreInterrupted])
+ * with the fixed line. Cancellation propagates.
  */
 private suspend fun restoreSelected(
     store: WalletStore,
     driver: RecoveryScanDriver,
     done: () -> Unit,
-    failed: () -> Unit,
+    failed: (String) -> Unit,
 ) {
     try {
-        val count = store.restoreRecoveredAccounts(driver.selections)
-        store.showNotice("$count account${if (count == 1) "" else "s"} restored")
+        val count =
+            driver.restore(
+                store.networkInfo,
+            ) { network, picks -> store.restoreRecoveredAccounts(picks, network) }
+        store.showNotice(restoredNotice(count))
         done()
     } catch (cancelled: CancellationException) {
         throw cancelled
-    } catch (ignored: CoreException) {
-        failed()
+    } catch (refused: CoreException) {
+        failed(recoveryFailure(refused, RECOVERY_FAILED))
     } catch (ignored: InternalException) {
-        failed()
+        failed(RECOVERY_FAILED)
+    } catch (ignored: RestoreInterrupted) {
+        failed(RECOVERY_FAILED)
+    }
+}
+
+/** The write's fallback line, first run's and "Find my other accounts"' alike. */
+internal const val RECOVERY_FAILED = "Account recovery failed"
+
+/** The toast after a write: "1 account restored", "3 accounts restored". */
+internal fun restoredNotice(count: Int): String = "$count account${if (count == 1) "" else "s"} restored"
+
+/**
+ * The scan fields first run and "Find my other accounts" share (`recovery-account-ui.ts`): the
+ * status with its retry, the three family groups, the address finder, and the advanced manual
+ * index.
+ */
+@Composable
+internal fun RecoveryScanFields(
+    store: WalletStore,
+    driver: RecoveryScanDriver,
+) {
+    val scope = rememberCoroutineScope()
+    ScanStatus(store, driver) { driver.run(scope, store.networkInfo) }
+    FAMILIES.forEach { (family, title) -> FamilyDisclosure(store, driver, family, title) }
+    // A restart clears the pasted text and its line (`addressFinder.reset()`).
+    key(driver.generation) { AddressFinder(store, driver) }
+    ManualIndex(store, driver)
+}
+
+/** The longest text the finder takes (the extension's `maxlength`). */
+private const val ADDRESS_MAX_LENGTH = 200
+
+/**
+ * "Can't find it? Paste the account address" (`address-finder-view.ts`, `recovery-address-ui.ts`),
+ * twin of the iOS `AddressFinder`: the core looks the address up and proves this wallet's phrase
+ * controls it; a match joins its family's group, which opens. Addresses only: an explorer link
+ * reads as not an address (the core has no export that reads one yet), so the field is labelled
+ * "Account address".
+ */
+@Composable
+private fun AddressFinder(
+    store: WalletStore,
+    driver: RecoveryScanDriver,
+) {
+    val skin = LocalSkin.current
+    val scope = rememberCoroutineScope()
+    var open by remember { mutableStateOf(false) }
+    var pasted by remember { mutableStateOf("") }
+    var line by remember { mutableStateOf<String?>(null) }
+
+    fun find() {
+        if (driver.scanning || driver.finding || driver.restoring) return
+        line = null
+        scope.launch { line = driver.find(pasted, store.networkInfo).ifEmpty { null } }
+    }
+    Disclosure("Can't find it? Paste the account address", open = open, onToggle = { open = !open }) {
+        BrambleField(
+            label = "Account address",
+            placeholder = "0x…",
+            value = pasted,
+            onValueChange = { pasted = it.take(ADDRESS_MAX_LENGTH) },
+            modifier = Modifier.fillMaxWidth(),
+            kind = SecretKind.ADDRESS,
+            onSubmit = ::find,
+        )
+        Text("On ${store.networkInfo.name}", color = skin.muted, style = textStyle(BrambleTypeScale.caption))
+        PillButton(
+            "Find account",
+            kind = PillKind.SECONDARY,
+            busy = driver.finding,
+            enabled = !driver.scanning && !driver.finding && !driver.restoring,
+            onClick = ::find,
+        )
+        StatusLine(if (driver.finding) "Checking this account. This can take a few seconds." else line)
     }
 }
 
@@ -151,7 +233,7 @@ private fun ScanStatus(
             BrambleIconName.REFRESH,
             "Retry account search",
             tint = skin.muted,
-            enabled = !driver.scanning,
+            enabled = !driver.scanning && !driver.restoring,
             onClick = retry,
         )
     }
@@ -172,6 +254,7 @@ private fun FamilyDisclosure(
 ) {
     val rows = driver.candidates.filter { it.family == family }.sortedBy { it.accountIndex }
     val detected = rows.count { it.deployed || it.funded }
+    val foundHere = driver.found.count { it.family == family }
     var open by remember { mutableStateOf(false) }
     var autoOpened by remember { mutableStateOf(false) }
     LaunchedEffect(detected) {
@@ -180,6 +263,8 @@ private fun FamilyDisclosure(
             open = true
         }
     }
+    // A row found by its pasted address opens its group, as the extension's `addFound` does.
+    LaunchedEffect(foundHere) { if (foundHere > 0) open = true }
     Disclosure(
         title,
         open = open,
@@ -234,12 +319,16 @@ private fun ManualIndex(
             modifier = Modifier.fillMaxWidth(),
             kind = SecretKind.AMOUNT,
         )
-        PillButton("Check this index", kind = PillKind.SECONDARY, enabled = !driver.scanning) {
+        PillButton(
+            "Check this index",
+            kind = PillKind.SECONDARY,
+            enabled = !driver.scanning && !driver.restoring,
+        ) {
             val index = manual.toUIntOrNull()
             if (index == null || index > recoveryLimits().maxIndex) {
                 store.showToast("Enter a valid non-negative account index")
             } else {
-                scope.launch { driver.scan(store.networkInfo, index) }
+                driver.run(scope, store.networkInfo, index)
             }
         }
     }

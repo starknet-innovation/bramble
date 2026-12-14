@@ -48,6 +48,8 @@ object MultisigCopy {
     const val intentsFeeUpdatedReady = "Fee updated. Ready to review."
     const val intentsInvalidSignature = "That signature isn't valid"
     const val intentsReadyToReview = "Ready to review."
+    const val intentsSharedMany = "Shared securely with {count} co-signers"
+    const val intentsSharedOne = "Shared securely with {count} co-signer"
     const val intentsSignatureImported = "Signature verified and imported"
     const val intentsTapAgain = "Tap again to delete"
     const val noteAlreadySigned = "This wallet has already signed. Share the package to collect the remaining signature."

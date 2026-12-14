@@ -84,6 +84,12 @@ extension WalletStore {
         (try? core.hasRecoveryPhrase()) ?? true
     }
 
+    /// Whether "Find my other accounts" is offered: a wallet with a phrase that has finished
+    /// first-run recovery. Unlike `hasRecoveryPhrase`, a failed read hides it.
+    var canFindOwnAccounts: Bool {
+        (try? core.hasRecoveryPhrase()) == true && (try? core.recoveryPending()) == false
+    }
+
     /// Addresses on the selected network, so the picker shows which accounts are already here.
     var heldAddresses: Set<String> {
         Set(records.map(\.address))

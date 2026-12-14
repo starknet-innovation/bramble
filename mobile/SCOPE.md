@@ -147,6 +147,17 @@ deployment plans, activity, shared-account signers, and private-balance reads
 (`sign_hash(index)` is removed and `tests/ffi_surface.rs` forbids index-based signing or planning
 exports). Ready accounts send and deploy with the extension's `argent-signer-array`
 authorization (`docs/accounts.md` §2.7a). Not yet: private-key import and Braavos signing.
+"Find my other accounts" (A15a) rescans the held phrase from Add account → Import an existing
+account and adds picks with `importOwnAccounts` (`docs/accounts.md` §2.3). Both scans also find
+an account by its pasted address (A15b/c, `AddressLookup`; `docs/accounts.md` §3.3).
+**Key-custody change (A15b/c):** the host used to supply only coordinates, never an address. It
+now passes an address in a selection, only for a row the core found by that address in this
+session, after looking it up again just before the write; the core accepts it only against that
+fresh proof. Needs a second key-custody review.
+**Departure (A15b):** the extension's finder also reads an explorer link; mobile accepts an
+address only, and a link reads "That doesn't look like a Starknet address." The field says
+"Account address" rather than "Address or explorer link". Follow-up: wallet-core to export a pure
+`read_pasted_address` so both apps read links as the extension does.
 
 **Phase 1 — sendable wallet.**
 1. Android build and tests: NDK build via `build-core-android.sh`, `:app:assembleDebug`, the JVM
@@ -163,6 +174,8 @@ authorization (`docs/accounts.md` §2.7a). Not yet: private-key import and Braav
 2. Transactions in the core — **done** (`docs/transactions.md`). ERC-20 transfer via a core-owned
    `TransferPlan` bound to the session generation (`lock_epoch`), automatic OZ deployment, a
    standalone Deploy flow, and the extension's review, fixture-checked against the extension.
+   The Deploy screen also offers the core's sponsored deployment (`deploySponsorship`, A17) when
+   the account's STRK is short of the fee (`docs/gasless.md`, "Sponsored deploy").
 3. Biometric unlock, persisted back-off and idle lock — **done** (`docs/vault-security.md`;
    decisions D1–D6 open there).
 4. CI job for `cargo test --locked`, clippy, `cargo deny`, and the iOS unit suite. **Open.**
@@ -195,6 +208,7 @@ authorization (`docs/accounts.md` §2.7a). Not yet: private-key import and Braav
   accounts, and a silent refresh against the chain whenever one opens). Deleting a wallet
   removes contacts, shared accounts and coordination state; a new wallet clears leftovers.
   Deferred: deploying the multisig, intent import/signing/submission, `SignerLinked` discovery.
+  A collecting intent can be shared securely with the saved co-signers over the relays (A6).
 - *In-app browser and dApp connect (P16)* (`docs/portfolio-activity.md` T5). Sites connect
   through wallet-core's `DappSession` cards; Settings › Connected sites (wallet-core A9) lists every
   connected site with the accounts it was given and disconnects one account or the whole site, and

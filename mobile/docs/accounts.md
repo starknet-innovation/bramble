@@ -72,6 +72,7 @@ the difference with **Decision**.
 | Regular account: "Create the next account from this wallet's recovery phrase." | **Yes.** OZ at `next_account_index(network)`, set active, toast "Account added". |
 | Ledger account / Restore a Ready Ledger account | Over Bluetooth (P8): Bramble's scheme as Bramble and Argent accounts; Ready's as Argent (the core refuses Braavos). |
 | Multisig account | Slot left for the nostr-multisig workstream; hidden here. |
+| Import an existing account → Find my other accounts | **Yes** (A15a, wallet-core `importOwnAccounts`; `FindAccountsView.swift`, `FindAccountsScreen.kt`): first option, "Search this wallet for accounts it does not list yet." Shown only when the wallet has a phrase and is not in first-run recovery (a Ledger-only wallet never sees it). "Search for accounts" reveals first run's scan fields (`RecoveryScanFields`): rows already in the wallet read "Already in this wallet" and cannot be picked. "Add selected accounts" writes the picks in one vault write, makes the first active and toasts "{count} account(s) restored"; a refusal shows through `FriendlyError` with "Account recovery failed" as the fallback. The core's scan is reset on opening and leaving the screen and on a network switch, which restarts an open search. The extension's "there is nothing to type here" hint is left out (`COPY_STYLE.md` rule 4); its scope note stays. |
 | Import an existing account → Private key | **Yes** (wallet-core P3, `importPrivateKey`): "Import private key", Bramble (OpenZeppelin) only, set active, toast "Account imported". No Ready contract choice and no salt: the core imports neither. The onboarding "Private key" option stays disabled, since the core cannot create a wallet from a key alone. |
 | Import an existing account → Recovery phrase | Out of scope: needs multi-seed vaults (`seedId`). |
 
@@ -434,14 +435,20 @@ batch. The scan cache is keyed by (fingerprint = OZ index-0 address, network) as
 - writes all records in one atomic vault write, sets the first as active and clears
   `recovery_pending`.
 
-**The host never supplies an address or public key that the core then persists.**
+**The host never supplies a public key, and supplies an address only for a pick found by address
+(A15b/c, next paragraph).** This reverses the earlier rule ("the host supplies coordinates, never an
+address"); it is recorded in SCOPE.md and needs a key-custody review.
+
+**Find by address (A15b/c)** is described, with the host rules a reviewer checks, in
+[accounts-verification.md §12](accounts-verification.md#12-find-by-address-a15bc).
 
 ### 3.4 What never crosses the boundary
 
 - Outbound, never: private keys, the phrase (except SCOPE's two existing paths), the BIP-39
   passphrase, the vault key, the scan's derived keys, the imported private key.
-- Inbound, never: addresses or public keys to be stored, class hashes outside the generated table,
-  or an account "index" for an imported key.
+- Inbound, never: public keys to be stored, class hashes outside the generated table, or an
+  account "index" for an imported key. An address to be stored only as a pick by address that the
+  core proved in this session (accounts-verification.md §12).
 - Phase B adds exactly one new *inbound* secret: the typed private key, consumed once into
   `SecretFelt` and sealed. It is never returned and never echoed in errors.
 - Errors stay input-free: labels and group names never appear in `CoreError` text.

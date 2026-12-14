@@ -1,10 +1,12 @@
 import SwiftUI
 
-/// `importAccountChooser`: the second stage of "Import an existing account". Mobile imports a
+/// `importAccountChooser`: the second stage of "Import an existing account". Mobile finds this
+/// wallet's other accounts (only when `findAccounts` is given: a wallet with a phrase), imports a
 /// private key or a Ready Ledger account; another recovery phrase is shown as coming, as
-/// onboarding shows what it lacks. "Find my other accounts" is left out.
+/// onboarding shows what it lacks.
 struct ImportAccountChooser: View {
     let back: () -> Void
+    var findAccounts: (() -> Void)?
     let importKey: () -> Void
     let readyLedger: () -> Void
 
@@ -12,6 +14,14 @@ struct ImportAccountChooser: View {
         VStack(alignment: .leading, spacing: BrambleMetrics.Drawer.gap) {
             FlowHeader(title: "Import an existing account", back: back)
             VStack(spacing: BrambleMetrics.Onboarding.fieldsGap) {
+                if let findAccounts {
+                    OptionCard(
+                        icon: .users,
+                        title: "Find my other accounts",
+                        detail: "Search this wallet for accounts it does not list yet.",
+                        action: findAccounts
+                    )
+                }
                 OptionCard(icon: .book, title: "Recovery phrase", detail: "Coming to Bramble mobile.") {
                     // No action: another wallet's phrase is not offered yet, and the card is disabled.
                 }
