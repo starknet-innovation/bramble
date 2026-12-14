@@ -39,6 +39,7 @@ extension WalletStore {
         portfolio.lock()
         network = active.network
         deployment = .unknown
+        signability = nil
         await reloadAccounts()
         scheduleIdleLock()
         await refreshBalances(reset: true)

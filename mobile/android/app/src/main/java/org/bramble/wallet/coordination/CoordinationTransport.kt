@@ -17,6 +17,11 @@ import org.bramble.core.NetworkInfo
 import org.bramble.core.NostrSyncPlan
 import org.bramble.core.RelayPolicy
 import org.bramble.core.RelayStep
+import org.bramble.core.SendException
+import org.bramble.core.Signability
+import org.bramble.core.WalletCore
+import org.bramble.core.rpcChainIdRequest
+import org.bramble.core.rpcVerifyChainId
 import org.bramble.wallet.RpcClient
 import java.net.URL
 import java.util.concurrent.TimeUnit
@@ -88,6 +93,39 @@ internal fun readClassDeclared(
         read.declared()?.let { return it }
     }
     return null
+}
+
+/**
+ * Blocking: Home's read-only verdict for the vault account [accountId] (`accountSignability`), read
+ * on the first of [info]'s endpoints that proves the chain. Advisory and fail-open, as the
+ * extension's: null when the account is unknown, the wallet is locked, or no endpoint proves the
+ * chain (Home then shows no flag); a failed read inside the core answers "signs". The send plan
+ * enforces.
+ */
+internal fun readSignability(
+    core: WalletCore,
+    accountId: String,
+    info: NetworkInfo,
+    post: ChainPost,
+): Signability? {
+    val endpoint =
+        info.rpcUrls.map(::URL).firstOrNull { url ->
+            runCatching {
+                rpcVerifyChainId(post.post(url, rpcChainIdRequest(0u), RpcClient.MAX_RESPONSE_BYTES), 0u, info.network)
+            }.getOrDefault(false)
+        }
+    // Locked, or an account the vault does not hold: no flag.
+    val read =
+        endpoint?.let {
+            try {
+                core.accountSignability(accountId)
+            } catch (ignored: SendException) {
+                null
+            }
+        }
+    if (endpoint == null || read == null) return null
+    drive(post, endpoint, { read.nextRequest() }, read::acceptResponse, read::transportFailed)
+    return read.verdict()
 }
 
 /**

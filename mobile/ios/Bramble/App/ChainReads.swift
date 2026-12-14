@@ -55,6 +55,26 @@ enum ChainReads {
         return .unverified
     }
 
+    /// Home's read-only verdict for the vault account `accountId` (`core.accountSignability`), read
+    /// on the first endpoint that proves the chain. Advisory and fail-open, as the extension's: nil
+    /// when the account is unknown, the wallet is locked, or no endpoint proves the chain (Home then
+    /// shows no flag); a failed read inside the core answers "signs". The send plan enforces.
+    static func signability(
+        core: WalletCore,
+        accountId: String,
+        on network: NetworkInfo,
+        via transport: RpcTransport
+    ) async -> Signability? {
+        for url in network.rpcUrls.compactMap(URL.init(string:)) {
+            guard let chain = try? await transport.post(rpcChainIdRequest(id: 0), to: url, write: false),
+                  (try? rpcVerifyChainId(body: chain, id: 0, network: network.network)) == true else { continue }
+            guard let read = try? core.accountSignability(accountId: accountId) else { return nil }
+            await run(read, at: url, via: transport)
+            return read.verdict()
+        }
+        return nil
+    }
+
     /// Posts each request `read` plans to `url` until it has none; a transport failure is reported
     /// to the read, never thrown.
     private static func run(_ read: some ChainRead, at url: URL, via transport: RpcTransport) async {
@@ -84,6 +104,7 @@ protocol ChainRead {
 extension MultisigAuthorityRead: ChainRead {}
 extension MultisigStateRead: ChainRead {}
 extension ClassDeclaredRead: ChainRead {}
+extension AccountSignabilityRead: ChainRead {}
 
 /// What the chain said about a pinned class hash.
 enum ClassDeclaration: Equatable {

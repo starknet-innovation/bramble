@@ -37,6 +37,7 @@ import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.hiddenRecords
+import org.bramble.wallet.readOnly
 import org.bramble.wallet.setHidden
 import org.bramble.wallet.unusableAccounts
 import org.bramble.wallet.unusableReasonText
@@ -138,6 +139,7 @@ internal fun ReadyKeyNoticeCard(
             )
         }
         Text(ReadyKeyNotice.BODY, color = skin.muted, style = textStyle(BrambleTypeScale.caption))
-        PillButton(ReadyKeyNotice.MOVE_FUNDS, kind = PillKind.SECONDARY, onClick = moveFunds)
+        // `canMoveFunds`: no Move funds while the account is read-only.
+        if (!store.readOnly) PillButton(ReadyKeyNotice.MOVE_FUNDS, kind = PillKind.SECONDARY, onClick = moveFunds)
     }
 }

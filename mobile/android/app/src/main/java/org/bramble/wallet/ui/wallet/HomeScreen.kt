@@ -36,7 +36,9 @@ import org.bramble.wallet.design.MenuRow
 import org.bramble.wallet.design.fillPress
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.nft.nftsVisible
+import org.bramble.wallet.readOnly
 import org.bramble.wallet.refreshBalances
+import org.bramble.wallet.shieldReadOnly
 import org.bramble.wallet.staking.StakingCopy
 import org.bramble.wallet.stakingAvailable
 import org.bramble.wallet.strkFunded
@@ -44,9 +46,12 @@ import org.bramble.wallet.strkFunded
 /**
  * `homeView()` from `portfolio/home-view.ts`, port of the iOS `HomeView`: hero total, the four
  * major actions (Send opens `SendScreen` for an OpenZeppelin account only), and the token list,
- * all from the portfolio store (prices, tracked tokens, the one balance read). Home no longer
- * flags an undeployed account: the first send deploys it, and Settings' "This account" offers the
- * Deploy account screen. The Shield gate takes the core's judgement of the account's deployment.
+ * all from the portfolio store (prices, tracked tokens, the one balance read), the read-only flag
+ * and its recovery action ([RecoveryNoticeCard], `readOnlyNotice`), and the pre-fix Ready key
+ * notice. A read-only account greys Send and Swap, and Shield unless it is an undeployed Braavos
+ * account. Home flags an undeployed account only when it is a Braavos one ("Not deployed"); any
+ * other's first send deploys it, and Settings' "This account" offers the Deploy account screen.
+ * The Shield gate takes the core's judgement of the account's deployment.
  */
 @Composable
 fun HomeScreen(
@@ -61,6 +66,7 @@ fun HomeScreen(
                 .PortfolioHeroSection(store.portfolio)
             org.bramble.wallet.privacy
                 .ShieldedHeroLabel(store)
+            RecoveryNoticeCard(store)
             ReadyKeyNoticeCard(store, moveFunds = actions.send)
         }
         ActionRow(store, actions)
@@ -107,7 +113,8 @@ fun HomeScreen(
 
 /**
  * `.action-row`: Send, Swap, Receive and Shield, four across or two by two ([HomeActionLayout]);
- * Send and Swap need an unlocked account.
+ * Send and Swap need an unlocked account that is not read-only; Shield is greyed for a read-only
+ * one too, unless it is an undeployed Braavos account.
  */
 @Composable
 private fun ActionRow(
@@ -116,7 +123,7 @@ private fun ActionRow(
 ) {
     HomeActionLayout {
         val active = store.activeRecord
-        ActionTile("Send", BrambleIconName.SEND, enabled = active != null) {
+        ActionTile("Send", BrambleIconName.SEND, enabled = active != null && !store.readOnly) {
             actions.send()
         }
         // Hidden while the remote `swap.enabled` kill switch is on for this network.
@@ -124,7 +131,7 @@ private fun ActionRow(
             ActionTile(
                 org.bramble.wallet.swap.SwapCopy.homeAction,
                 BrambleIconName.SWAP,
-                enabled = active != null,
+                enabled = active != null && !store.readOnly,
                 onClick = actions.swap,
             )
         }
@@ -136,6 +143,7 @@ private fun ActionRow(
                 store.strkFunded,
                 store.privacy.reading,
             ),
+            readOnly = store.shieldReadOnly,
             journey = actions.privacy,
         )
     }

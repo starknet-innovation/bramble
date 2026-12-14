@@ -14,9 +14,11 @@ struct ShieldActionTile: View {
 
     var body: some View {
         let tile = store.shieldTileState
+        // A read-only account greys it and says so (`shell.tile.shieldReadOnly`).
+        let readOnly = store.shieldReadOnly
         ActionTile(title: tile.copy.label, icon: .shield, action: journey)
-            .disabled(tile == .noStrkToken || store.account == nil)
-            .accessibilityLabel(tile.copy.accessibility)
+            .disabled(tile == .noStrkToken || store.account == nil || readOnly)
+            .accessibilityLabel(readOnly ? RecoveryCopy.shieldReadOnly : tile.copy.accessibility)
     }
 }
 
