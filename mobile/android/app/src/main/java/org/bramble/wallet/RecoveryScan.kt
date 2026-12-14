@@ -16,8 +16,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
-import org.bramble.core.AccountFamily
 import org.bramble.core.CoreException
+import org.bramble.core.InternalException
 import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
 import org.bramble.core.RecoveryCandidate
@@ -145,13 +145,44 @@ private const val MAX_IN_FLIGHT = 4
  * keeps the candidates, the status line, and the person's picks (bounded by the core's
  * `maxSelections`). Main-thread state; the core derives every address and judges every reply, and
  * a [cancel] or restart drops any result still in flight.
+ *
+ * **Addresses (A15b/c; key custody).** A pick carries `(family, index, class, ladder)` and, only for
+ * a row the core found by its pasted address, that address: [selectionFor] is the one place a
+ * selection is built, and only a `byAddress` row from `AddressLookup.submit` in this driver's
+ * current generation is in [found]. Scan rows never carry one. Before a write with address picks,
+ * [restore] runs each lookup again and stops at the first refusal; the core then accepts an address
+ * only against that fresh proof of the same network, family, class and coordinate. A lookup's
+ * witness bodies go only to `witnessRpcUrl()` and its primary bodies only to `primaryRpcUrls()`.
+ * Addresses and replies are never logged. Twin of iOS `RecoveryScanDriver`.
  */
 class RecoveryScanDriver(
     private val core: WalletCore,
     private val transport: RpcTransport,
 ) {
-    /** The core's rows for the current scan, in its order. */
-    var candidates by mutableStateOf(emptyList<RecoveryCandidate>())
+    /** The scan's rows, in the core's order. */
+    private var scanned by mutableStateOf(emptyList<RecoveryCandidate>())
+
+    /** Rows found by a pasted address in this generation, in the order they were found. */
+    var found by mutableStateOf(emptyList<RecoveryCandidate>())
+        private set
+
+    /** The scan's rows, then each row found by address that the scan does not already list. */
+    val candidates: List<RecoveryCandidate>
+        get() {
+            val listed = scanned.map { it.address }.toSet()
+            return scanned + found.filter { it.address !in listed }
+        }
+
+    /** True while a pasted address is being looked up; one lookup at a time. */
+    var finding by mutableStateOf(false)
+        private set
+
+    /** True while picks are re-proved and written; the finder waits. */
+    var restoring by mutableStateOf(false)
+        private set
+
+    /** Bumped by every restart and cancel; a result from an older generation is dropped. */
+    var generation by mutableStateOf(0)
         private set
 
     /** The core's progress line, or the paused message after a failure. */
@@ -174,31 +205,11 @@ class RecoveryScanDriver(
     var selected by mutableStateOf(emptySet<String>())
         private set
 
-    /** True while the picks are written ([restore]); the scan controls wait. */
-    var restoring by mutableStateOf(false)
-        private set
-
-    /** The checked rows as the core's restore input (`WalletStore.restoreRecoveredAccounts`). */
+    /** The checked rows as restore input, each built by [selectionFor]. */
     val selections: List<RecoverySelection>
-        get() =
-            candidates.filter { it.key in selected }.map {
-                RecoverySelection(
-                    it.family,
-                    it.accountIndex,
-                    if (it.family ==
-                        AccountFamily.OPEN_ZEPPELIN
-                    ) {
-                        null
-                    } else {
-                        it.classHash
-                    },
-                    // The ladder the row was found on, so the core re-derives that account.
-                    it.ladder,
-                )
-            }
+        get() = candidates.filter { it.key in selected }.map(::selectionFor)
 
     private var seen = emptySet<String>()
-    private var generation = 0
     private val maxSelections = recoveryLimits().maxSelections.toInt()
 
     /** The scan the driver runs ([run]), so [cancel] can stop it and a new one can wait for it. */
@@ -228,7 +239,9 @@ class RecoveryScanDriver(
     /** Clears every row and pick, resets the core's scan, and runs the automatic search. */
     suspend fun start(network: NetworkInfo) {
         generation += 1
-        candidates = emptyList()
+        scanned = emptyList()
+        found = emptyList()
+        finding = false
         complete = false
         selected = emptySet()
         seen = emptySet()
@@ -246,30 +259,15 @@ class RecoveryScanDriver(
         generation += 1
         work?.cancel()
         scanning = false
-        candidates = emptyList()
+        finding = false
+        scanned = emptyList()
+        found = emptyList()
         selected = emptySet()
         seen = emptySet()
         complete = false
         failed = true
         status = PAUSED
         return work
-    }
-
-    /**
-     * Writes the picks on [network] (the one they were found on) through [write]; returns how many
-     * were added. Throws [RestoreInterrupted] while another write runs.
-     */
-    suspend fun restore(
-        network: NetworkId,
-        write: suspend (NetworkId, List<RecoverySelection>) -> Int,
-    ): Int {
-        if (restoring) throw RestoreInterrupted()
-        restoring = true
-        try {
-            return write(network, selections)
-        } finally {
-            restoring = false
-        }
     }
 
     /**
@@ -285,7 +283,19 @@ class RecoveryScanDriver(
         failed = false
         val active = generation
         try {
-            runSteps(network, manual, active)
+            // Checked before every core call: a stopped scan's replies must never be handed to the
+            // core, whose reset scan reuses the same request ids.
+            do {
+                ensureLive(active)
+                var step = withContext(Dispatchers.Default) { core.recoveryScanNext(network.network, manual) }
+                while (step.requests.isNotEmpty()) {
+                    val responses = transport.send(step.requests, network)
+                    ensureLive(active)
+                    step = withContext(Dispatchers.Default) { core.recoveryScanSubmit(responses) }
+                }
+                ensureLive(active)
+                apply(step)
+            } while (manual == null && !complete)
         } catch (cancelled: CancellationException) {
             throw cancelled
         } catch (ignored: Exception) {
@@ -299,45 +309,25 @@ class RecoveryScanDriver(
         }
     }
 
-    /** Moves the core's steps until it needs no more reads; stops quietly once [active] is stale. */
-    private suspend fun runSteps(
-        network: NetworkInfo,
-        manual: UInt?,
-        active: Int,
-    ) {
-        // Checked before every core call: a stopped scan's replies must never be handed to the core,
-        // whose reset scan reuses the same request ids.
-        do {
-            ensureLive(active)
-            var step = withContext(Dispatchers.Default) { core.recoveryScanNext(network.network, manual) }
-            while (step.requests.isNotEmpty()) {
-                val responses = transport.send(step.requests, network)
-                ensureLive(active)
-                step = withContext(Dispatchers.Default) { core.recoveryScanSubmit(responses) }
-            }
-            ensureLive(active)
-            apply(step)
-        } while (manual == null && !complete)
-    }
-
-    /**
-     * Throws unless a scan of generation [active] may still touch the core's scan state: a
-     * cancellation as such, a superseded generation as [StaleScan], which [scan] drops silently.
-     */
-    private suspend fun ensureLive(active: Int) {
-        currentCoroutineContext().ensureActive()
-        if (active != generation) throw StaleScan()
-    }
-
     private fun apply(step: RecoveryScanStep) {
         for (candidate in step.candidates) {
             if (candidate.key in seen) continue
             if (candidate.autoSelect) trySelect(candidate.key)
             seen = seen + candidate.key
         }
-        candidates = step.candidates
+        scanned = step.candidates
         complete = step.complete
         status = step.status
+        // Keep [selected] to rows the screen shows: a found row the scan now lists is hidden, so its
+        // pick moves to the scan's row for that address and never holds one of the 40 places unseen.
+        val shown = candidates
+        val keys = shown.map { it.key }.toSet()
+        for (key in selected - keys) {
+            selected = selected - key
+            val hidden = found.firstOrNull { it.key == key } ?: continue
+            val row = shown.firstOrNull { it.address == hidden.address }
+            if (row != null && row.selectable) trySelect(row.key)
+        }
     }
 
     /** Checks [key] unless the bound is reached; true when it is (or already was) checked. */
@@ -354,6 +344,84 @@ class RecoveryScanDriver(
         }
         return candidate.selectable && trySelect(candidate.key)
     }
+
+    /**
+     * Commits the picks in one vault write through [write] (first run's restore or the settings
+     * screen's own import); returns how many were added. Every pick by address is looked up again
+     * first, at most [REPROOFS] at once; the first refusal is thrown and nothing is written. A
+     * refused write is never retried. The write gets [network]'s id, the network the picks were
+     * found and proved on. Throws [RestoreInterrupted] while another write runs or once the search
+     * restarts under it.
+     */
+    suspend fun restore(
+        network: NetworkInfo,
+        write: suspend (NetworkId, List<RecoverySelection>) -> Int,
+    ): Int {
+        if (restoring) throw RestoreInterrupted()
+        restoring = true
+        try {
+            val picks = selections
+            val active = generation
+            val gate = Semaphore(REPROOFS)
+            coroutineScope {
+                picks
+                    .mapNotNull { it.address }
+                    .map { address -> async { gate.withPermit { lookupAddress(core, transport, address, network) } } }
+                    .awaitAll()
+            }
+            // A restart or cancel while re-proving: these picks are no longer the screen's.
+            if (active != generation) throw RestoreInterrupted()
+            return write(network.network, picks)
+        } finally {
+            restoring = false
+        }
+    }
+
+    /**
+     * "Can't find it? Paste the account address": looks [text] up and lists the account it finds in
+     * its family, picked unless it is already in the wallet or the 40-pick bound is reached.
+     * Returns the line to show under the finder; empty when the lookup was refused to start or its
+     * answer arrived after a restart.
+     */
+    suspend fun find(
+        text: String,
+        network: NetworkInfo,
+    ): String {
+        if (scanning || finding || restoring) return ""
+        finding = true
+        val active = generation
+        return try {
+            val candidate = lookupAddress(core, transport, text.trim(), network)
+            if (active == generation) listFound(candidate) else ""
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (refused: CoreException) {
+            if (active == generation) finderLine(refused, network.name) else ""
+        } catch (ignored: InternalException) {
+            if (active == generation) FINDER_FALLBACK else ""
+        } finally {
+            if (active == generation) finding = false
+        }
+    }
+
+    /** Lists a found row and picks the row shown for its address; returns the finder's line. */
+    private fun listFound(candidate: RecoveryCandidate): String {
+        if (found.none { it.key == candidate.key }) found = found + candidate
+        // The row shown for this address: the scan's own when it already lists it.
+        val row = candidates.firstOrNull { it.address == candidate.address } ?: candidate
+        if (candidate.alreadyAdded || row.alreadyAdded) return "${candidate.title} is already in this wallet."
+        if (row.selectable) trySelect(row.key)
+        return "Found ${candidate.title}."
+    }
+}
+
+/**
+ * Throws unless a scan of generation [active] may still touch the core's scan state: a
+ * cancellation as such, a superseded generation as [StaleScan], which [scan] drops silently.
+ */
+private suspend fun RecoveryScanDriver.ensureLive(active: Int) {
+    currentCoroutineContext().ensureActive()
+    if (active != generation) throw StaleScan()
 }
 
 /** A superseded scan stopping before its next core call ([RecoveryScanDriver.cancel]). */
@@ -361,6 +429,9 @@ private class StaleScan : Exception("the account search was replaced")
 
 /** The write was not made: another is running, or the search restarted under it. */
 class RestoreInterrupted : Exception("the account write was not made")
+
+/** How many picks by address are proved again at once before a write. */
+private const val REPROOFS = 4
 
 private const val PAUSED = "Account search paused. Check the network and retry."
 

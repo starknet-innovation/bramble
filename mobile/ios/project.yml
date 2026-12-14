@@ -130,6 +130,8 @@ targets:
       # The Speculos transcripts the Ledger Bluetooth driver replays (LedgerBleDriverTests).
       - path: ../core/tests/fixtures/extension-ledger.jsonl
         buildPhase: resources
+      - path: ../core/tests/fixtures/extension-address-import.jsonl
+        buildPhase: resources
     dependencies:
       # Hosted in the app so `@testable import Bramble` reaches the Keychain, clock and copy code,
       # and the host-side account code (Clipboard, the discovery driver, routing).

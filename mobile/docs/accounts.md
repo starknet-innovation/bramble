@@ -431,14 +431,20 @@ batch. The scan cache is keyed by (fingerprint = OZ index-0 address, network) as
 - writes all records in one atomic vault write, sets the first as active and clears
   `recovery_pending`.
 
-**The host never supplies an address or public key that the core then persists.**
+**The host never supplies a public key, and supplies an address only for a pick found by address
+(A15b/c, next paragraph).** This reverses the earlier rule ("the host supplies coordinates, never an
+address"); it is recorded in SCOPE.md and needs a key-custody review.
+
+**Find by address (A15b/c)** is described, with the host rules a reviewer checks, in
+[accounts-verification.md §12](accounts-verification.md#12-find-by-address-a15bc).
 
 ### 3.4 What never crosses the boundary
 
 - Outbound, never: private keys, the phrase (except SCOPE's two existing paths), the BIP-39
   passphrase, the vault key, the scan's derived keys, the imported private key.
-- Inbound, never: addresses or public keys to be stored, class hashes outside the generated table,
-  or an account "index" for an imported key.
+- Inbound, never: public keys to be stored, class hashes outside the generated table, or an
+  account "index" for an imported key. An address to be stored only as a pick by address that the
+  core proved in this session (accounts-verification.md §12).
 - Phase B adds exactly one new *inbound* secret: the typed private key, consumed once into
   `SecretFelt` and sealed. It is never returned and never echoed in errors.
 - Errors stay input-free: labels and group names never appear in `CoreError` text.
