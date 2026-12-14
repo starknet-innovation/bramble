@@ -74,7 +74,6 @@ final class OwnAccountsTests: XCTestCase {
         struct Account: Decodable { let address: String; let id: String }
         struct Row: Decodable { let title: String }
 
-        let name: String
         let address: String
         let reading: Reading
         let answer: Answer
