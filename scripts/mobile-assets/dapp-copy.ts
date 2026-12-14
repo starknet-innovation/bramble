@@ -6,9 +6,18 @@
  * approval and warning sentences are edited as a reviewed group, never here. `{target}` and
  * `{tld}` are filled in by the apps from the core's `SiteWarning`. The connected-sites screen
  * (Settings, wallet-core A9) reads the extension's `shell.sites.*` and `settings.origins.*` strings;
- * the apps fill `{count}`, `{name}` and `{origin}`.
+ * the apps fill `{count}`, `{name}` and `{origin}`. The STRK20 site cards (wallet-core v0.19.0) take
+ * `approval-cards.ts`'s private-request copy, the background's `strk20Review.*` summary lines and
+ * the notice lines of `privacy-blocker.ts`; the apps fill `{count}`, `{token}`, `{origin}`,
+ * `{label}`, `{nonce}` and `{address}`.
  */
 import { insightMessages } from "@bramble/permissions/insight-messages";
+import { strk20ReviewMessages } from "@bramble/privacy/review-messages";
+import {
+  PRIVATE_REQUEST_FAILED_NOTICE,
+  PRIVATE_SERVICES_UNAVAILABLE_NOTICE,
+  SHADOW_ACCOUNT_RECORD_LIMIT_NOTICE,
+} from "@bramble/wallet-protocol/privacy-blocker";
 // Not package exports: the English catalogs, read here only to pin the mobile copy to them.
 import { reviewApprovalMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-approvals";
 import { reviewDetailMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-details";
@@ -58,6 +67,47 @@ const sitesCopy = (): Readonly<Record<string, string>> => {
   };
 };
 
+/** The STRK20 site cards (`approval-cards.ts`): card copy, summary lines and notices. */
+const strk20Copy = (): Readonly<Record<string, string>> => {
+  const approvals = reviewApprovalMessages.en;
+  const details = reviewDetailMessages.en;
+  const review = strk20ReviewMessages.en;
+  return {
+    strk20Approve: approvals["approval.approve"],
+    strk20BalancesAction: approvals["approval.balances.action"],
+    strk20BalancesAll: review["strk20Review.balances.all"],
+    strk20BalancesHintAll: approvals["approval.balances.hintAll"],
+    strk20BalancesHintListed: approvals["approval.balances.hintListed"],
+    strk20BalancesMany: review["strk20Review.balances.many"],
+    strk20BalancesOne: review["strk20Review.balances.one"],
+    strk20BalancesTitle: approvals["approval.balances.title"],
+    strk20BalancesToken: review["strk20Review.balances.token"],
+    strk20Constraints: approvals["approval.strk20.constraints"],
+    strk20DisclosureConstraints: approvals["approval.disclosure.constraints"],
+    strk20InvokeTitle: approvals["approval.strk20.title"],
+    strk20Outcome: approvals["approval.strk20.outcome"],
+    strk20RecordLimitNotice: SHADOW_ACCOUNT_RECORD_LIMIT_NOTICE,
+    strk20RegisterAction: approvals["approval.register.action"],
+    strk20RegisterHint: approvals["approval.register.hint"],
+    strk20RegisterTitle: approvals["approval.register.title"],
+    strk20RelayAmount: details["detail.params.amount"],
+    strk20RelayRecipient: details["detail.params.recipient"],
+    strk20RelayTitle: details["detail.params.relayTitle"],
+    strk20RelayToken: details["detail.params.token"],
+    strk20RequestFailedNotice: PRIVATE_REQUEST_FAILED_NOTICE,
+    strk20ServicesUnavailableNotice: PRIVATE_SERVICES_UNAVAILABLE_NOTICE,
+    strk20ShadowAction: approvals["approval.shadow.action"],
+    strk20ShadowAnonymizer: review["strk20Review.shadow.anonymizer"],
+    strk20ShadowCommitment: review["strk20Review.shadowShare.commitment"],
+    strk20ShadowHint: approvals["approval.shadow.hint"],
+    strk20ShadowLabel: review["strk20Review.shadowShare.label"],
+    strk20ShadowNonce: review["strk20Review.shadowShare.nonce"],
+    strk20ShadowTitle: approvals["approval.shadow.title"],
+    strk20Working: approvals["approval.decision.approvedTitle"],
+    strk20WorkingHint: approvals["approval.screen.liveCopy"],
+  };
+};
+
 /** Every string the browser and its connection card show, keyed by camelCase name. */
 const dappCopy = (): Readonly<Record<string, string>> => {
   const details = reviewDetailMessages.en;
@@ -66,6 +116,7 @@ const dappCopy = (): Readonly<Record<string, string>> => {
   return {
     ...DAPP_MOBILE_ONLY,
     ...sitesCopy(),
+    ...strk20Copy(),
     ...Object.fromEntries(
       Object.entries(insightMessages.en).map(([key, value]) => [camel(key), value]),
     ),
