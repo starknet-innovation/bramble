@@ -27,6 +27,7 @@ fun unusableReasonText(account: UnusableAccount): String =
         UnusableReason.IMPORTED_PHRASE -> "From another recovery phrase."
         UnusableReason.OTHER_NETWORK -> "On ${account.networkId}, which mobile doesn't support."
         UnusableReason.NOT_DERIVED_HERE -> "Mobile can't derive this account's key."
+        UnusableReason.QUANTUM_PROTECTED -> "Quantum-protected account, which mobile can't sign for yet."
     }
 
 /**

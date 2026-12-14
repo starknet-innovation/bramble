@@ -40,5 +40,8 @@ func unusableReasonText(_ account: UnusableAccount) -> String {
 
     case .notDerivedHere:
         "Mobile can't derive this account's key."
+
+    case .quantumProtected:
+        "Quantum-protected account, which mobile can't sign for yet."
     }
 }
