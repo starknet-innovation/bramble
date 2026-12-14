@@ -21,6 +21,7 @@ import { renderStrk20Prepare, STRK20_PREPARE_PATH } from "./mobile-strk20-prepar
 import { computeStrk20Primitives, STRK20_PRIMITIVES_PATH } from "./mobile-strk20-primitives";
 import { renderStrk20Relay, STRK20_RELAY_PATH } from "./mobile-strk20-relay";
 import { computeStrk20Shadow, STRK20_SHADOW_PATH } from "./mobile-strk20-shadow";
+import { renderStrk20ShadowOps, STRK20_SHADOW_OPS_PATH } from "./mobile-strk20-shadow-ops";
 import { renderStrk20TypedRelay, STRK20_TYPED_RELAY_PATH } from "./mobile-strk20-typed-relay";
 
 const parts = await computePrivacyFixture();
@@ -33,6 +34,8 @@ await writeFile(
   `${JSON.stringify(await computeStrk20Primitives(), null, 2)}\n`,
 );
 await writeFile(STRK20_SHADOW_PATH, `${JSON.stringify(await computeStrk20Shadow(), null, 2)}\n`);
+// And the Shadow accounts view's balance read and sweep, through the background router.
+await writeFile(STRK20_SHADOW_OPS_PATH, await renderStrk20ShadowOps());
 // And its job transcripts, through the extension's proof path.
 await writeFile(STRK20_JOBS_PATH, await renderStrk20Jobs());
 // And the proof-bearing INVOKE it sends, through the extension's submit path.
@@ -68,5 +71,5 @@ const formatted = Bun.spawnSync([
 ]);
 if (formatted.exitCode !== 0) throw new Error("biome could not format the privacy fixture");
 console.log(
-  `wrote ${[...parts.keys(), STRK20_PRIMITIVES_PATH, STRK20_SHADOW_PATH, STRK20_JOBS_PATH, STRK20_INVOKE_PATH, STRK20_PREPARE_PATH, STRK20_MULTISIG_PATH, STRK20_TYPED_RELAY_PATH, STRK20_RELAY_PATH, STRK20_ACTIVITY_PATH, PRIVACY_COPY_SWIFT_PATH, PRIVACY_COPY_KOTLIN_PATH].join(", ")}`,
+  `wrote ${[...parts.keys(), STRK20_PRIMITIVES_PATH, STRK20_SHADOW_PATH, STRK20_SHADOW_OPS_PATH, STRK20_JOBS_PATH, STRK20_INVOKE_PATH, STRK20_PREPARE_PATH, STRK20_MULTISIG_PATH, STRK20_TYPED_RELAY_PATH, STRK20_RELAY_PATH, STRK20_ACTIVITY_PATH, PRIVACY_COPY_SWIFT_PATH, PRIVACY_COPY_KOTLIN_PATH].join(", ")}`,
 );
