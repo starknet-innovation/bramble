@@ -113,6 +113,7 @@ internal fun IntentCard(
     val calls = CardCalls(hand) { body -> run(body) }
     IntentActions(store, intent, busy, facts, calls)
     if (intent.state == IntentState.COLLECTING && fresh == true) {
+        ShareSecurely(store, intent, busy, calls)
         PasteSignature(store, intent, busy, calls) {
             result = MultisigCopy.intentsInvalidSignature
             failed = true

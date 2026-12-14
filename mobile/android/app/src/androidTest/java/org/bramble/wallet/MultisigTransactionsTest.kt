@@ -18,7 +18,6 @@ import org.bramble.core.RecoverySelection
 import org.bramble.core.StaleReason
 import org.bramble.core.TokenPreferences
 import org.bramble.core.WalletCore
-import org.bramble.core.argentSignerGuid
 import org.bramble.core.gatewayRefusalMessage
 import org.bramble.core.supportedNetworks
 import org.bramble.wallet.coordination.ChainPost
@@ -32,6 +31,7 @@ import org.bramble.wallet.coordination.readAuthority
 import org.bramble.wallet.coordination.readState
 import org.bramble.wallet.coordination.runPlan
 import org.bramble.wallet.coordination.settleSubmitted
+import org.bramble.wallet.coordination.shareResult
 import org.bramble.wallet.coordination.snapshotClassHash
 import org.bramble.wallet.security.DeviceClock
 import org.json.JSONArray
@@ -46,7 +46,6 @@ import org.junit.runner.RunWith
 import java.io.File
 import java.net.URL
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicInteger
 
 /**
  * Multisig transactions (M18) through the app's byte-moving code ([readAuthority], [readState],
@@ -156,6 +155,35 @@ class MultisigTransactionsTest {
             assertEquals(MultisigTxStep.Submitted(proposal.getString("transactionHash")), sent)
             assertEquals("the threshold signature is posted exactly once", 1, node.writes.get())
             assertEquals(IntentState.SUBMITTED, stored(intent.id).state)
+        }
+
+    /**
+     * "Share securely with co-signers" (audit A6): refused with no saved co-signer; with another
+     * wallet's coordination key saved for signer 4, one wrap per co-signer, durable once a relay
+     * acknowledges every frame, and unavailable while none has.
+     */
+    @Test
+    fun shareReachesASavedCosigner() =
+        runBlocking {
+            val id = (propose() as MultisigTxStep.Proposed).intentId
+            assertThrows(CoreException::class.java) { core.shareMultisigIntent(id, NOW_MS / 1000u) }
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val dir = File(context.cacheDir, UUID.randomUUID().toString())
+            val other = WalletCore(dir.absolutePath, DeviceClock(context.contentResolver))
+            other.importWallet("parity password", OTHER_PHRASE)
+            val signers = net.getJSONArray("signers")
+            val key = (0 until signers.length()).map(signers::getJSONObject).first { it.getInt("accountIndex") == 1 }
+            val cosigner = other.nostrPublicKey()
+            core.saveContact(NetworkId.SEPOLIA, "Co-signer", "0x123", key.getString("publicKey"), cosigner)
+            val plan = core.shareMultisigIntent(id, NOW_MS / 1000u)
+            assertTrue(plan.eventFrames().isNotEmpty())
+            assertThrows(CoreException.Coordination::class.java) { plan.outcome() }
+            plan.eventFrames().forEach { frame ->
+                val event = JSONArray(frame).getJSONObject(1).getString("id")
+                plan.acceptFrame(0u, """["OK","$event",true,""]""")
+            }
+            assertTrue(plan.durable())
+            assertEquals("Shared securely with 1 co-signer", shareResult(plan.outcome()))
         }
 
     /**
@@ -349,135 +377,11 @@ class MultisigTransactionsTest {
     private companion object {
         const val NOW_MS: ULong = 1_790_000_000_000u
 
+        /** The BIP-39 test phrase: a public second wallet, for its coordination key. */
+        const val OTHER_PHRASE =
+            "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about"
+
         /** More L2 gas in the estimate, so a fee update freezes other bounds (another hash). */
         const val GAS_BUMP = 0x1000
-    }
-}
-
-/**
- * A fake node for one multisig: its authority, the recorded nonce and fee estimate, no known
- * transaction hashes until [landed] (then every status read answers accepted on L2), and the
- * recorded acceptance of the one write, which it counts.
- */
-private class MultisigNode(
-    account: JSONObject,
-    proposal: JSONObject,
-) : ChainPost,
-    RpcPost {
-    private val classHash = account.getString("classHash")
-    private val config = account.getJSONObject("currentConfig")
-    private val guids =
-        config.getJSONArray("signerPublicKeys").let { keys ->
-            (0 until keys.length()).map { argentSignerGuid(keys.getString(it)) }
-        }
-    private val estimate = recorded(proposal, "prepare", "starknet_estimateFee")
-    private val accepted = recorded(proposal, "submit", "starknet_addInvokeTransaction")
-
-    @Volatile var nonce = "0x5"
-
-    @Volatile var landed = false
-
-    /** The node refuses the next writes' signed fee, as a sequencer does once gas prices rose. */
-    @Volatile var refuseFee = false
-
-    /** The wallet gateway's pre-forward code (a 403) for the next writes, or null to accept them. */
-    @Volatile var gatewayRefusal: String? = null
-
-    /** Added to the recorded estimate's L2 gas consumed. */
-    @Volatile var gasBump = 0
-    val writes = AtomicInteger()
-
-    private fun recorded(
-        proposal: JSONObject,
-        phase: String,
-        method: String,
-    ): Any {
-        val lines = proposal.getJSONArray(phase)
-        return (0 until lines.length())
-            .map { JSONObject(lines.getString(it)) }
-            .first { it.getString("method") == method }
-            .getJSONObject("reply")
-            .get("result")
-    }
-
-    override fun post(
-        url: URL,
-        body: String,
-        maxBytes: Int,
-    ): String = post(url, body, false)
-
-    override fun post(
-        url: URL,
-        body: String,
-        write: Boolean,
-    ): String {
-        val request = JSONObject(body)
-        val id = request.getLong("id")
-        val selector =
-            request.optJSONObject("params")?.optJSONObject("request")?.optString("entry_point_selector") ?: ""
-        val refusal = gatewayRefusal
-        if (request.getString("method") == "starknet_addInvokeTransaction" && refusal != null) {
-            check(write)
-            writes.incrementAndGet()
-            throw RefusedWriteException(HTTP_FORBIDDEN, """{"error":"$refusal"}""")
-        }
-        if (request.getString("method") == "starknet_addInvokeTransaction" && refuseFee) {
-            check(write)
-            writes.incrementAndGet()
-            return """{"jsonrpc":"2.0","id":$id,"error":$FEE_REFUSED}"""
-        }
-        val result = answer(request.getString("method"), selector, write)
-        return result?.let { JSONObject(mapOf("jsonrpc" to "2.0", "id" to id, "result" to it)).toString() }
-            ?: """{"jsonrpc":"2.0","id":$id,"error":$NOT_FOUND}"""
-    }
-
-    /** The result for [method], or null for a hash this node does not know. */
-    private fun answer(
-        method: String,
-        selector: String,
-        write: Boolean,
-    ): Any? =
-        when (method) {
-            "starknet_chainId" -> "0x534e5f5345504f4c4941"
-            "starknet_blockHashAndNumber" -> JSONObject(mapOf("block_hash" to "0x1", "block_number" to 1))
-            "starknet_getClassHashAt" -> classHash
-            "starknet_call" -> callResult(selector)
-            "starknet_getNonce" -> nonce
-            "starknet_estimateFee" -> bumped()
-            "starknet_getTransactionStatus" -> ACCEPTED.takeIf { landed }
-            "starknet_addInvokeTransaction" -> accepted.also { check(write) }.also { writes.incrementAndGet() }
-            else -> null
-        }
-
-    private fun bumped(): Any {
-        val rows = (estimate as? JSONArray)?.takeIf { gasBump != 0 } ?: return estimate
-        val copy = JSONArray(rows.toString())
-        val row = copy.getJSONObject(0)
-        val consumed = row.getString("l2_gas_consumed").removePrefix("0x").toLong(16)
-        row.put("l2_gas_consumed", "0x" + (consumed + gasBump).toString(16))
-        return copy
-    }
-
-    private fun callResult(selector: String): JSONArray =
-        if (selector.startsWith("0x1753")) {
-            JSONArray(listOf("0x" + config.getInt("threshold").toString(16)))
-        } else {
-            JSONArray(listOf("0x" + guids.size.toString(16)) + guids)
-        }
-
-    private companion object {
-        /** `TXN_HASH_NOT_FOUND`, the answer to every hash lookup. */
-        const val NOT_FOUND = """{"code":29,"message":"Transaction hash not found"}"""
-
-        /** A sequencer's refusal of a signed fee below the current gas price. */
-        const val FEE_REFUSED =
-            """{"code":55,"message":"Account validation failed","data":"Max L2 gas price (0x1) is """ +
-                """lower than the actual gas price: 0x2"}"""
-
-        /** The status the gateway sends `screening_denied` and `address_not_allowed` on. */
-        const val HTTP_FORBIDDEN = 403
-
-        /** A landed transaction's status. */
-        val ACCEPTED = JSONObject(mapOf("finality_status" to "ACCEPTED_ON_L2", "execution_status" to "SUCCEEDED"))
     }
 }

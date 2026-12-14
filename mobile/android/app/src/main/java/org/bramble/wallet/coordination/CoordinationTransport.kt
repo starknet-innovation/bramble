@@ -27,7 +27,7 @@ import java.util.concurrent.atomic.AtomicLong
 // relay is finished; nothing here interprets a payload.
 
 /** WebSocket close code 1000 (normal closure), sent once the core finishes a relay. */
-private const val NORMAL_CLOSURE = 1000
+internal const val NORMAL_CLOSURE = 1000
 
 /**
  * The Argent multisig authority at [address], asking each of [info]'s RPC endpoints until one is
@@ -237,4 +237,4 @@ internal suspend fun runRelay(
 }
 
 /** How often the relay wait re-reads its deadline, which a next page moves. */
-private const val DEADLINE_POLL_MS = 250L
+internal const val DEADLINE_POLL_MS = 250L
