@@ -12,6 +12,7 @@ import org.bramble.wallet.ledger.LedgerBleScanner
 import org.bramble.wallet.ledger.LedgerGattLink
 import org.bramble.wallet.ledger.LedgerLinkException
 import org.bramble.wallet.ledger.LedgerSigner
+import org.bramble.wallet.privacy.PrivacyWrites
 import org.bramble.wallet.security.BiometricVault
 import org.bramble.wallet.security.DeviceClock
 
@@ -30,6 +31,7 @@ class BrambleApplication : Application() {
     val store: WalletStore by lazy {
         val directory = noBackupFilesDir.resolve("vault").absolutePath
         val core = WalletCore(directory, DeviceClock(contentResolver))
+        PrivacyWrites.core = core
         WalletStore(
             core,
             getSharedPreferences("bramble", MODE_PRIVATE),

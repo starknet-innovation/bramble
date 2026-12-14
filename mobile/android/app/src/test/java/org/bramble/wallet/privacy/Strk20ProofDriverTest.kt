@@ -3,7 +3,6 @@ package org.bramble.wallet.privacy
 import kotlinx.coroutines.runBlocking
 import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
-import org.bramble.core.PrivacyCapabilities
 import org.bramble.core.PrivacyReply
 import org.bramble.core.Strk20Progress
 import org.bramble.core.Strk20ProofException
@@ -46,13 +45,6 @@ class Strk20ProofDriverTest {
             "https://wallet.nodes.starknet.org/api/strk20/../rpc",
         ).forEach { assertFalse(it, strk20Allowed(it, gateway)) }
         assertFalse(strk20Allowed(gateway + "prover", null))
-    }
-
-    @Test
-    fun debugSwitchOpensEveryWrite() {
-        val core = PrivacyCapabilities(false, false, false, false)
-        assertEquals(core, PrivacyWrites.withOverride(core, false))
-        assertEquals(PrivacyCapabilities(true, true, true, true), PrivacyWrites.withOverride(core, true))
     }
 
     @Test

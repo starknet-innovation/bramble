@@ -25,6 +25,9 @@ struct BrambleApp: App {
         do { core = try WalletCore(dataDir: directory.path, clock: DeviceClock()) } catch {
             preconditionFailure("wallet core could not be opened: \(error)")
         }
+        do { try PrivacyWrites.install(core) } catch {
+            preconditionFailure("\(PrivacyWrites.argument) refused by the core: \(error)")
+        }
         let walletStore = WalletStore(core: core)
         _store = State(initialValue: walletStore)
         _flags = State(
