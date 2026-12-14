@@ -4,6 +4,7 @@
 import { existsSync } from "node:fs";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
+import ts from "typescript";
 import { actionReferences, isPinnedActionReference, WORKFLOW_DIR } from "./workflow-inventory";
 
 const MAX_LINES = 500;
@@ -91,7 +92,12 @@ const RAW_ERROR_BOUNDARY_FILES = new Set([
   "apps/extension/src/content/index.ts",
 ]);
 
-import { SECRET_MATERIAL_FILES, SECRET_MATERIAL_PATTERN } from "./file-standards-policy";
+import {
+  CONDITIONAL_SKIP_FILES,
+  DIRECT_BROWSER_STORAGE_FILES,
+  SECRET_MATERIAL_FILES,
+  SECRET_MATERIAL_PATTERN,
+} from "./file-standards-policy";
 
 const SUPPRESSION_MARKERS = [
   "@ts-" + "expect-error",
@@ -150,6 +156,46 @@ const VAULT_SERVICE_WIRING_FILES = new Set([
   "packages/platform/vault/src/schema/store-migration.ts",
   "packages/platform/vault/src/service/service.ts",
 ]);
+
+const SKIP_OWNER = /^(?:test\.)?(?:describe|test|it)$/;
+
+const isText = (node: ts.Node): boolean =>
+  ts.isStringLiteral(node) ||
+  ts.isNoSubstitutionTemplateLiteral(node) ||
+  ts.isTemplateExpression(node);
+
+// True when `text` uses a `describe/test/it.skip` in any form but the one a
+// runtime condition takes: called with a condition that is neither a title nor
+// a function, then at most a reason string. No arguments skip unconditionally,
+// a function argument (inline or by name) is a test body, and a skip passed
+// around uncalled cannot be checked, so each of those parks a test. Parsed
+// rather than matched, so quotes, escapes and comments cannot hide a body.
+const parksATest = (file: string, text: string): boolean => {
+  const source = ts.createSourceFile(file, text, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  let parked = false;
+  const visit = (node: ts.Node): void => {
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      node.name.text === "skip" &&
+      SKIP_OWNER.test(node.expression.getText(source))
+    ) {
+      const call = node.parent;
+      const args =
+        ts.isCallExpression(call) && call.expression === node ? call.arguments : undefined;
+      const [condition, reason, ...rest] = args ?? [];
+      parked ||=
+        condition === undefined ||
+        isText(condition) ||
+        ts.isArrowFunction(condition) ||
+        ts.isFunctionExpression(condition) ||
+        (reason !== undefined && !isText(reason)) ||
+        rest.length > 0;
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return parked;
+};
 
 const failures: string[] = [];
 
@@ -242,7 +288,13 @@ for (const file of await walk(".")) {
     failures.push(`${file} must not suppress TypeScript or lint rules`);
   }
 
-  if (isSourceModule(file) && /\b(?:describe|test|it)\.(?:only|skip)\s*\(/.test(text)) {
+  if (
+    isSourceModule(file) &&
+    (/\b(?:describe|test|it)\.only\s*\(/.test(text) ||
+      (/\b(?:describe|test|it)\.skip\s*\(/.test(text) &&
+        // An allowlisted file may skip on a condition, never park a test.
+        (!CONDITIONAL_SKIP_FILES.has(file) || parksATest(file, text))))
+  ) {
     failures.push(`${file} must not commit focused or skipped tests`);
   }
 
@@ -339,7 +391,7 @@ for (const file of await walk(".")) {
 
   if (
     isSourceModule(file) &&
-    file !== "apps/extension/src/browser-storage.ts" &&
+    !DIRECT_BROWSER_STORAGE_FILES.has(file) &&
     /\b(?:chrome|browser)\.storage\b/.test(text)
   ) {
     failures.push(`${file} must use the storage adapter instead of browser storage directly`);
