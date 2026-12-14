@@ -146,6 +146,8 @@ deployment plans, activity, shared-account signers, and private-balance reads
 (`sign_hash(index)` is removed and `tests/ffi_surface.rs` forbids index-based signing or planning
 exports). Ready accounts send and deploy with the extension's `argent-signer-array`
 authorization (`docs/accounts.md` §2.7a). Not yet: private-key import and Braavos signing.
+"Find my other accounts" (A15a) rescans the held phrase from Add account → Import an existing
+account and adds picks with `importOwnAccounts` (`docs/accounts.md` §2.3).
 
 **Phase 1 — sendable wallet.**
 1. Android build and tests: NDK build via `build-core-android.sh`, `:app:assembleDebug`, the JVM

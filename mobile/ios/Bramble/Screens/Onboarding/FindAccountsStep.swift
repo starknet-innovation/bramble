@@ -11,38 +11,18 @@ import SwiftUI
 /// recovery pending) so a kill or lock resumes here; there is no earlier step to return to.
 struct FindAccountsStep: View {
     @Environment(WalletStore.self) private var store
-    @Environment(\.skin) private var skin
     @Environment(\.scenePhase) private var phase
     let done: () -> Void
     @State private var driver: RecoveryScanDriver?
-    @State private var manualIndex = ""
     @State private var result: String?
     @State private var restoring = false
-    @State private var opened: Set<AccountFamily> = []
 
     private static let lede = "Accounts with on-chain activity are selected automatically."
 
     var body: some View {
         OnboardingStep(icon: .wallet, title: "Find your accounts", lede: Self.lede) {
             VStack(alignment: .leading, spacing: BrambleMetrics.Onboarding.fieldsGap) {
-                HStack(spacing: BrambleSpace.sm) {
-                    StatusLine(
-                        text: (driver?.status ?? "Ready to search.") + (driver?.selectionNote ?? ""),
-                        tone: driver?.failed == true ? .danger : .muted
-                    )
-                    .accessibilityIdentifier("recovery-scan-status")
-                    IconButton(icon: .refresh, label: "Retry account search", tint: skin.muted) {
-                        Task { await driver?.start(on: store.networkInfo) }
-                    }
-                    .disabled(driver?.scanning == true)
-                }
-                StatusLine(
-                    text: "The search asks \(store.networkInfo.name)’s RPC endpoint about each derived address."
-                )
-                group(.openZeppelin, "Bramble accounts")
-                group(.argent, "Ready accounts")
-                group(.braavos, "Braavos accounts")
-                Disclosure(title: "Advanced manual index", isOpen: $manualOpen) { manual }
+                RecoveryScanFields(driver: driver)
                 StatusLine(text: result)
             }
         } cta: {
@@ -53,11 +33,66 @@ struct FindAccountsStep: View {
             guard driver == nil else { return }
             let next = RecoveryScanDriver(core: store.core, rpc: store.rpc)
             driver = next
-            await next.start(on: store.networkInfo)
+            next.run(on: store.networkInfo)
         }
         .onChange(of: phase) { _, next in if next == .background { driver?.cancel() } }
         .onDisappear { driver?.cancel() }
     }
+
+    private func restore() {
+        guard let driver, !driver.selected.isEmpty else { return }
+        restoring = true
+        result = "Restoring the selected accounts into your encrypted vault…"
+        Task {
+            do {
+                let count = try await driver.restore(on: store.networkInfo)
+                store.notify("\(count) account\(count == 1 ? "" : "s") restored")
+                done()
+            } catch {
+                let message = RecoveryScanDriver.failure(error, context: "Account recovery failed")
+                result = message
+                store.toast = message
+                restoring = false
+            }
+        }
+    }
+}
+
+/// The scan fields first run and "Find my other accounts" share (`recovery-account-ui.ts`): the
+/// status with its retry, the three family groups, and the advanced manual index.
+struct RecoveryScanFields: View {
+    @Environment(WalletStore.self) private var store
+    @Environment(\.skin) private var skin
+    let driver: RecoveryScanDriver?
+    @State private var manualIndex = ""
+    @State private var manualOpen = false
+    @State private var opened: Set<AccountFamily> = []
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: BrambleMetrics.Onboarding.fieldsGap) {
+            HStack(spacing: BrambleSpace.sm) {
+                StatusLine(
+                    text: (driver?.status ?? "Ready to search.") + (driver?.selectionNote ?? ""),
+                    tone: driver?.failed == true ? .danger : .muted
+                )
+                .accessibilityIdentifier("recovery-scan-status")
+                IconButton(icon: .refresh, label: "Retry account search", tint: skin.muted) {
+                    driver?.run(on: store.networkInfo)
+                }
+                .disabled(busy)
+            }
+            StatusLine(
+                text: "The search asks \(store.networkInfo.name)’s RPC endpoint about each derived address."
+            )
+            group(.openZeppelin, "Bramble accounts")
+            group(.argent, "Ready accounts")
+            group(.braavos, "Braavos accounts")
+            Disclosure(title: "Advanced manual index", isOpen: $manualOpen) { manual }
+        }
+    }
+
+    /// A scan or a write is running: the scan controls wait.
+    private var busy: Bool { driver?.scanning == true || driver?.restoring == true }
 
     private func rows(_ family: AccountFamily) -> [RecoveryCandidate] {
         (driver?.candidates ?? [])
@@ -86,8 +121,6 @@ struct FindAccountsStep: View {
         }
     }
 
-    @State private var manualOpen = false
-
     private var manual: some View {
         VStack(alignment: .leading, spacing: BrambleMetrics.Onboarding.fieldsGap) {
             BrambleField(label: "Account index", placeholder: "0", text: $manualIndex)
@@ -97,26 +130,9 @@ struct FindAccountsStep: View {
                     store.toast = "Enter a valid non-negative account index"
                     return
                 }
-                Task { await driver?.scan(on: store.networkInfo, manual: index) }
+                driver?.run(on: store.networkInfo, manual: index)
             }
-            .disabled(driver?.scanning == true)
-        }
-    }
-
-    private func restore() {
-        guard let driver, !driver.selected.isEmpty else { return }
-        restoring = true
-        result = "Restoring the selected accounts into your encrypted vault…"
-        Task {
-            do {
-                let count = try await driver.restore(on: store.network)
-                store.notify("\(count) account\(count == 1 ? "" : "s") restored")
-                done()
-            } catch {
-                result = "Account recovery failed"
-                store.toast = "Account recovery failed"
-                restoring = false
-            }
+            .disabled(busy)
         }
     }
 }

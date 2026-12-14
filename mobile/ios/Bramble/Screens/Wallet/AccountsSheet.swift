@@ -265,9 +265,9 @@ struct FolderPicker: View {
 /// `addAccountChooser`: "Add a new account" with the options this app offers today: a regular
 /// account (not in a Ledger-only wallet, which has no phrase), a Ledger account, a multisig through
 /// the Ready Multisig gateway, and "Import an existing account", which leads to
-/// `importAccountChooser` and the private-key form.
+/// `importAccountChooser`, "Find my other accounts" and the private-key form.
 struct AddAccountChooser: View {
-    private enum Stage { case add, ledger, readyLedger, importChooser, importKey }
+    private enum Stage { case add, ledger, readyLedger, importChooser, importKey, findAccounts }
 
     @Environment(WalletStore.self) private var store
     @Environment(\.skin) private var skin
@@ -291,12 +291,16 @@ struct AddAccountChooser: View {
         case .importChooser:
             ImportAccountChooser(
                 back: { stage = .add },
+                findAccounts: store.canFindOwnAccounts ? { stage = .findAccounts } : nil,
                 importKey: { stage = .importKey },
                 readyLedger: { stage = .readyLedger }
             )
 
         case .importKey:
             ImportKeyForm(back: { stage = .importChooser }, imported: added)
+
+        case .findAccounts:
+            FindAccountsView(back: { stage = .importChooser }, added: added)
         }
     }
 

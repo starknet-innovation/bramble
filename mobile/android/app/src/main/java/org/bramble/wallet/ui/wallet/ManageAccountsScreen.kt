@@ -23,6 +23,7 @@ import kotlinx.coroutines.launch
 import org.bramble.core.accountLabel
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.addRegularAccount
+import org.bramble.wallet.canFindOwnAccounts
 import org.bramble.wallet.design.BrambleField
 import org.bramble.wallet.design.BrambleIconName
 import org.bramble.wallet.design.BrambleLayout
@@ -65,13 +66,17 @@ fun ManageAccountsScreen(
     back: () -> Unit,
 ) {
     var choosing by remember { mutableStateOf(false) }
-    Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
-        verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
-    ) {
-        if (choosing) {
+    if (choosing) {
+        // Outside the page's scroll: the chooser's stages (Ledger, Find my other accounts) scroll
+        // themselves, which needs a bounded height.
+        Column(Modifier.fillMaxSize().padding(horizontal = BrambleSpace.lg)) {
             AddAccountChooser(store, close = { choosing = false }, added = { choosing = false })
-        } else {
+        }
+    } else {
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
+            verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
+        ) {
             FlowHeader("Accounts & groups", network = store.networkLabel, back = back)
             ActiveAccountSection(store)
             Eyebrow("Accounts")
@@ -169,7 +174,7 @@ internal fun ReceiptRow(
 }
 
 /** Where the Add account chooser is: its own options, or one of the import screens. */
-private enum class AddStage { ADD, LEDGER, READY_LEDGER, IMPORT_CHOOSER, IMPORT_KEY }
+private enum class AddStage { ADD, LEDGER, READY_LEDGER, IMPORT_CHOOSER, IMPORT_KEY, FIND_ACCOUNTS }
 
 /**
  * "Add a new account" (`flows.ts`, `docs/accounts.md` §2.3): "Regular account" (not in a
@@ -202,6 +207,7 @@ fun AddAccountChooser(
             ImportAccountChooser(
                 store,
                 back = { stage = AddStage.ADD },
+                findAccounts = { stage = AddStage.FIND_ACCOUNTS }.takeIf { store.canFindOwnAccounts },
                 importKey = { stage = AddStage.IMPORT_KEY },
                 readyLedger = { stage = AddStage.READY_LEDGER },
             )
@@ -209,6 +215,10 @@ fun AddAccountChooser(
 
         AddStage.IMPORT_KEY -> {
             ImportKeyForm(store, back = { stage = AddStage.IMPORT_CHOOSER }, imported = added)
+        }
+
+        AddStage.FIND_ACCOUNTS -> {
+            FindAccountsScreen(store, back = { stage = AddStage.IMPORT_CHOOSER }, added = added)
         }
     }
 }
