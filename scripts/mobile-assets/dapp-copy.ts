@@ -9,7 +9,8 @@
  * the apps fill `{count}`, `{name}` and `{origin}`. The STRK20 site cards (wallet-core v0.19.0) take
  * `approval-cards.ts`'s private-request copy, the background's `strk20Review.*` summary lines and
  * the notice lines of `privacy-blocker.ts`; the apps fill `{count}`, `{token}`, `{origin}`,
- * `{label}`, `{nonce}` and `{address}`.
+ * `{label}`, `{nonce}` and `{address}`. Settings › Shadow accounts reads `shadow-accounts-copy.ts`'s
+ * `privacy.shadow.*` strings; the apps fill `{address}`.
  */
 import { insightMessages } from "@bramble/permissions/insight-messages";
 import { strk20ReviewMessages } from "@bramble/privacy/review-messages";
@@ -19,6 +20,7 @@ import {
   SHADOW_ACCOUNT_RECORD_LIMIT_NOTICE,
 } from "@bramble/wallet-protocol/privacy-blocker";
 // Not package exports: the English catalogs, read here only to pin the mobile copy to them.
+import { privacyMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/privacy";
 import { reviewApprovalMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-approvals";
 import { reviewDetailMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-details";
 import { reviewSignMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-sign";
@@ -108,6 +110,16 @@ const strk20Copy = (): Readonly<Record<string, string>> => {
   };
 };
 
+/** Settings › Shadow accounts (`shadow-accounts-copy.ts`): title, empty state, other-anonymizer line. */
+const shadowAccountsCopy = (): Readonly<Record<string, string>> => {
+  const privacy = privacyMessages.en;
+  return {
+    shadowAccountsEmpty: privacy["privacy.shadow.empty"],
+    shadowAccountsOtherAnonymizer: privacy["privacy.shadow.otherAnonymizer"],
+    shadowAccountsTitle: privacy["privacy.shadow.title"],
+  };
+};
+
 /** Every string the browser and its connection card show, keyed by camelCase name. */
 const dappCopy = (): Readonly<Record<string, string>> => {
   const details = reviewDetailMessages.en;
@@ -117,6 +129,7 @@ const dappCopy = (): Readonly<Record<string, string>> => {
     ...DAPP_MOBILE_ONLY,
     ...sitesCopy(),
     ...strk20Copy(),
+    ...shadowAccountsCopy(),
     ...Object.fromEntries(
       Object.entries(insightMessages.en).map(([key, value]) => [camel(key), value]),
     ),
