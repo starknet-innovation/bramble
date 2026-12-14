@@ -79,11 +79,53 @@ All strings are generated (`scripts/mobile-send-copy.ts` → `SendCopy`): `payUp
 `cost.fee.payUpTo`, `feeMoved` from the friendly-error table, `statusUnknownTitle` from
 `send.failure.title.unknown`. Refusal and loss sentences are the core's. No string is retyped.
 
+## Sponsored deploy
+
+The extension's sponsored account deployment (issue 431, `deploy-sponsorship.ts`), ported to
+wallet-core `v0.18.0` as `WalletCore::deploySponsorship` and `SponsoredDeployment`. Only the
+account's own Deploy screen (Settings › This account › Deploy account) asks; a multisig
+deployment never does.
+
+- **Offer.** Once the self-paid fee is quoted, the screen asks the core once per visit, passing
+  the last STRK read of that same account (nil when unread, which offers nothing). The core
+  decides eligibility: STRK short of the fee, an OpenZeppelin, Argent or Argent Xverse class
+  (Ledger included), no earlier attempt, and the sponsor's own quote for this exact deployment.
+  `available` replaces the Cost line with "Network fee: paid by the Starknet Foundation"
+  (`cost.deploy.sponsored`) and Deploy takes the sponsored route.
+- **Deploy.** `.confirm` runs the core to its answer: `submitted` shows the usual receipt
+  ("Deployment submitted", firming up to "Account deployed" once the account reads deployed);
+  `declined` silently leaves the self-paid quote on screen; `outcomeUnknown` or
+  `DEPLOYMENT_IN_PROGRESS` holds the screen; "account already deployed" re-quotes, which shows
+  "Account already deployed"; anything else reads "Deployment failed" (`cost.deploy.failed`).
+- **Hold.** While an earlier attempt may still land, the screen shows only "Deploying your
+  account. This can take a few minutes.": no Cost box, no Deploy. It re-quotes every 5 s; the
+  account on chain shows deployed, and the hold ending brings back the self-paid quote. A
+  self-paid Deploy refused with `deploymentInProgress` enters the same hold.
+- **Activity.** The core writes the deploy row (`fee_payer: sponsor`), so its fee reads
+  "Sponsored" like any sponsored row.
+
+```
+quote (TransferPlan, reviewed) ──deploySponsorship(plan, strk, now)──▶ SponsoredDeployment
+  advance(.start) ──▶ Rpc(id, body)  ──read on the plan's bound endpoint──▶ advance(.rpc(id, body))
+                  ──▶ Http(request)  ──BoundedHttp, once──▶ advance(.http(outcome))
+                  ──▶ Offer(available | held | none, sponsor)
+Deploy ──advance(.confirm(now))──▶ … ──▶ Submitted(hash) | Declined | Failed(msg) | OutcomeUnknown
+```
+
+- `SponsoredDeployDriving` (`ios/Bramble/Send/SponsoredDeployDriving.swift`) and
+  `send/SponsoredDeploy.kt` are the host loop. A read that fails is answered with an empty body
+  and a request outside `https://wallet.nodes.starknet.org/api/sponsored-deploy/` is answered as
+  unsent, so the core decides either way.
+- **Leaving never cancels a confirmed submission**: the core writes the row and records the hash
+  only when it hears the relay's answer, so `close()` waits for it (Android drives it under
+  `NonCancellable`) and closes the plan afterwards.
+- The receipt's "Account deployed" comes from re-reading the account's deployment every 5 s
+  (up to 3 minutes), a simplification of the extension's `awaitDeployOutcome` on the relay's
+  hash; a reverted sponsored deployment stays "submitted" until its Activity row settles.
+
 ## Not here
 
-- **Sponsored deploy and sponsored shield** (`privacy/src/paymaster/sponsored-*.ts`) belong to the
-  STRK20 paymaster and P15; the core exports neither. Mobile shows their rows if a vault carries
-  them, and nothing starts one.
+- **Sponsored shield** belongs to the STRK20 paymaster and P15 (`docs/privacy.md`).
 - **The "Signed for relay" dock** (`relay-rows.ts`) lists messages signed for a dapp; mobile signs
   none (P16).
 
@@ -99,5 +141,12 @@ No test reaches a paymaster: the drivers run over a scripted `PortfolioTransport
 - Not covered: the model and screens end to end. A real `GaslessFee` needs a Mainnet review and
   a paymaster whose replies pass the core's checks; G7h's replies are bound to their own accounts
   and clock, so no UI test drives one.
+- Sponsored deploy: iOS `DeployFlowModelTests` (real core and `MockNode`; a funded or unread
+  balance never calls the gateway, an empty one asks only the sponsor's route; scripted
+  `SponsoredDeploymentProtocol` for available → confirm → submitted, declined → self-paid fee,
+  lost reply and `held` → hold, and leaving mid-submission never cancelling). Android
+  `SponsoredDeployTest` (the host loop over a fake `SponsoredDeploymentInterface`) and
+  `DeployViewTest` (sponsored Cost line, held form). Neither app tests the Android model end to
+  end on the JVM, which has no core.
 - The core's own suites (`gasless_parity.rs`, `gasless_journal.rs`, `gasless_reads_parity.rs`)
   replay G7h's fixture (`core/tests/fixtures/extension-gasless.jsonl`) against the extension.

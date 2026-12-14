@@ -127,6 +127,15 @@ class SendDriver(
 
     /** Lets a review retry probe the endpoints again; refused once a write has been sent. */
     fun releaseEndpoint() = bound.release()
+
+    /**
+     * One read for a flow riding this plan's bound endpoint (the sponsored deploy's class reads):
+     * the reply body, or "" when the endpoint did not answer, so the caller's core decides.
+     */
+    suspend fun read(
+        id: ULong,
+        body: String,
+    ): String = (bound.exchange(id, body, bindsChain = false, write = false) as? StepReply.Rpc)?.body ?: ""
 }
 
 /**
