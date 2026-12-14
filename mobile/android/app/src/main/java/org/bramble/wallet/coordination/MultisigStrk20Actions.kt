@@ -21,12 +21,15 @@ import org.bramble.core.Strk20CallSetPreparation
 import org.bramble.core.Strk20CallSetReview
 import org.bramble.core.Strk20ProofException
 import org.bramble.core.Strk20ProofStep
+import org.bramble.core.Strk20SpendException
+import org.bramble.core.Strk20SpendReview
+import org.bramble.core.Strk20SpendSession
 import org.bramble.core.redactEndpoints
-import org.bramble.wallet.RpcPost
 import org.bramble.wallet.errors.friendlyError
 import org.bramble.wallet.privacy.Strk20ProofDriver
 import org.bramble.wallet.privacy.callSet
 import org.bramble.wallet.privacy.rawStrk20Refusal
+import org.bramble.wallet.privacy.rawStrk20Spend
 import org.bramble.wallet.send.RpcEndpoint
 
 // A shared account's private actions, twin of the iOS `MultisigStrk20Actions`
@@ -46,6 +49,15 @@ sealed interface Strk20Busy {
     /** Deposit's Continue, from the form. */
     data object Deposit : Strk20Busy
 
+    /** A private send's Review or its review's Sign ([review], [confirmSpend]). */
+    data object Transfer : Strk20Busy
+
+    /** An unshield's Review or its review's Sign. */
+    data object Withdraw : Strk20Busy
+
+    /** "Unlock anyway". */
+    data object Unlock : Strk20Busy
+
     /** A card's Sign, Share or Continue. */
     data class Card(
         /** The card's CallSet id. */
@@ -55,9 +67,10 @@ sealed interface Strk20Busy {
 
 /**
  * The extension's action row while the key is held: Register before the multisig is registered
- * (`canRegister`), Deposit once it is (`canShield`); nothing while the reading is unsettled, and
- * neither while an unsubmitted request of its kind is listed in [cards] (the core has no way to
- * discard one, and a second would race it for the same nonce).
+ * (`canRegister`); once it is, Deposit (`canShield`), Transfer (`canSendPrivately`) and Withdraw
+ * (`canUnshield`); nothing while the reading is unsettled, and no entry while an unsubmitted
+ * request of its kind is listed in [cards] (the core has no way to discard one, and a second would
+ * race it for the same nonce or notes).
  */
 internal fun strk20Entries(
     reading: PrivacyReading,
@@ -65,51 +78,60 @@ internal fun strk20Entries(
     cards: List<Strk20CallSetReview> = emptyList(),
 ): List<Strk20Busy> {
     val open = cards.filterNot { it.submitted }.map { it.kind }.toSet()
-    val entry =
-        when (reading) {
-            PrivacyReading.Settled(PrivacyRegistration.UNREGISTERED) -> {
-                Strk20Busy.Register.takeIf { capabilities.canRegister && Strk20CallSetKind.REGISTER !in open }
-            }
-
-            PrivacyReading.Settled(PrivacyRegistration.REGISTERED) -> {
-                Strk20Busy.Deposit.takeIf { capabilities.canShield && Strk20CallSetKind.DEPOSIT !in open }
-            }
-
-            else -> {
-                null
-            }
+    return when (reading) {
+        PrivacyReading.Settled(PrivacyRegistration.UNREGISTERED) -> {
+            listOfNotNull(
+                Strk20Busy.Register.takeIf { capabilities.canRegister && Strk20CallSetKind.REGISTER !in open },
+            )
         }
-    return listOfNotNull(entry)
+
+        PrivacyReading.Settled(PrivacyRegistration.REGISTERED) -> {
+            listOf(
+                Triple(Strk20Busy.Deposit, Strk20CallSetKind.DEPOSIT, capabilities.canShield),
+                Triple(Strk20Busy.Transfer, Strk20CallSetKind.TRANSFER, capabilities.canSendPrivately),
+                Triple(Strk20Busy.Withdraw, Strk20CallSetKind.WITHDRAW, capabilities.canUnshield),
+            ).filter { (_, kind, offered) -> offered && kind !in open }.map { it.first }
+        }
+
+        else -> {
+            emptyList()
+        }
+    }
 }
 
 /**
- * "Continue" on a card: this wallet's own register or deposit, signed to its threshold and not
- * submitted; before its proof it proves, after it proposes again, unless an intent of its kind is
- * still live ([proposed]). A relayed send or unshield is not offered here.
+ * "Continue" on a card: this wallet's own request, signed to its threshold and not submitted. A
+ * register or deposit proves, or once proved proposes again unless an intent of its kind is still
+ * live ([proposed]); a relayed send or unshield only proves (once proved, its card offers Send).
  */
 internal fun strk20Continues(
     card: Strk20CallSetReview,
     proposed: Set<Strk20CallSetKind> = emptySet(),
-): Boolean =
-    card.preparedHere &&
-        !card.submitted &&
-        card.signed >= card.threshold &&
-        card.kind in setOf(Strk20CallSetKind.REGISTER, Strk20CallSetKind.DEPOSIT) &&
-        !(card.proofReady && card.kind in proposed)
+): Boolean {
+    if (!card.preparedHere || card.submitted || card.signed < card.threshold) return false
+    return if (strk20Relayed(card.kind)) !card.proofReady else !(card.proofReady && card.kind in proposed)
+}
+
+/** A private send or unshield: relayed with a fee, never proposed as an intent. */
+internal fun strk20Relayed(kind: Strk20CallSetKind): Boolean =
+    kind == Strk20CallSetKind.TRANSFER || kind == Strk20CallSetKind.WITHDRAW
 
 /**
- * Whether this build offers a card's control (Continue, Sign, Share), a co-owner's card included: a
- * register by `canRegister`, a deposit by `canShield`. A relayed send or unshield also signs a fee
- * withdrawal this card does not show, so it is never offered here.
+ * Whether this build offers a card's controls (Continue, Sign, Share, Send, Refresh), a co-owner's
+ * card included: a register by `canRegister`, a deposit by `canShield`, a send by
+ * `canSendPrivately` and an unshield by `canUnshield`, the last two only while the card shows the
+ * relay fee the digest also signs for ([MultisigStrk20CardText.fee]).
  */
 internal fun strk20Writes(
-    kind: Strk20CallSetKind,
+    card: Strk20CallSetReview,
     capabilities: PrivacyCapabilities,
+    network: NetworkInfo,
 ): Boolean =
-    when (kind) {
+    when (card.kind) {
         Strk20CallSetKind.REGISTER -> capabilities.canRegister
         Strk20CallSetKind.DEPOSIT -> capabilities.canShield
-        else -> false
+        Strk20CallSetKind.TRANSFER -> capabilities.canSendPrivately && MultisigStrk20CardText.fee(card, network) != null
+        Strk20CallSetKind.WITHDRAW -> capabilities.canUnshield && MultisigStrk20CardText.fee(card, network) != null
     }
 
 // ponytail: matched on the core's summaries (`propose.rs`); a CallSet id on the intent would be exact.
@@ -144,10 +166,10 @@ internal fun strk20Shared(
  * wallet's vault records among the multisig's signers; [onProposed] opens a proposed intent's card.
  */
 class MultisigStrk20Actions(
-    private val coordination: CoordinationStore,
+    internal val coordination: CoordinationStore,
     /** The network the multisig is on, which every card names. */
     val network: NetworkInfo,
-    private val multisigId: String,
+    internal val multisigId: String,
     private val signers: () -> List<String>,
 ) {
     /** The CallSet cards, refreshed after each action and on load. */
@@ -170,10 +192,18 @@ class MultisigStrk20Actions(
     var failed by mutableStateOf(false)
         private set
 
+    /** The private send or unshield on review, if any: the core's frozen review and its session. */
+    var spend by mutableStateOf<Pair<Strk20SpendReview, Strk20SpendSession>?>(null)
+        internal set
+
+    /** "Unlock anyway" is offered: a relay's outcome is unknown, or an earlier write holds this multisig. */
+    var unlockOffered by mutableStateOf(false)
+        internal set
+
     /** Opens a proposed intent's card (the screen's navigation). */
     var onProposed: (String) -> Unit = {}
 
-    private val core get() = coordination.core
+    internal val core get() = coordination.core
 
     /** Reads the CallSet cards under a fresh authority read; an unread authority keeps the last ones. */
     suspend fun loadCards() {
@@ -239,26 +269,34 @@ class MultisigStrk20Actions(
      * again (a failed or interrupted proposal; the core reads the stored proof).
      */
     suspend fun resume(card: Strk20CallSetReview) =
-        run(Strk20Busy.Card(card.id)) { if (card.proofReady) propose(card.id) else prove(card.id) }
+        run(Strk20Busy.Card(card.id)) {
+            if (card.proofReady) propose(card.id) else prove(card.id, strk20Relayed(card.kind))
+        }
 
     /** Round one: the held CallSet, signed here; proved at once when that meets the threshold. */
-    private suspend fun collect(session: Strk20CallSetPreparation): String {
+    internal suspend fun collect(session: Strk20CallSetPreparation): String {
         val held =
-            proofDriver(network, coordination.txPost).callSet(session) as? Strk20ProofStep.Held
+            driver().callSet(session) as? Strk20ProofStep.Held
                 ?: throw Strk20ProofException.Refused()
         val signed = coordination.signLocally(network, multisigId, signers(), held.review.id)
         if (signed.signed < signed.threshold) return MultisigSetupCopy.strk20Waiting
-        return prove(signed.id)
+        return prove(signed.id, strk20Relayed(held.review.kind))
     }
 
-    /** Round two: the proof, then the proof-bearing intent, whose card opens. */
-    private suspend fun prove(id: String): String {
+    /**
+     * Round two: the proof, then for a register or deposit the proof-bearing intent, whose card
+     * opens; a relayed send or unshield waits on its card's Send.
+     */
+    private suspend fun prove(
+        id: String,
+        relayed: Boolean,
+    ): String {
         val read = multisigStrk20Authority(coordination, network, multisigId)
         val session = work { core.resumeMultisigStrk20Callset(id, read) }
         val proved =
-            proofDriver(network, coordination.txPost).callSet(session) as? Strk20ProofStep.CallSetProved
+            driver().callSet(session) as? Strk20ProofStep.CallSetProved
                 ?: throw Strk20ProofException.Refused()
-        return propose(proved.id)
+        return if (relayed) MultisigSetupCopy.strk20SendWhenReady else propose(proved.id)
     }
 
     /** The proof-bearing intent over the proof the core holds for [id]; its card opens. */
@@ -272,9 +310,9 @@ class MultisigStrk20Actions(
     }
 
     /** Runs one action, then reloads the cards. */
-    private suspend fun run(
+    internal suspend fun run(
         action: Strk20Busy,
-        body: suspend () -> String,
+        body: suspend () -> String?,
     ) {
         if (busy != null) return
         busy = action
@@ -295,6 +333,7 @@ internal fun describeStrk20Refusal(error: Throwable): String {
     val raw =
         when (error) {
             is Strk20ProofException -> rawStrk20Refusal(error)
+            is Strk20SpendException -> rawStrk20Spend(error, unshield = false)
             is CoreException.InvalidInput -> error.reason
             is CoreException.Coordination -> error.reason
             else -> null
@@ -332,8 +371,8 @@ private suspend fun CoordinationStore.signLocally(
     throw refusal
 }
 
-/** The proof host for a multisig action: every RPC on the endpoint that proves [network]'s chain. */
-private fun proofDriver(
-    network: NetworkInfo,
-    post: RpcPost,
-) = Strk20ProofDriver(RpcEndpoint(network, post), network.network, { SystemClock.elapsedRealtime().toULong() })
+/** The proof host for this multisig: every RPC on the endpoint that proves its chain. */
+internal fun MultisigStrk20Actions.driver() =
+    Strk20ProofDriver(RpcEndpoint(network, coordination.txPost), network.network, {
+        SystemClock.elapsedRealtime().toULong()
+    })

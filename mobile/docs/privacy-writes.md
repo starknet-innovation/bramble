@@ -295,7 +295,7 @@ propose stores a second intent with a different fee and hash, so mobile matches 
 the core's summaries ("Register the multisig viewing key", "Shield into the multisig").
 Register and Deposit are hidden while an unsubmitted request of their kind is listed: the core
 accepts a second one beside it, but has no way to discard either, and both would spend the same
-nonce. A relayed send's `Send` and `Refresh` are not offered yet. Co-owners
+nonce. A relayed send's `Send` and `Refresh` are §12.3's. Co-owners
 receive authorizations and fragments through the coordination sync, as they receive the key.
 
 **Intent card.** The frozen intent is an ordinary multisig intent (its summary is the core's, e.g.
@@ -339,10 +339,9 @@ authorization stays listed with Share, so the fragment can be returned again (th
 "Ready CallSet records stay visible so a co-owner can return the fragment"). The share is
 lock-cancelled as in §12.1.
 
-**Gating per kind:** a card's control shows for a register under `can_register` and a deposit
-under `can_shield`. A relayed send or unshield CallSet (one a co-owner prepared in the extension)
-is listed without a control: its digest also covers a fee withdrawal (`fee_*`) the card does not
-show, so mobile does not offer to sign it until the card can.
+**Gating per kind:** a card's control shows for a register under `can_register`, a deposit under
+`can_shield`, a send under `can_send_privately` and an unshield under `can_unshield`; a send's or
+unshield's only while the card shows its relay fee (§12.3), which its digest also signs.
 
 **Ledger:** wallet-core `v0.19.0` signs a CallSet only with a software signer; it never offers
 `Sign` to a Ledger account (no device path yet) and refuses one in `sign_multisig_strk20_callset`.
@@ -354,3 +353,74 @@ core: sync, Sign, Share, reopen with the ready card still listed, Share again; t
 syncs and continues to the prover. `testACardsControlFollowsItsKindsCapability` (iOS) and
 `controlFollowsItsKind` / `coOwnerNeverContinues` (JVM)
 pin the rules.
+
+### 12.3 Private send and unshield (`MultisigStrk20Actions+Relay.swift`, `MultisigStrk20Relay.kt`)
+
+Once the multisig is registered, the action row adds **Transfer** (`can_send_privately`) and
+**Withdraw** (`can_unshield`), each hidden while an unsubmitted request of its kind is listed, as
+Register and Deposit are. Both open the extension's form: a tracked token, the amount in token
+units, and "To" (an unshield starts on the multisig's own address). Unlike the extension, mobile
+reviews before anything is signed, with the single-signer spend's review card (P15 PR 4) and its
+words, the control renamed **Sign** because it signs rather than sends.
+
+The core call sequence follows wallet-core `privacy/multisig_spend_tests.rs`
+(`a_multisig_spend_holds_its_callset_with_the_frozen_fee`) and `privacy/multisig_relay_tests.rs`
+(`a_proved_multisig_spend_is_journaled_relayed_once_and_recorded`,
+`a_lost_reply_holds_the_journal_until_unlock_anyway`,
+`refresh_keeps_a_fresh_proof_and_forgets_an_expired_one`):
+
+1. **Review.** `prepare_multisig_strk20_private_send` / `_unshield` (fresh authority read) is
+   driven by `Strk20ProofDriver.spend` to `Review`: the reads, price and relay quote, the fee
+   frozen. A refusal reads the single-signer spend's line (`Strk20Spend.raw` / `rawStrk20Spend`).
+2. **CallSet.** Sign calls `confirm_multisig` (once; the review is consumed) and the preparation
+   runs §12.1's round with exactly that fee: `Held`, signed here, Share, co-owners sign, Continue
+   (`resume_multisig_strk20_callset` → `CallSetProved`). No intent is proposed; the line is "Send
+   it when the owners are ready."
+3. **Send.** On the proving device the card offers **Send** (`offer == Send`) and **Refresh**
+   (`refresh`). Send calls `submit_multisig_strk20_relay` and `Strk20ProofDriver.submit` relays it:
+   the window reads on the proving node, then `RelayExecute` posted once, never retried, where
+   cancellation does not reach it, so its answer always returns to the core ("Sent {hash}.").
+   Leaving the screen does not abandon a Send in flight (iOS skips it in `cancel`; Android posts
+   and settles under `NonCancellable`).
+4. **Outcome unknown.** A lost answer is the single-signer's "submission indeterminate" line, and
+   the section adds the extension's risk ("Unlocking does not cancel it") with **Unlock anyway**
+   (`unlock_multisig_strk20_pending_write`: "Unlocked. Check Activity before you send again." or
+   "Nothing to unlock."). A Send refused because an earlier private write of the multisig is
+   unresolved shows the unlock body and the same control.
+5. **Expired.** Send refused with `ProofExpired`, or Refresh ending in `HeldProofExpired`: the core
+   forgot the proof, and mobile reviews the card's own token, amount and recipient again (a fresh
+   quote), the review shown in the section. Refresh within the window reads "Send it when the
+   owners are ready." A resume the core refuses because the held quote lapsed or the signer set
+   changed shows its refusal line; the request is then started again from the form.
+
+**The fee on the card.** Every transfer or withdraw card shows the fee its digest signs, from the
+core's `fee_token_address`, `fee_amount` and `fee_recipient`: while collecting, as the extension's
+`reviewMultisigStrk20Calls` decodes the fee action ("Withdraw 6 STRK to 0x…", the generated
+`reviewStrk20Withdraw`); once proved here, as its `reviewMultisigStrk20Relay` ("Privacy pool ·
+apply_actions", the action, "Relay fee 6 STRK", generated as `reviewStrk20RelayTitle` /
+`reviewStrk20RelayFee` by `scripts/mobile-assets/multisig-copy.ts`, which also adds the panel's
+"Send" as `homeSend` and the form's "To" as `proposeTo`). Sign, Share, Continue, Send and Refresh
+appear only when that line renders (a fee in a token the network does not bundle has none), for
+the originator and a co-owner alike.
+
+**Public calls (typed-data relay, 4c).** wallet-core `v0.19.0` never asks the relay with public
+approvals for a multisig send or unshield, and a quote that answers with typed data
+(`invoke_and_apply_action`, or `typed_data` beside `apply_action`) is refused as `InvalidQuote`
+before the review: the single-signer's "preparation failed" line through `FriendlyError`. The
+originating side of that round exists in neither the extension nor the core; the co-owner invite
+card is A5's.
+
+**Departures and gaps.** The extension prepares and collects in one step; mobile shows the review
+first. A request whose proof expired stays listed (v0.19.0 cannot discard a CallSet) and keeps its
+kind's entry hidden; the fresh review is reached from the card's Send or Refresh. The extension's
+change-note line ("Keep … in this multisig") has no core fact, so the card does not show it.
+Ledger: as §12.2.
+
+Tests: `MultisigStrk20SpendTests` (iOS: the entries, the card words and gates with and without a
+shown fee, Continue only to a relay's proof, token units, `submit` and `refresh` against stub
+sessions, a real-core review of a send and an unshield with the multisig's own key and the relay
+fee, Sign consuming it, an invalid recipient's line, Send and Refresh refused without a proof,
+Unlock anyway with nothing held) and `MultisigStrk20ActionsTest` / `Strk20ProofDriverTest` (JVM:
+the same rules, the relay title, units, and the relay loop). Offline, the fixture's discovery does
+not satisfy the CallSet compiler, so the held → signed → proved → relayed legs, and a co-owner's
+card over a real transfer, are wallet-core's.

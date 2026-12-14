@@ -107,7 +107,36 @@ actor Strk20ProofDriver {
     /// A throw cancels the session; if that abandons a dispatched write, the result is
     /// `outcomeUnknown`, never a refusal.
     func spend(_ session: Strk20SpendSessionProtocol, from first: Strk20SpendStep) async throws -> Strk20SpendStep {
+        try await relay(from: first, advance: session.advance) { session.cancel() }
+    }
+
+    /// A multisig's proved send or unshield (`Strk20RelaySubmission`), relayed as `spend` relays its
+    /// last leg: the window reads on `endpoint`, then `relayExecute` once. The submission has no
+    /// cancel; a throw after its write was handed off is `outcomeUnknown`.
+    func submit(_ submission: Strk20RelaySubmissionProtocol) async throws -> Strk20SpendStep {
+        let first = try submission.advance(reply: .start(nowMs: clock.monotonicMs()))
+        return try await relay(from: first, advance: submission.advance) { false }
+    }
+
+    /// Checks a held relay proof's window (`Strk20ProofRefresh`): true while it can still be sent.
+    /// Throws the core's `heldProofExpired` once it was forgotten.
+    func refresh(_ check: Strk20ProofRefreshProtocol) async throws -> Bool {
+        var step = try check.advance(reply: .start(nowMs: clock.monotonicMs()))
+        while let current = step {
+            try Task.checkCancellation()
+            guard let reply = try await answer(current) else { throw Strk20ProofError.Refused }
+            step = try check.advance(reply: reply)
+        }
+        return true
+    }
+
+    private func relay(
+        from first: Strk20SpendStep,
+        advance: (PrivacyReply) throws -> Strk20SpendStep,
+        cancel: () -> Bool
+    ) async throws -> Strk20SpendStep {
         var step = first
+        var posted = false
         do {
             while true {
                 let reply: PrivacyReply
@@ -135,15 +164,16 @@ actor Strk20ProofDriver {
                 case let .relayExecute(id, url, body, deadlineMs, maxResponseBytes):
                     // Handed off: an unstructured task does not inherit cancellation, so the write
                     // is never aborted and its reply always reaches the core, which settles it.
+                    posted = true
                     reply = await Task {
                         await self.post(id: id, url: url, body: body, deadline: deadlineMs, maxBytes: maxResponseBytes)
                     }.value
                 }
-                step = try session.advance(reply: reply)
+                step = try advance(reply)
             }
         } catch {
             // A cancel that abandons a dispatched relay write is an unknown outcome, never a refusal.
-            if session.cancel() { return .outcomeUnknown }
+            if cancel() || posted { return .outcomeUnknown }
             throw error
         }
     }
