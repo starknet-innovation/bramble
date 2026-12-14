@@ -30,6 +30,7 @@ const GREEN = {
   E2E: "success",
   E2E_FAILED: "[]",
   E2E_FLAKY: "[]",
+  E2E_NEXT: "success",
   UPGRADE: "success",
   SEPOLIA: "success",
   SEPOLIA_CONFIGURED: "true",
@@ -125,12 +126,32 @@ describe("nightly report", () => {
     );
   });
 
+  test("the next-Chromium early warning is shown but never opens or keeps open the issue", async () => {
+    const issues: Issue[] = [];
+    const alone = await run({ E2E_NEXT: "failure" }, issues);
+    expect(issues).toHaveLength(0);
+    expect(alone.summary).toContain(
+      "### Early warning (non-blocking)\n- Next Chromium E2E: fail (failure)",
+    );
+
+    await run({ E2E_NEXT: "failure", BUILD: "failure" }, issues);
+    expect(issues).toHaveLength(1);
+    expect(issues[0]?.body).toContain("- Next Chromium E2E: fail (failure)");
+    expect(issues[0]?.body).not.toMatch(/nightly-state: .*Next Chromium/);
+
+    await run({ E2E_NEXT: "failure" }, issues);
+    expect(issues[0]?.state).toBe("closed");
+
+    const skipped = await run({ E2E_NEXT: "skipped" }, []);
+    expect(skipped.summary).toContain("- Next Chromium E2E: not run (no build)");
+  });
+
   test("the upgrade-from-previous-release run is shown but never opens or keeps open the issue", async () => {
     const issues: Issue[] = [];
     const alone = await run({ UPGRADE: "failure" }, issues);
     expect(issues).toHaveLength(0);
     expect(alone.summary).toContain(
-      "### Early warning (non-blocking)\n- Upgrade from previous release: fail (failure)",
+      "### Early warning (non-blocking)\n- Next Chromium E2E: pass\n- Upgrade from previous release: fail (failure)",
     );
 
     await run({ UPGRADE: "failure", BUILD: "failure" }, issues);

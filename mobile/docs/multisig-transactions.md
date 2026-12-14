@@ -28,6 +28,8 @@ built in app code.
 | Delete | `remove_multisig_intent(intent_id)` | `remove` |
 | Paste a signature | `multisig_intent_read`, then `import_multisig_signature(intent_id, public_key, r, s, state)` | `importSignature`, `SignatureFragment` |
 | Ledger co-sign | `multisig_intent_read`, then `sign_multisig_intent_on_device(intent_id, signer_account_id, state)` → `MultisigDeviceSigning` (`start`, `reply`, `transport_failure`, `retry`) | `signOnDevice`, `MultisigDeviceDriver.run` / `runDeviceSigning` |
+| Refresh on open (A8, A20) | `MultisigAuthorityRead`, then `multisig_refresh_read(multisig_id, now_ms)` driven over the endpoints, then `refresh_multisig(read, None, stale)`: takes up the chain's authority, settles stale signed intents, marks open intents on another authority stale; a read no node answered changes nothing | `refreshShared`, run silently when the shared account's home opens; one per account at a time, every failure swallowed |
+| Rename (A7) | `rename_multisig(multisig_id, name)`: trimmed, at most `multisig_limits().name_length` UTF-16 units, `None` clears | `renameShared` (trims, sends a blank field as none), from Manage accounts' "Shared accounts" rows |
 
 iOS: `App/CoordinationStore+Transactions.swift`, `Screens/Multisig/MultisigProposeView.swift`
 (composer, signers, import), `MultisigIntentView.swift` (the card), `SignerChangeSection.swift`

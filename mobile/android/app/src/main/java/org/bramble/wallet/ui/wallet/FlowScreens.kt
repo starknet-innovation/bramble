@@ -2,6 +2,7 @@ package org.bramble.wallet.ui.wallet
 
 import androidx.compose.runtime.Composable
 import org.bramble.wallet.WalletStore
+import org.bramble.wallet.browser.ConnectedSitesScreen
 import org.bramble.wallet.privacy.PrivacyUnlockScreen
 
 /** The flows that open a feature of their own: the browser, allowances, NFTs, staking. */
@@ -37,7 +38,7 @@ internal fun ExploreFlowScreen(
     }
 }
 
-/** The Settings hub's own screens: accounts, network, appearance, security, reveal, remove, private unlock. */
+/** The Settings hub's own screens: accounts, network, appearance, security, reveal, remove, private unlock, sites. */
 @Composable
 internal fun SettingsFlowScreen(
     flow: Flow,
@@ -52,6 +53,7 @@ internal fun SettingsFlowScreen(
         Flow.REVEAL -> RevealScreen(store, back = pop)
         Flow.REMOVE -> RemoveWalletScreen(store, back = pop)
         Flow.PRIVACY_UNLOCK -> PrivacyUnlockScreen(store, back = pop)
+        Flow.CONNECTED_SITES -> ConnectedSitesScreen(store, back = pop)
         else -> Unit
     }
 }

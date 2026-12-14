@@ -156,6 +156,29 @@ const VAULT_SERVICE_WIRING_FILES = new Set([
   "packages/platform/vault/src/service/service.ts",
 ]);
 
+// The argument text of each `describe/test/it.skip(...)` call, up to its matching
+// parenthesis. Quoted text is skipped whole, so a paren inside a reason string
+// cannot end the call early. An unclosed call yields the rest of the file.
+const skipCallArguments = (text: string): string[] =>
+  [...text.matchAll(/\b(?:describe|test|it)\.skip\s*\(/g)].map((match) => {
+    const start = (match.index ?? 0) + match[0].length;
+    let depth = 1;
+    for (let at = start; at < text.length; at += 1) {
+      const char = text[at] ?? "";
+      if (char === '"' || char === "'" || char === "`") {
+        const close = text.indexOf(char, at + 1);
+        at = close === -1 ? text.length : close;
+      } else if (char === "(") depth += 1;
+      else if (char === ")" && (depth -= 1) === 0) return text.slice(start, at);
+    }
+    return text.slice(start);
+  });
+
+// A skip parks a test when it passes no condition (`test.skip()` skips
+// unconditionally) or hands over a test body, however its title is written.
+// A conditional skip passes only a condition and a reason.
+const parksATest = (args: string): boolean => args.trim() === "" || /=>|\bfunction\b/.test(args);
+
 const failures: string[] = [];
 
 const isProductionSource = (file: string): boolean =>
@@ -251,9 +274,8 @@ for (const file of await walk(".")) {
     isSourceModule(file) &&
     (/\b(?:describe|test|it)\.only\s*\(/.test(text) ||
       (/\b(?:describe|test|it)\.skip\s*\(/.test(text) &&
-        // An allowlisted file may skip on a condition, never park a titled test.
-        (!CONDITIONAL_SKIP_FILES.has(file) ||
-          /\b(?:describe|test|it)\.skip\s*\(\s*["'`]/.test(text))))
+        // An allowlisted file may skip on a condition, never park a test.
+        (!CONDITIONAL_SKIP_FILES.has(file) || skipCallArguments(text).some(parksATest))))
   ) {
     failures.push(`${file} must not commit focused or skipped tests`);
   }

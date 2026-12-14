@@ -28,6 +28,8 @@ extension WalletStore {
         } catch {
             toast = describe(error)
         }
+        // Every account, hide and network change re-reads here, so an open page hears of it.
+        refreshPageAccounts()
     }
 
     /// Reflects the account already selected by a dapp switch approval.

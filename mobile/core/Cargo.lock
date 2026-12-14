@@ -187,6 +187,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake2"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5b5d4d889834ee8ecfc0f8426ad30faf7cdcb10f741a8e6d7224d95325479f6f"
+dependencies = [
+ "digest 0.11.3",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -207,8 +216,8 @@ dependencies = [
 
 [[package]]
 name = "bramble-core"
-version = "0.18.0"
-source = "git+https://github.com/starknet-innovation/wallet-core?tag=v0.18.0#dff119379a6ee41dffd3c0410079c2d7140cff27"
+version = "0.19.0"
+source = "git+https://github.com/starknet-innovation/wallet-core?tag=v0.19.0#7befddf346ac42bc135c04e30e1d84406cc25119"
 dependencies = [
  "bip39",
  "serde",
@@ -332,6 +341,7 @@ dependencies = [
  "block-buffer 0.12.1",
  "crypto-common 0.2.2",
  "inout",
+ "zeroize",
 ]
 
 [[package]]
@@ -1009,14 +1019,15 @@ dependencies = [
 
 [[package]]
 name = "krusty-kms"
-version = "3.2.0"
+version = "4.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "48f3ff6a6735ccab80300dc598200caccb2b96723f3b535c365b2f8891d78c3a"
+checksum = "ef4d64974f70d154adc2a941092fd795ef37822960cc84bf9eb3ace120b4e7f9"
 dependencies = [
  "aes",
  "base64 0.22.1",
  "bip39",
  "bitcoin_hashes",
+ "blake2 0.11.0",
  "chacha20",
  "chacha20poly1305",
  "crypto-bigint",
@@ -1029,13 +1040,16 @@ dependencies = [
  "krusty-kms-crypto",
  "num-bigint 0.5.1",
  "num-traits",
+ "pbkdf2",
  "ripemd",
+ "salsa20",
  "scrypt",
  "serde",
  "serde_json",
  "sha1",
  "sha2 0.11.1",
  "sha3 0.12.0",
+ "shake",
  "starknet-rust-core",
  "starknet-rust-crypto",
  "starknet-types-core",
@@ -1046,9 +1060,9 @@ dependencies = [
 
 [[package]]
 name = "krusty-kms-common"
-version = "3.0.0"
+version = "4.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "25df1696c85dad6b9c97476a87e9bfda3854b40afc73009985febe14af5f606b"
+checksum = "c31f0a4fd8830ab60cf0c783b349f845f1f8f752b145a066c84bf3fed21d9abd"
 dependencies = [
  "hex",
  "serde",
@@ -1061,9 +1075,9 @@ dependencies = [
 
 [[package]]
 name = "krusty-kms-crypto"
-version = "3.1.0"
+version = "4.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d5a8c8239163c05903bcd561e0979fc4812acbed4eccbf0274b02ccd4b0531ab"
+checksum = "b9e17a335a1745e18c72f1e179581c18fe28c7a63ba891be94e7c41cdb42d6f6"
 dependencies = [
  "crypto-bigint",
  "getrandom 0.2.17",
@@ -1701,6 +1715,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "shake"
+version = "0.1.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "09057cb2149ad4cbd2da1e26b351f9a4c354219421229c69c3063e6f61947c4a"
+dependencies = [
+ "digest 0.11.3",
+ "keccak 0.2.2",
+ "sponge-cursor",
+]
+
+[[package]]
 name = "signature"
 version = "3.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1749,6 +1774,9 @@ name = "sponge-cursor"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3a0219bd7d979d58245a4f41f695e1ac9f8befdffadd7f61f1bae9e39abc6620"
+dependencies = [
+ "zeroize",
+]
 
 [[package]]
 name = "starknet-rust-core"
@@ -1791,7 +1819,7 @@ version = "0.20.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3b147c9746d27242c734671f542e2d68787957415a8c46d31bf58dc5f3b2a608"
 dependencies = [
- "blake2",
+ "blake2 0.10.6",
  "crypto-bigint",
  "digest 0.11.3",
  "hex",
@@ -1821,7 +1849,7 @@ version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "90d23b1bc014ee4cce40056ab3114bcbcdc2dbc1e845bbfb1f8bd0bab63507d4"
 dependencies = [
- "blake2",
+ "blake2 0.10.6",
  "digest 0.10.7",
  "lambdaworks-crypto",
  "lambdaworks-math",
@@ -1835,8 +1863,8 @@ dependencies = [
 
 [[package]]
 name = "starknet-wallet-core"
-version = "0.18.0"
-source = "git+https://github.com/starknet-innovation/wallet-core?tag=v0.18.0#dff119379a6ee41dffd3c0410079c2d7140cff27"
+version = "0.19.0"
+source = "git+https://github.com/starknet-innovation/wallet-core?tag=v0.19.0#7befddf346ac42bc135c04e30e1d84406cc25119"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",

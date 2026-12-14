@@ -91,9 +91,7 @@ final class WalletStore {
     init(core: WalletCore, rpc: RpcClient = RpcClient()) {
         self.core = core
         self.rpc = rpc
-        portfolio = PortfolioStore(activity: core.activityBook()) { [core] network, preferences in
-            core.explorerFallbackAllowed(network: network, preferences: preferences)
-        }
+        portfolio = PortfolioStore(core: core)
         network = UserDefaults.standard.string(forKey: "network") == "sepolia" ? .sepolia : .mainnet
         security = core.securityStatus()
         route = core.status() == .noWallet ? .onboarding : .locked
@@ -219,6 +217,7 @@ final class WalletStore {
         observedAtMs = [:]
         deployment = .unknown
         core.lock()
+        refreshPageAccounts()
         refreshSecurity()
         coordination.reset()
         portfolio.lock()
@@ -229,12 +228,6 @@ final class WalletStore {
         activeRecord = nil
         tab = .home
         if core.status() != .noWallet { route = .locked }
-    }
-
-    func revealPhrase(password: String) async throws -> [String] {
-        let walletCore = core
-        defer { refreshSecurity(); scheduleIdleLock() }
-        return try await work { try walletCore.revealRecoveryPhrase(password: password).words }
     }
 
     func deleteWallet(password: String) async throws {
@@ -419,10 +412,6 @@ final class WalletStore {
         if case .failed = portfolio.balances { return false }
         return true
     }
-
-    /// The active account's one activity list: this wallet's transactions and on-chain history,
-    /// as the core's log holds them (the same rows the Activity screen groups).
-    var activity: [ActivityEntry] { portfolio.activityView?.entries ?? [] }
 }
 
 /// User-facing text for a core error, in the extension's wording. Never includes input. The one
@@ -486,5 +475,16 @@ extension WalletStore {
         let fresh = DappRequestSink(core: core, tokens: portfolio.preferences)
         browserRequests = fresh
         return fresh
+    }
+
+    /// Sends an open page `accountsChanged` when what it sees changed; nothing when no browser ran.
+    func refreshPageAccounts() {
+        browserRequests?.page.refresh(shown: network)
+    }
+
+    func revealPhrase(password: String) async throws -> [String] {
+        let walletCore = core
+        defer { refreshSecurity(); scheduleIdleLock() }
+        return try await work { try walletCore.revealRecoveryPhrase(password: password).words }
     }
 }

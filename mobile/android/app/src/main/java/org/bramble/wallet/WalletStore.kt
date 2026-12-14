@@ -66,7 +66,13 @@ class WalletStore(
      */
     val portfolio =
         org.bramble.wallet.portfolio
-            .PortfolioStore(portfolioDirectory, core.activityBook(), core::explorerFallbackAllowed)
+            .PortfolioStore(
+                portfolioDirectory,
+                core.activityBook(),
+                core::explorerFallbackAllowed,
+                relayRows = core::relaySignatures,
+                relayRefresh = core::relaySignatureRefresh,
+            )
 
     /** Remote feature flags, refreshed while the app is in the foreground ([FeatureFlagStore]). */
     val flags = FeatureFlagStore(featureFlags, org.bramble.wallet.portfolio.BoundedHttp, portfolio.clock, appScope)
@@ -164,7 +170,8 @@ class WalletStore(
     /** True while a core call runs ([CoreCalls]); the screens disable their actions on it. */
     val busy: Boolean get() = calls.busy
 
-    private var browserRequests: DappRequestSink? = null
+    internal var browserRequests: DappRequestSink? = null
+        private set
 
     /** One browser session for the current wallet and its portfolio preferences. */
     internal val dappRequests: DappRequestSink
@@ -317,6 +324,7 @@ class WalletStore(
                         core.lock()
                         core.securityStatus()
                     }
+                refreshPageAccounts()
                 applySecurity(status)
             }
     }
@@ -357,6 +365,8 @@ class WalletStore(
         // A private reading belongs to one account record on one network; any other is dropped.
         // The read itself runs in `refreshBalances`, after deployment, never while entering.
         privacy.retain(network, accountState.active?.id)
+        // Every account, hide and network change re-reads here, so an open page hears of it.
+        refreshPageAccounts()
     }
 
     /**

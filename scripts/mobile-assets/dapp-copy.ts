@@ -4,13 +4,18 @@
  * panel's `approval-connect-card.ts`, `approval-cards.ts`'s sign card, `sign-request.ts` and
  * `@bramble/permissions` insight messages), imported verbatim:
  * approval and warning sentences are edited as a reviewed group, never here. `{target}` and
- * `{tld}` are filled in by the apps from the core's `SiteWarning`.
+ * `{tld}` are filled in by the apps from the core's `SiteWarning`. The connected-sites screen
+ * (Settings, wallet-core A9) reads the extension's `shell.sites.*` and `settings.origins.*` strings;
+ * the apps fill `{count}`, `{name}` and `{origin}`.
  */
 import { insightMessages } from "@bramble/permissions/insight-messages";
 // Not package exports: the English catalogs, read here only to pin the mobile copy to them.
 import { reviewApprovalMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-approvals";
 import { reviewDetailMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-details";
 import { reviewSignMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-sign";
+import { settingsMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/settings";
+import { shellMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/shell";
+import { shellScreenMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/shell-screens";
 import { HEADER, sorted } from "./shared";
 
 /** Repository-relative path of the iOS browser copy table. */
@@ -36,6 +41,23 @@ const DAPP_MOBILE_ONLY = {
 const camel = (key: string): string =>
   key.replace(/\.([a-z])/g, (_, letter: string) => letter.toUpperCase());
 
+/** The connected-sites screen: `shell.sites.*` as `sites*`, its title, toasts and retry. */
+const sitesCopy = (): Readonly<Record<string, string>> => {
+  const settings = settingsMessages.en;
+  return {
+    ...Object.fromEntries(
+      Object.entries(shellScreenMessages.en)
+        .filter(([key]) => key.startsWith("shell.sites."))
+        .map(([key, value]) => [camel(key.replace("shell.", "")), value]),
+    ),
+    sitesAccountDisconnected: settings["settings.origins.accountDisconnected"],
+    sitesRevokeFailed: settings["settings.origins.revokeFailed"],
+    sitesSiteDisconnected: settings["settings.origins.siteDisconnected"],
+    sitesTitle: settings["settings.dock.connectedSites"],
+    sitesTryAgain: shellMessages.en["shell.tryAgain"],
+  };
+};
+
 /** Every string the browser and its connection card show, keyed by camelCase name. */
 const dappCopy = (): Readonly<Record<string, string>> => {
   const details = reviewDetailMessages.en;
@@ -43,6 +65,7 @@ const dappCopy = (): Readonly<Record<string, string>> => {
   const signing = reviewSignMessages.en;
   return {
     ...DAPP_MOBILE_ONLY,
+    ...sitesCopy(),
     ...Object.fromEntries(
       Object.entries(insightMessages.en).map(([key, value]) => [camel(key), value]),
     ),
@@ -81,7 +104,7 @@ export const renderSwiftDappCopy = (): string =>
   [
     `// ${HEADER}`,
     "",
-    "/// The in-app browser's copy: the extension's connection and sign cards and site warnings, verbatim.",
+    "/// The in-app browser's copy: the extension's connection and sign cards, site warnings and connected sites, verbatim.",
     "enum DappCopy {",
     ...sorted(dappCopy()).map(([key, value]) => `    static let ${key} = ${quoted(value)}`),
     "}",
@@ -94,7 +117,7 @@ export const renderKotlinDappCopy = (): string =>
     `// ${HEADER}`,
     "package org.bramble.wallet.browser",
     "",
-    "/** The in-app browser's copy: the extension's connection and sign cards and site warnings, verbatim. */",
+    "/** The in-app browser's copy: the extension's connection and sign cards, site warnings and connected sites, verbatim. */",
     "object DappCopy {",
     ...sorted(dappCopy()).map(
       ([key, value]) => `    const val ${key} = ${quoted(value).replaceAll("$", "\\$")}`,

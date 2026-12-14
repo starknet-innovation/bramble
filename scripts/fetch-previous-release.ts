@@ -12,8 +12,11 @@
  * unpacked manifest carries that version, and prints `<out-dir>`. Any mismatch
  * exits non-zero with nothing left in `<out-dir>`. The digest is published
  * beside the zip, so it guards against a corrupt or swapped download, not a
- * compromised release. A tag whose release has no assets yet fails the
- * download, loudly. Tags come from `git ls-remote`, not the REST API, whose
+ * compromised release. A tag whose zip is not published yet (`release.yml`
+ * keeps a new release as a draft until a maintainer publishes it) gives way to
+ * the next older release, at most two steps back, saying so on stderr; with an
+ * explicit version there is no fallback. A refused or dropped download is
+ * retried twice. Tags come from `git ls-remote`, not the REST API, whose
  * anonymous limit (60 an hour per IP) a shared runner IP can exhaust. No
  * token: the repository is public, so the nightly hands this script no
  * credential.
@@ -40,26 +43,36 @@ const below = (a: readonly number[], b: readonly number[]): boolean => {
   return false;
 };
 
+/** How many older releases the fetch may fall back to past an unpublished one. */
+const MAX_FALLBACKS = 2;
+const DOWNLOAD_ATTEMPTS = 3;
+
 /**
- * The newest `vX.Y.Z` tag at or below `current`, or `undefined` when none is.
- * Tags in any other shape are ignored, so a prerelease suffix never wins.
- * Pure. Throws if `current` is not `X.Y.Z`.
+ * The `vX.Y.Z` tags at or below `current`, newest first. Tags in any other
+ * shape are ignored, so a prerelease suffix never appears. Pure. Throws if
+ * `current` is not `X.Y.Z`.
  */
-export const previousReleaseTag = (
-  tags: readonly string[],
-  current: string,
-): string | undefined => {
+export const previousReleaseTags = (tags: readonly string[], current: string): string[] => {
   const ceiling = parts(current);
   if (!ceiling) throw new Error(`package version ${current} is not X.Y.Z`);
-  let best: { tag: string; version: readonly number[] } | undefined;
-  for (const tag of tags) {
-    const version = SEMVER_TAG.test(tag) ? parts(tag.slice(1)) : undefined;
-    if (version && !below(ceiling, version) && (!best || below(best.version, version))) {
-      best = { tag, version };
-    }
-  }
-  return best?.tag;
+  return tags
+    .flatMap((tag) => {
+      const version = SEMVER_TAG.test(tag) ? parts(tag.slice(1)) : undefined;
+      return version && !below(ceiling, version) ? [{ tag, version }] : [];
+    })
+    .sort((a, b) => (below(a.version, b.version) ? 1 : below(b.version, a.version) ? -1 : 0))
+    .map(({ tag }) => tag);
 };
+
+/**
+ * The newest `vX.Y.Z` tag at or below `current`, or `undefined` when none is.
+ * Pure. Throws if `current` is not `X.Y.Z`.
+ */
+export const previousReleaseTag = (tags: readonly string[], current: string): string | undefined =>
+  previousReleaseTags(tags, current)[0];
+
+/** A release asset that is not downloadable: the release is a draft or lacks it. */
+class NotPublished extends Error {}
 
 const run = (command: readonly string[]): string => {
   // A stalled network call fails the fetch instead of holding the nightly job.
@@ -72,47 +85,34 @@ const run = (command: readonly string[]): string => {
   return result.stdout.toString();
 };
 
-const get = async (url: string): Promise<Response> => {
-  const response = await fetch(url, { signal: AbortSignal.timeout(300_000) });
-  if (!response.ok) throw new Error(`${url} returned HTTP ${response.status}`);
-  return response;
+// A 404 is final (the asset is not published); a dropped connection, a 429 or
+// a 5xx is retried after a pause, since GitHub's download host has brief outages.
+const get = async (url: string): Promise<Uint8Array> => {
+  for (let attempt = 1; ; attempt += 1) {
+    const response = await fetch(url, { signal: AbortSignal.timeout(300_000) }).catch(
+      (error: unknown) => (attempt < DOWNLOAD_ATTEMPTS ? undefined : Promise.reject(error)),
+    );
+    if (response?.status === 404) throw new NotPublished(`${url} returned HTTP 404`);
+    if (response?.ok) return new Uint8Array(await response.arrayBuffer());
+    if (
+      response &&
+      (attempt >= DOWNLOAD_ATTEMPTS || (response.status < 500 && response.status !== 429))
+    ) {
+      throw new Error(`${url} returned HTTP ${response.status}`);
+    }
+    await Bun.sleep(10_000 * attempt);
+  }
 };
 
-const main = async (outArg: string | undefined, versionArg: string | undefined): Promise<void> => {
-  if (!outArg) throw new Error("usage: fetch-previous-release.ts <out-dir> [X.Y.Z]");
-  const out = resolve(outArg);
-  // Required absent, so the cleanup on failure below can only remove what this run wrote.
-  if (existsSync(out)) throw new Error(`${out} already exists; remove it first`);
-  let tag: string | undefined;
-  if (versionArg) {
-    tag = parts(versionArg) ? `v${versionArg}` : undefined;
-    if (!tag) throw new Error(`version ${versionArg} is not X.Y.Z`);
-  } else {
-    const pkg = (await Bun.file(join(dirname(import.meta.dir), "package.json")).json()) as {
-      version: unknown;
-    };
-    const tags = run([
-      "git",
-      "ls-remote",
-      "--tags",
-      "--refs",
-      `https://github.com/${REPOSITORY}.git`,
-    ])
-      .split("\n")
-      .map((line) => line.split("refs/tags/")[1] ?? "");
-    tag = previousReleaseTag(tags, String(pkg.version));
-    if (!tag) throw new Error(`no release at or below ${String(pkg.version)}`);
-  }
+// Downloads `tag`'s Chrome zip, checks its digest and unpacks it into `out`.
+const fetchRelease = async (tag: string, out: string): Promise<void> => {
   const version = tag.slice(1);
   const zipName = `bramble-${version}.zip`;
   const download = await mkdtemp(join(tmpdir(), "bramble-previous-"));
   try {
     const base = `https://github.com/${REPOSITORY}/releases/download/${tag}`;
     for (const name of [zipName, `${zipName}.sha256`]) {
-      await writeFile(
-        join(download, name),
-        new Uint8Array(await (await get(`${base}/${name}`)).arrayBuffer()),
-      );
+      await writeFile(join(download, name), await get(`${base}/${name}`));
     }
     const expected = (await readFile(join(download, `${zipName}.sha256`), "utf8")).trim();
     const actual = createHash("sha256")
@@ -131,6 +131,44 @@ const main = async (outArg: string | undefined, versionArg: string | undefined):
     throw error;
   } finally {
     await rm(download, { force: true, recursive: true });
+  }
+};
+
+const main = async (outArg: string | undefined, versionArg: string | undefined): Promise<void> => {
+  if (!outArg) throw new Error("usage: fetch-previous-release.ts <out-dir> [X.Y.Z]");
+  const out = resolve(outArg);
+  // Required absent, so the cleanup on failure below can only remove what this run wrote.
+  if (existsSync(out)) throw new Error(`${out} already exists; remove it first`);
+  if (!Bun.which("unzip")) throw new Error("unzip is not installed on this machine");
+  let candidates: string[];
+  if (versionArg) {
+    if (!parts(versionArg)) throw new Error(`version ${versionArg} is not X.Y.Z`);
+    candidates = [`v${versionArg}`];
+  } else {
+    const pkg = (await Bun.file(join(dirname(import.meta.dir), "package.json")).json()) as {
+      version: unknown;
+    };
+    const tags = run([
+      "git",
+      "ls-remote",
+      "--tags",
+      "--refs",
+      `https://github.com/${REPOSITORY}.git`,
+    ])
+      .split("\n")
+      .map((line) => line.split("refs/tags/")[1] ?? "");
+    candidates = previousReleaseTags(tags, String(pkg.version)).slice(0, MAX_FALLBACKS + 1);
+    if (candidates.length === 0) throw new Error(`no release at or below ${String(pkg.version)}`);
+  }
+  for (const [index, tag] of candidates.entries()) {
+    try {
+      await fetchRelease(tag, out);
+      break;
+    } catch (error) {
+      const next = candidates[index + 1];
+      if (!(error instanceof NotPublished) || next === undefined) throw error;
+      console.error(`fetch-previous-release: ${tag} has no published zip yet; using ${next}`);
+    }
   }
   console.log(out);
 };

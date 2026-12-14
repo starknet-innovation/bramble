@@ -20,6 +20,8 @@ struct WalletShell: View {
         case allowances(AllowanceView?)
         /// Staking (M21), offered only where the core's policy allows it.
         case staking
+        /// Settings › Connected sites (wallet-core A9).
+        case connectedSites
         case browser, nfts
     }
 
@@ -170,6 +172,9 @@ struct WalletShell: View {
 
         case .staking:
             StakingScreen()
+
+        case .connectedSites:
+            ConnectedSitesView()
 
         case .browser:
             BrowserView { flows.removeLast() }

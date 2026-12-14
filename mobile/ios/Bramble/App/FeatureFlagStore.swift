@@ -1,5 +1,4 @@
 import BrambleCore
-import Foundation
 import Observation
 
 /// Remote feature flags (wallet-core A16): the core's `FeatureFlags` over the wallet data

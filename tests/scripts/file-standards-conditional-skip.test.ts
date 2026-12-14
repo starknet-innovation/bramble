@@ -1,7 +1,7 @@
 /**
  * Runs the real `check-file-standards` gate over a throwaway fixture tree: a
  * file in `CONDITIONAL_SKIP_FILES` may skip on a runtime condition, but a
- * titled skip (a parked test) still fails the gate there.
+ * skip that parks a test (no condition, or a test body) still fails the gate there.
  */
 import { afterEach, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
@@ -29,18 +29,25 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map((root) => rm(root, { force: true, recursive: true })));
 });
 
-test("an allowlisted file may skip on a condition", async () => {
-  const result = await runChecker(
-    `test("t", () => {\n  ${SKIP}(\n    !process.env.X,\n    "why",\n  );\n});\n`,
-  );
-  expect(result.stderr).not.toContain("skipped tests");
-});
-
-test.each(['"parked"', "'parked'", "`parked`"])(
-  "an allowlisted file may not park %s",
-  async (title) => {
-    const result = await runChecker(`${SKIP}(${title}, () => {});\n`);
-    expect(result.exitCode).not.toBe(0);
-    expect(result.stderr).toContain(`${FILE} must not commit focused or skipped tests`);
+test.each(['!process.env.X,\n    "why (see the setup)"', 'isCi() && !flag("a, b")'])(
+  "an allowlisted file may skip on a condition: %s",
+  async (condition) => {
+    const result = await runChecker(
+      `test("t", () => {\n  ${SKIP}(\n    ${condition},\n  );\n});\n`,
+    );
+    expect(result.stderr).not.toContain("skipped tests");
   },
 );
+
+test.each([
+  '"parked", () => {}',
+  "'parked', () => {}",
+  "`parked`, () => {}",
+  "TITLE, async () => {}",
+  "title(), function () {}",
+  "",
+])("an allowlisted file may not park a test: skip(%s)", async (title) => {
+  const result = await runChecker(`${SKIP}(${title});\n`);
+  expect(result.exitCode).not.toBe(0);
+  expect(result.stderr).toContain(`${FILE} must not commit focused or skipped tests`);
+});

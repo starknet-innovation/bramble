@@ -62,6 +62,9 @@ enum class Flow {
     /** The allowance manager and its revoke, from Settings' "Token allowances" row. */
     ALLOWANCES,
 
+    /** Settings › Connected sites (wallet-core A9). */
+    CONNECTED_SITES,
+
     /** Staking (M21), offered only where the core's policy allows it. */
     STAKING,
 
