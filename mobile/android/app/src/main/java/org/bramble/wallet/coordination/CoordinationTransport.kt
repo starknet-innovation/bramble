@@ -142,7 +142,7 @@ fun interface ChainPost {
 }
 
 /** Posts each request the core plans until it has none; a transport failure is reported, not thrown. */
-private fun drive(
+internal fun drive(
     post: ChainPost,
     url: URL,
     next: () -> org.bramble.core.RpcRequest?,

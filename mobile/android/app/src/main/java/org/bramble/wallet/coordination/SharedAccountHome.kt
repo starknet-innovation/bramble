@@ -75,9 +75,10 @@ internal enum class SharedTab { TOKENS, INTENTS }
 
 /**
  * `multisig-home`, port of the iOS `SharedAccountHomeView`: the shared account's actions and
- * notes, then Tokens and Transactions. Transactions lists the open signing intents and imports one;
- * "Co-signer updates" syncs gift wraps, whose trusted packages are still held, not imported
- * (docs/multisig-transactions.md). [tabState] is the stack entry's, so it outlives a push; [open]
+ * notes, then Tokens and Transactions. Tokens ends with the private-balance section; Transactions
+ * lists the open signing intents and imports one; "Co-signer updates" syncs gift wraps, whose
+ * trusted packages are still held, not imported (docs/multisig-transactions.md), and reloads the
+ * section, as a sync may have stored a co-owner's viewing key. [tabState] is the stack entry's, so it outlives a push; [open]
  * pushes Send, Signers, Deploy, Receive and each intent.
  */
 @Composable
@@ -106,6 +107,10 @@ internal fun SharedAccountHomeScreen(
         store.coordination.refreshShared(id)
         refreshed = true
     }
+    // The private-balance section's model and the scope its work runs in, kept across tab switches.
+    val strk20 = remember(id) { store.multisigStrk20Key(id) }
+    val scope = rememberCoroutineScope()
+    LaunchedEffect(strk20) { strk20.load() }
     Page(store, multisigDisplayName(record), multisigConfigLabel(record), back) {
         Actions(store, record, open)
         SegmentedControl(
@@ -114,8 +119,9 @@ internal fun SharedAccountHomeScreen(
         ) { tab = it }
         if (tab == SharedTab.TOKENS) {
             SharedTokens(store.networkInfo.tokens, balances)
+            MultisigStrk20Section(strk20, store.network, scope)
         } else {
-            Intents(store, record, open, refreshed)
+            Intents(store, record, open, refreshed) { scope.launch { strk20.load() } }
         }
         StopWatching(store, record, back)
     }
@@ -231,13 +237,17 @@ private fun balanceLabel(
         ?.let { runCatching { formatTokenAmount(it, token.decimals, BALANCE_FRACTION_DIGITS) }.getOrNull() }
         ?.let { "$it ${token.symbol}" } ?: "—"
 
-/** Transactions: "Co-signer updates" and its sync, the open intents, and Import transaction. */
+/**
+ * Transactions: "Co-signer updates" and its sync, the open intents, and Import transaction. [synced]
+ * runs after each sync.
+ */
 @Composable
 private fun Intents(
     store: WalletStore,
     record: MultisigRecord,
     open: (MultisigFlow) -> Unit,
     refreshed: Boolean,
+    synced: () -> Unit,
 ) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
@@ -267,6 +277,7 @@ private fun Intents(
                 syncing = false
                 failed = outcome.isFailure
                 result = syncMessage(outcome)
+                synced()
             }
         }
         StatusLine(result, if (failed) StatusTone.DANGER else StatusTone.MUTED)

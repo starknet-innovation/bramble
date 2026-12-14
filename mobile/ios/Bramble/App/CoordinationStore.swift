@@ -43,7 +43,7 @@ final class CoordinationStore {
         return RpcTransports.launch
     }
 
-    private var relays: RelayTransport {
+    var relays: RelayTransport {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "BrambleStubRelay") {
             let events = ProcessInfo.processInfo.environment["BRAMBLE_STUB_RELAY_EVENTS"]
@@ -298,7 +298,7 @@ final class CoordinationStore {
     }
 
     /// The extension's copy when no endpoint could read the multisig's authority.
-    private static let authorityUnverified =
+    static let authorityUnverified =
         "Argent multisig authority could not be verified. Check the network and retry"
 
     /// A refusal carrying the extension's user-facing copy.

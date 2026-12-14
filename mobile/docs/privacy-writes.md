@@ -211,3 +211,44 @@ screen does not link here, as in the extension.
 
 Tests: `PrivacyUnlockTests` (iOS: the cadence, nothing to unlock on a fresh account, an unknown
 account refused) and `PrivacySettleTest` (JVM, the cadence).
+
+## 12. Argent multisig: private balances (wallet-core `v0.19.0`)
+
+A shared account's home ends its Tokens tab with "Private balances", the extension's
+`multisig-strk20-key-view.ts` / `-key-ui.ts` (`MultisigStrk20Key.swift` / `.kt`,
+`MultisigStrk20Section.swift` / `.kt`). It shows on a network with a pool (`privacy_configured`)
+when the build can create the key (`can_register`, so the DEBUG switch above turns it on), or once
+this wallet has a key or a conflict mark; a release build never shows an empty section.
+
+- **Key status.** `multisig_strk20_key_status`: Create key while absent; "This wallet holds the
+  viewing key." with Share key and Drop key once held; "A co-owner sent a different viewing key.
+  This wallet kept its own." with Drop key on a conflict. The note above them is always shown:
+  anyone with the viewing key can see all of this multisig's private activity. A failed read is
+  "Couldn't load private balances. Try again." with Try again. All copy is the extension's
+  (`multisig.strk20.*`, `multisig.sync.keyConflict`, generated into `MultisigSetupCopy`).
+- **Authority.** Create, share and the balance read each take a fresh
+  `multisig_strk20_authority_read`, driven over the network's endpoints in order until one answers
+  (the core refuses one older than two minutes or from another unlock). No endpoint answering is
+  the extension's "Argent multisig authority could not be verified" refusal.
+- **Share** (`share_multisig_strk20_key`) returns a `NostrPublishPlan`, published by the same
+  relay transport as an intent's share (`wss:` only) and counted by `plan.outcome()`; the result
+  copy, partial delivery included, is the intent share's, as in the extension. Its outcome records
+  that a co-owner holds the key, which registration later checks.
+- **Drop** (`forget_multisig_strk20_key`) asks once in place, as the extension: the first tap shows
+  "This wallet forgets the viewing key. Co-owners who have it still can. Press again to drop it.",
+  the second forgets it ("This wallet forgot the viewing key.").
+- **Balances.** While held, `prepare_multisig_privacy_read` opens the existing `PrivacyReadPlan`
+  for the multisig, run by a `PrivacyModel` of its own (`refresh(…, prepare:)`), over the same
+  transports and fixtures as the single-signer read; a finished read saves `TokenPreferences`.
+  Registered, the read's tokens list with their private amounts. The extension shows these
+  amounts only as labels in its action form, which mobile does not have yet.
+- **Receiving a co-owner's key** is the coordination sync's (it imports the wrap from a saved
+  contact who is a current signer). The section reloads after every "Check for updates".
+
+The key never reaches Swift or Kotlin: they see only its status, and the share's plaintext is
+wrapped inside the core. Refusals read through `describeRefusal` (`FriendlyError`).
+
+Tests: `MultisigStrk20KeyTests` (iOS, over a real core on Mainnet, a canned authority node, the
+stub relay and the scripted privacy service: create, read, share, drop, a co-owner's sync
+receiving the key, an unreachable chain, a lock, the section rules) and `MultisigStrk20KeyTest`
+(JVM, the section rules). Register, deposit, transfer and withdraw follow in later changes.

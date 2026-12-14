@@ -11,6 +11,7 @@
  */
 // Not a package export: the English catalog, read here only to pin the mobile copy to it.
 import { multisigMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/multisig";
+import { multisigProposeMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/multisig-propose";
 import { multisigSetupMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/multisig-setup";
 import { multisigSignerMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/multisig-signers";
 import { reviewStepsMultisigMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-steps-multisig";
@@ -121,6 +122,8 @@ const SETUP_PREFIXES = [
   "multisig.fund.",
   "multisig.participant.",
   "multisig.step.",
+  // A shared account's private balances (`multisig-strk20-key-view.ts`, `-key-ui.ts`).
+  "multisig.strk20.",
   "review.multisig.deploy.",
 ] as const;
 const SETUP_SINGLES = [
@@ -128,6 +131,7 @@ const SETUP_SINGLES = [
   "multisig.list.create",
   "multisig.signers.addParticipant",
   "multisig.signers.copyKey",
+  "multisig.sync.keyConflict",
   "multisig.sync.none",
   "multisig.sync.updatedMany",
   "multisig.sync.updatedOne",
@@ -142,12 +146,13 @@ const setupName = (key: string): string =>
     .map((part, index) => (index === 0 ? part : `${part[0]?.toUpperCase() ?? ""}${part.slice(1)}`))
     .join("");
 
-/** The create flow's English strings (participants, approval, fund, deploy) and a shared
- * account's sync result, keyed by name. */
+/** The create flow's English strings (participants, approval, fund, deploy), a shared
+ * account's sync result, and its private-balance section, keyed by name. */
 const multisigSetupCopy = (): Readonly<Record<string, string>> =>
   Object.fromEntries(
     Object.entries({
       ...multisigMessages.en,
+      ...multisigProposeMessages.en,
       ...multisigSetupMessages.en,
       ...multisigSignerMessages.en,
       ...reviewStepsMultisigMessages.en,
