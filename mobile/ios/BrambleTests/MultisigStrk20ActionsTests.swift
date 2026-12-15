@@ -88,7 +88,9 @@ final class MultisigStrk20ActionsTests: XCTestCase {
             feeRecipient: nil,
             submitted: false,
             offer: .share,
-            refresh: false
+            refresh: false,
+            proposedIntentId: nil,
+            change: []
         )
     }
 

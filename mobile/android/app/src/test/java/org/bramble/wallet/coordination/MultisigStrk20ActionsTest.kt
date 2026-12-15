@@ -59,6 +59,8 @@ class MultisigStrk20ActionsTest {
             false,
             Strk20CallSetOffer.SHARE,
             false,
+            null,
+            emptyList(),
         )
 
     @Test
