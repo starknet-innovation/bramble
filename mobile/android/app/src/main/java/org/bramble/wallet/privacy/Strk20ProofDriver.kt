@@ -107,12 +107,16 @@ class Strk20ProofDriver(
     suspend fun spend(
         session: Strk20SpendSessionInterface,
         first: Strk20SpendStep,
-    ): Strk20SpendStep = relay(first, session::advance, session::cancel)
+    ): Strk20SpendStep = relay(first, session::advance) { session.cancel() }
 
+    /**
+     * The relay loop from [first]. On a throw, [abandoned] is told whether the write was posted and
+     * answers whether that leaves its outcome unknown.
+     */
     internal suspend fun relay(
         first: Strk20SpendStep,
         advance: (PrivacyReply) -> Strk20SpendStep,
-        cancel: () -> Boolean,
+        abandoned: (posted: Boolean) -> Boolean,
     ): Strk20SpendStep {
         var step = first
         var posted = false
@@ -170,7 +174,7 @@ class Strk20ProofDriver(
                 }
             }.exceptionOrNull()
         // A cancel that abandons a dispatched relay write is an unknown outcome, never a refusal.
-        if ((cancel() || posted) && failure !is CancellationException) return Strk20SpendStep.OutcomeUnknown
+        if (abandoned(posted) && failure !is CancellationException) return Strk20SpendStep.OutcomeUnknown
         throw checkNotNull(failure)
     }
 
@@ -365,7 +369,7 @@ suspend fun Strk20ProofDriver.callSet(session: Strk20CallSetPreparationInterface
 suspend fun Strk20ProofDriver.submit(submission: Strk20RelaySubmissionInterface): Strk20SpendStep {
     val start: PrivacyReply = PrivacyReply.Start(clock())
     val first = withContext(Dispatchers.Default) { submission.advance(start) }
-    return relay(first, submission::advance) { false }
+    return relay(first, submission::advance) { posted -> posted }
 }
 
 /**

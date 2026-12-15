@@ -117,7 +117,8 @@ extension MultisigStrk20Actions {
         guard let token = card.tokenAddress, let raw = card.amount, let recipient = card.recipient,
               let decimals = network.tokens.first(where: { MultisigStrk20CardText.same($0.address, token) })?.decimals
         else { throw Strk20ProofError.Refused }
-        try await openReview(card.kind, token: token, amount: Self.units(raw, decimals: decimals), recipient: recipient)
+        let amount = try formatTokenAmount(raw: raw, decimals: decimals, maxFraction: decimals)
+        try await openReview(card.kind, token: token, amount: amount, recipient: recipient)
     }
 
     /// Opens the core's spend session and drives it to its review, kept as `spend`.
@@ -147,16 +148,6 @@ extension MultisigStrk20Actions {
             let raw = Strk20Spend.raw(error, unshield: unshield) ?? ""
             throw CoordinationStore.Refusal(message: FriendlyError.message(raw))
         }
-    }
-
-    /// `raw` base units as token units: `1500000000000000000` at 18 decimals is `1.5`.
-    static func units(_ raw: String, decimals: UInt8) -> String {
-        let digits = String(raw.drop { $0 == "0" })
-        let places = Int(decimals)
-        let padded = String(repeating: "0", count: max(0, places + 1 - digits.count)) + digits
-        let whole = padded.dropLast(places)
-        let fraction = padded.suffix(places).reversed().drop { $0 == "0" }.reversed()
-        return fraction.isEmpty ? String(whole) : "\(whole).\(String(fraction))"
     }
 
     private static let millisecondsPerSecond: Double = 1_000

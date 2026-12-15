@@ -24,8 +24,9 @@ struct MultisigStrk20ActionsView: View {
 
     var body: some View {
         let capabilities = PrivacyWrites.capabilities
+        let entries = MultisigStrk20Actions.entries(reading, capabilities: capabilities, cards: model.cards)
         VStack(alignment: .leading, spacing: BrambleSpace.md) {
-            entries(MultisigStrk20Actions.entries(reading, capabilities: capabilities, cards: model.cards))
+            self.entries(entries)
             if let draft = model.spend {
                 SpendReviewCard(
                     review: draft.review,
@@ -36,7 +37,8 @@ struct MultisigStrk20ActionsView: View {
                     edit: model.discardSpend
                 ) { model.confirmSpend() }
                 .disabled(model.busy != nil)
-            } else if let form {
+            } else if let form, !model.cards.contains(where: { !$0.submitted && $0.kind == form }) {
+                // The form goes with its entry, so a listed CallSet cannot be sent a second time.
                 actionForm(form)
             }
             ForEach(model.cards, id: \.id) { card in
@@ -142,7 +144,11 @@ struct MultisigStrk20ActionsView: View {
             ForEach(MultisigStrk20CardText.lines(card, network: network, address: address), id: \.self) { line in
                 Text(line).brambleText(BrambleTypeScale.caption).foregroundStyle(skin.muted)
             }
-            if canWrite { cardControl(card) }
+            // A co-owner signs only what the card shows; without its action line there is nothing to read.
+            if canWrite {
+                let action = MultisigStrk20CardText.action(card, network: network, address: address)
+                cardControl(card, reviewed: action != nil)
+            }
         }
         .padding(BrambleSpace.md)
         .background(skin.sunken, in: RoundedRectangle(cornerRadius: BrambleRadius.md, style: .continuous))
@@ -177,14 +183,14 @@ struct MultisigStrk20ActionsView: View {
     }
 
     @ViewBuilder
-    private func cardControl(_ card: Strk20CallSetReview) -> some View {
+    private func cardControl(_ card: Strk20CallSetReview, reviewed: Bool) -> some View {
         let busy = model.busy == .card(card.id)
         HStack(spacing: BrambleSpace.sm) {
             if MultisigStrk20Actions.continues(card, proposed: model.proposed) {
                 PillButton(MultisigSetupCopy.strk20Continue, kind: .secondary, busy: busy, small: true) {
                     model.resume(card)
                 }
-            } else if card.offer == .sign {
+            } else if card.offer == .sign, reviewed {
                 PillButton(MultisigSetupCopy.reviewStrk20Sign, kind: .secondary, busy: busy, small: true) {
                     model.sign(card)
                 }
@@ -229,14 +235,21 @@ enum MultisigStrk20CardText {
         return MultisigTxText.fill(MultisigSetupCopy.reviewStrk20Withdraw, values)
     }
 
-    /// The generated `reviewStrk20*` lines with their placeholders filled, then a relay's fee; the
-    /// action line is absent when its token or recipient does not decode, as the extension refuses it.
+    /// The generated `reviewStrk20*` lines with their placeholders filled: account, network,
+    /// `action`, then a relay's `fee`.
     static func lines(_ card: Strk20CallSetReview, network: NetworkInfo, address: String) -> [String] {
         let fill = MultisigTxText.fill
-        let head = [
+        let fee = MultisigStrk20Actions.relayed(card.kind) ? fee(card, network: network) : nil
+        return [
             fill(MultisigSetupCopy.reviewStrk20Account, ["account": padded(address)]),
-            fill(MultisigSetupCopy.reviewStrk20Network, ["network": network.name])
-        ]
+            fill(MultisigSetupCopy.reviewStrk20Network, ["network": network.name]),
+            action(card, network: network, address: address),
+            fee
+        ].compactMap(\.self)
+    }
+
+    /// The action line; nil when its token or recipient does not decode, as the extension refuses it.
+    static func action(_ card: Strk20CallSetReview, network: NetworkInfo, address: String) -> String? {
         let value = amount(card.amount, token: card.tokenAddress, network: network)
         // The proved relay's review names any send's recipient (`reviewMultisigStrk20Relay`).
         let toSelf = card.recipient.map { same($0, address) && !(card.kind == .transfer && card.offer == .send) }
@@ -263,10 +276,8 @@ enum MultisigStrk20CardText {
             nil
         }
         let needsValue = card.kind != .register
-        let fee = MultisigStrk20Actions.relayed(card.kind) ? fee(card, network: network) : nil
-        guard let template, !needsValue || value != nil else { return head + [fee].compactMap(\.self) }
-        let action = fill(template, ["value": value ?? "", "recipient": card.recipient.map(padded) ?? ""])
-        return head + [action, fee].compactMap(\.self)
+        guard let template, !needsValue || value != nil else { return nil }
+        return MultisigTxText.fill(template, ["value": value ?? "", "recipient": card.recipient.map(padded) ?? ""])
     }
 
     /// `1.5 STRK` in the token's own decimals; nil for a token this network does not bundle.

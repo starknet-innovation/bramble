@@ -323,13 +323,11 @@ internal fun describeStrk20Refusal(error: Throwable): String {
             is CoreException.Coordination -> error.reason
             else -> null
         }
-    val friendly = raw?.let { friendlyError(it, MultisigSetupCopy.strk20PrepareFailed) }
-    return when {
-        raw == null && error is Strk20ProofException -> MultisigSetupCopy.strk20PrepareFailed
-        raw == null || friendly == null -> describeRefusal(error)
-        friendly == raw.trim() -> MultisigSetupCopy.strk20PrepareFailed
-        else -> redactEndpoints(friendly)
+    if (raw == null) {
+        return if (error is Strk20ProofException) MultisigSetupCopy.strk20PrepareFailed else describeRefusal(error)
     }
+    val friendly = friendlyError(raw, MultisigSetupCopy.strk20PrepareFailed)
+    return if (friendly == raw.trim()) MultisigSetupCopy.strk20PrepareFailed else redactEndpoints(friendly)
 }
 
 // ponytail: tries each local signer in turn; a per-card "who signed" from the core would pick directly.

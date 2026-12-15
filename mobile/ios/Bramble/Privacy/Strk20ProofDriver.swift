@@ -107,7 +107,7 @@ actor Strk20ProofDriver {
     /// A throw cancels the session; if that abandons a dispatched write, the result is
     /// `outcomeUnknown`, never a refusal.
     func spend(_ session: Strk20SpendSessionProtocol, from first: Strk20SpendStep) async throws -> Strk20SpendStep {
-        try await relay(from: first, advance: session.advance) { session.cancel() }
+        try await relay(from: first, advance: session.advance) { _ in session.cancel() }
     }
 
     /// A multisig's proved send or unshield (`Strk20RelaySubmission`), relayed as `spend` relays its
@@ -115,7 +115,7 @@ actor Strk20ProofDriver {
     /// cancel; a throw after its write was handed off is `outcomeUnknown`.
     func submit(_ submission: Strk20RelaySubmissionProtocol) async throws -> Strk20SpendStep {
         let first = try submission.advance(reply: .start(nowMs: clock.monotonicMs()))
-        return try await relay(from: first, advance: submission.advance) { false }
+        return try await relay(from: first, advance: submission.advance) { posted in posted }
     }
 
     /// Checks a held relay proof's window (`Strk20ProofRefresh`): true while it can still be sent.
@@ -130,10 +130,12 @@ actor Strk20ProofDriver {
         return true
     }
 
+    /// The relay loop from `first`. On a throw, `abandoned` is told whether the write was posted and
+    /// answers whether that leaves its outcome unknown.
     private func relay(
         from first: Strk20SpendStep,
         advance: (PrivacyReply) throws -> Strk20SpendStep,
-        cancel: () -> Bool
+        abandoned: (_ posted: Bool) -> Bool
     ) async throws -> Strk20SpendStep {
         var step = first
         var posted = false
@@ -173,7 +175,7 @@ actor Strk20ProofDriver {
             }
         } catch {
             // A cancel that abandons a dispatched relay write is an unknown outcome, never a refusal.
-            if cancel() || posted { return .outcomeUnknown }
+            if abandoned(posted) { return .outcomeUnknown }
             throw error
         }
     }
