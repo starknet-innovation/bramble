@@ -268,10 +268,6 @@ internal class DappStrk20Decisions(
             }
 
             // A Ledger account has no STRK20 lane: the core refuses it before any device step.
-            is SendStep.Device, is SendStep.DeviceRetry -> {
-                throw Strk20ProofException.Refused()
-            }
-
             else -> {
                 throw Strk20ProofException.Refused()
             }

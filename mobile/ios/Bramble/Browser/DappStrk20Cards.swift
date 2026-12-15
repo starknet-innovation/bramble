@@ -8,6 +8,8 @@ import BrambleCore
 struct Strk20CardCopy: Equatable {
     let title: String
     let action: String
+    /// The account the core reviewed the request for (the extension's approval context row).
+    let address: String
     let lines: [String]
     let hint: String?
     let constraints: String
@@ -105,16 +107,17 @@ enum DappStrk20Cards {
     /// The copy `kind`'s card shows for a request from `origin`; nil for a card that is not STRK20.
     static func copy(_ kind: DappCard, origin: String) -> Strk20CardCopy? {
         switch kind {
-        case .strk20Register:
+        case let .strk20Register(_, address, _):
             return Strk20CardCopy(
                 title: DappCopy.strk20RegisterTitle,
                 action: DappCopy.strk20RegisterAction,
+                address: address,
                 lines: [],
                 hint: DappCopy.strk20RegisterHint,
                 constraints: DappCopy.strk20DisclosureConstraints
             )
 
-        case let .strk20Balances(_, _, _, tokens):
+        case let .strk20Balances(_, address, _, tokens):
             let count = String(tokens.count)
             let summary = switch tokens.count {
             case 0:
@@ -130,12 +133,13 @@ enum DappStrk20Cards {
             return Strk20CardCopy(
                 title: DappCopy.strk20BalancesTitle,
                 action: DappCopy.strk20BalancesAction,
+                address: address,
                 lines: [summary] + listed,
                 hint: tokens.isEmpty ? DappCopy.strk20BalancesHintAll : DappCopy.strk20BalancesHintListed,
                 constraints: DappCopy.strk20DisclosureConstraints
             )
 
-        case let .strk20ShadowCommitment(_, _, _, label, nonce, anonymizer):
+        case let .strk20ShadowCommitment(_, address, _, label, nonce, anonymizer):
             let lines = [
                 DappCopy.strk20ShadowCommitment.replacingOccurrences(of: "{origin}", with: origin),
                 DappCopy.strk20ShadowLabel.replacingOccurrences(of: "{label}", with: label),
@@ -145,17 +149,19 @@ enum DappStrk20Cards {
             return Strk20CardCopy(
                 title: DappCopy.strk20ShadowTitle,
                 action: DappCopy.strk20ShadowAction,
+                address: address,
                 lines: lines,
                 hint: DappCopy.strk20ShadowHint,
                 constraints: DappCopy.strk20DisclosureConstraints
             )
 
-        case let .strk20Invoke(_, _, _, actions, _):
+        case let .strk20Invoke(_, address, _, actions, _):
             // A shadow invoke says who can move what its calls leave behind (Sweep, in Settings).
             let control = actions.contains { $0.hasPrefix(shadowActionPrefix) } ? [DappCopy.strk20ShadowControl] : []
             return Strk20CardCopy(
                 title: DappCopy.strk20InvokeTitle,
                 action: DappCopy.strk20Approve,
+                address: address,
                 lines: actions.isEmpty ? [DappCopy.strk20Outcome] : actions + control,
                 hint: nil,
                 constraints: DappCopy.strk20Constraints

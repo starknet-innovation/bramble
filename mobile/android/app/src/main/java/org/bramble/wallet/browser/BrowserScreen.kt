@@ -179,7 +179,7 @@ private fun CardSheet(
         }
 
         is Strk20Register, is Strk20Balances, is Strk20ShadowCommitment, is Strk20Invoke -> {
-            DappStrk20Sheet(store, bridge, card, leave)
+            DappStrk20Sheet(store, bridge, card, back)
         }
     }
 }

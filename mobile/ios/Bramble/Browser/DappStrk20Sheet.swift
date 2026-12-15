@@ -37,6 +37,7 @@ struct DappStrk20Sheet: View {
     @ViewBuilder
     private func review(_ copy: Strk20CardCopy) -> some View {
         if let network = DappStrk20Cards.network(card.kind) { StatusLine(text: networkName(network)) }
+        Text(copy.address).brambleText(BrambleTypeScale.mono, mono: true).textSelection(.enabled)
         ForEach(Array(copy.lines.enumerated()), id: \.offset) { _, line in StatusLine(text: line) }
         if let hint = copy.hint { StatusLine(text: hint) }
         StatusLine(text: copy.constraints, tone: .muted)
