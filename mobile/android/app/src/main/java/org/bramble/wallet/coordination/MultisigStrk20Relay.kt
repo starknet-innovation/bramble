@@ -10,6 +10,7 @@ import org.bramble.core.Strk20ProofException
 import org.bramble.core.Strk20SpendException
 import org.bramble.core.Strk20SpendKind
 import org.bramble.core.Strk20SpendStep
+import org.bramble.core.formatTokenAmount
 import org.bramble.wallet.errors.friendlyError
 import org.bramble.wallet.privacy.PrivacyCopy
 import org.bramble.wallet.privacy.rawStrk20Spend
@@ -127,7 +128,7 @@ private suspend fun MultisigStrk20Actions.reviewAgain(card: Strk20CallSetReview)
     val raw = card.amount
     val recipient = card.recipient
     if (token == null || raw == null || recipient == null) throw Strk20ProofException.Refused()
-    openReview(card.kind, token.address, strk20Units(raw, token.decimals.toInt()), recipient)
+    openReview(card.kind, token.address, formatTokenAmount(raw, token.decimals, token.decimals), recipient)
 }
 
 /** Opens the core's spend session and drives it to its review, kept as [MultisigStrk20Actions.spend]. */
@@ -160,15 +161,4 @@ private suspend fun MultisigStrk20Actions.openReview(
         // The single-signer spend's line for this refusal, its preparation failure named by mode.
         throw CoordinationStore.Refusal(friendlyError(rawStrk20Spend(refused, unshield).orEmpty()))
     }
-}
-
-/** [raw] base units as token units: `1500000000000000000` at 18 decimals is `1.5`. */
-internal fun strk20Units(
-    raw: String,
-    decimals: Int,
-): String {
-    val digits = raw.trimStart('0').padStart(decimals + 1, '0')
-    val whole = digits.dropLast(decimals)
-    val fraction = digits.takeLast(decimals).trimEnd('0')
-    return if (fraction.isEmpty()) whole else "$whole.$fraction"
 }

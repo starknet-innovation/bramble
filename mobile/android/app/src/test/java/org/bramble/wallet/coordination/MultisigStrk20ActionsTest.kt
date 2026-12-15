@@ -154,16 +154,12 @@ class MultisigStrk20ActionsTest {
     }
 
     @Test
-    fun relayCardsTitleAndUnits() {
+    fun relayCardsTitle() {
         assertEquals("Privacy pool · compile_actions", MultisigStrk20CardText.title(card))
         assertEquals(
             "Privacy pool · apply_actions",
             MultisigStrk20CardText.title(card.copy(kind = Strk20CallSetKind.WITHDRAW, offer = Strk20CallSetOffer.SEND)),
         )
-        assertEquals("1.5", strk20Units("1500000000000000000", 18))
-        assertEquals("0.000000000000000005", strk20Units("5", 18))
-        assertEquals("7", strk20Units("7000000", 6))
-        assertEquals("0", strk20Units("0", 6))
     }
 
     @Test

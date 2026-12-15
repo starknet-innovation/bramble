@@ -342,7 +342,7 @@ internal object MultisigStrk20CardText {
         return IntentCardText.fill(template, VALUE to value, RECIPIENT to padded(recipient))
     }
 
-    /** The generated `reviewStrk20*` lines with their placeholders filled: account, network, [action], a relay's [fee]. */
+    /** The generated `reviewStrk20*` lines filled in: account, network, [action], then a relay's [fee]. */
     fun lines(
         card: Strk20CallSetReview,
         network: NetworkInfo,

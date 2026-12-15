@@ -88,14 +88,6 @@ final class MultisigStrk20SpendTests: XCTestCase {
         XCTAssertFalse(MultisigStrk20Actions.continues(ready), "a co-owner's request")
     }
 
-    func testUnitsAreTheReviewsTokenAmount() {
-        let units = MultisigStrk20Actions.units
-        XCTAssertEqual(units(strkAmount, 18), "1.5")
-        XCTAssertEqual(units("5", 18), "0.000000000000000005")
-        XCTAssertEqual(units("7000000", 6), "7")
-        XCTAssertEqual(units("0", 6), "0")
-    }
-
     func testSubmitRelaysOnceAndAnAbandonedWriteIsUnknown() async throws {
         let driver = Strk20ProofDriver(
             endpoint: RpcEndpoint(network: try mainnet(), transport: UnreachableNode()),
