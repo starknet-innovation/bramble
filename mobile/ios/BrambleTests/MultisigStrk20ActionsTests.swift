@@ -10,63 +10,6 @@ import XCTest
 /// reaches a network.
 @MainActor
 final class MultisigStrk20ActionsTests: XCTestCase {
-    private func actions(
-        _ setup: MultisigStrk20Setup,
-        core: WalletCore? = nil,
-        signer: String? = nil,
-        relays: RelayTransport = StubRelayTransport(events: []),
-        privacy: CountingPrivacy = CountingPrivacy()
-    ) throws -> MultisigStrk20Actions {
-        let account = signer ?? setup.ownSigner
-        return MultisigStrk20Actions(
-            core: core ?? setup.core,
-            network: try mainnet(),
-            multisigId: setup.multisigId,
-            rpc: setup.node,
-            relays: relays,
-            privacy: (privacy, privacy),
-            signers: { [account] },
-            publishing: { _ in
-                // Untracked: no store to lock.
-            }
-        )
-    }
-
-    /// Creates the key on this wallet and shares it with the co-owner; returns the wraps published.
-    private func shareKey(_ setup: MultisigStrk20Setup) async throws -> [String] {
-        let relay = RecordingRelay()
-        let service = FixturePrivacyTransport(scenario: "unregistered")
-        let key = MultisigStrk20Key(
-            core: setup.core,
-            network: try mainnet(),
-            multisigId: setup.multisigId,
-            rpc: setup.node,
-            relays: relay,
-            privacy: (service, service),
-            preferences: { TokenPreferences(persisted: nil) },
-            persist: { /* Nothing to save. */ },
-            publishing: { _ in /* Untracked. */ }
-        )
-        key.create()
-        await key.task?.value
-        key.share()
-        await key.task?.value
-        XCTAssertFalse(key.failed, key.result ?? "")
-        return relay.events
-    }
-
-    /// `core`'s coordination sync over `events`, as the "Check for updates" button runs it.
-    private func sync(_ core: WalletCore, _ setup: MultisigStrk20Setup, events: [String]) async throws {
-        let now = UInt64(Date().timeIntervalSince1970)
-        let plan = try core.coordinationSyncBegin(multisigId: setup.multisigId, now: now)
-        StubRelayTransport(events: events).sync(plan, policy: try core.relayPolicy())
-        var step = try core.coordinationSyncOpen(plan: plan, tokens: TokenPreferences(persisted: nil))
-        while case let .read(read) = step {
-            _ = try await ChainReads.multisig(on: mainnet(), via: setup.node) { read } status: { $0.status() }
-            step = try core.coordinationSyncImport(plan: plan, read: read)
-        }
-    }
-
     func testEntriesFollowTheReadingAndTheCapabilities() {
         let all = PrivacyCapabilities(canRegister: true, canShield: true, canSendPrivately: false, canUnshield: false)
         let none = PrivacyCapabilities(
@@ -80,21 +23,34 @@ final class MultisigStrk20ActionsTests: XCTestCase {
         XCTAssertEqual(entries(.settled(registration: .registered), none, []), [])
     }
 
-    func testACardsControlFollowsItsKindsCapability() {
-        let writes = MultisigStrk20Actions.writes
+    func testACardsControlFollowsItsKindsCapability() throws {
+        let network = try mainnet()
+        func writes(_ kind: Strk20CallSetKind, _ capabilities: PrivacyCapabilities, fee: Bool = true) throws -> Bool {
+            var card = try review(kind: kind)
+            if fee {
+                card.feeTokenAddress = card.tokenAddress
+                card.feeAmount = "6000000000000000000"
+                card.feeRecipient = "0x789"
+            }
+            return MultisigStrk20Actions.writes(card, capabilities: capabilities, network: network)
+        }
         let registerOnly = PrivacyCapabilities(
             canRegister: true, canShield: false, canSendPrivately: true, canUnshield: true
         )
-        XCTAssertTrue(writes(.register, registerOnly))
-        XCTAssertFalse(writes(.deposit, registerOnly))
+        XCTAssertTrue(try writes(.register, registerOnly))
+        XCTAssertFalse(try writes(.deposit, registerOnly))
         let shieldOnly = PrivacyCapabilities(
-            canRegister: false, canShield: true, canSendPrivately: true, canUnshield: true
+            canRegister: false, canShield: true, canSendPrivately: false, canUnshield: false
         )
-        XCTAssertTrue(writes(.deposit, shieldOnly))
-        XCTAssertFalse(writes(.register, shieldOnly))
-        // A relayed send or unshield also signs a fee withdrawal the card does not show.
-        XCTAssertFalse(writes(.transfer, registerOnly))
-        XCTAssertFalse(writes(.withdraw, registerOnly))
+        XCTAssertTrue(try writes(.deposit, shieldOnly))
+        XCTAssertFalse(try writes(.register, shieldOnly))
+        // A relayed send or unshield follows its own capability, and only with the fee shown.
+        XCTAssertTrue(try writes(.transfer, registerOnly))
+        XCTAssertTrue(try writes(.withdraw, registerOnly))
+        XCTAssertFalse(try writes(.transfer, shieldOnly))
+        XCTAssertFalse(try writes(.withdraw, shieldOnly))
+        XCTAssertFalse(try writes(.transfer, registerOnly, fee: false), "the digest signs a fee the card must show")
+        XCTAssertFalse(try writes(.withdraw, registerOnly, fee: false))
     }
 
     func testAnOpenRequestHidesItsEntry() throws {
@@ -182,10 +138,10 @@ final class MultisigStrk20ActionsTests: XCTestCase {
     /// shares back; Continue then proves, which reaches the prover and is refused offline.
     func testTwoOfTwoRegistrationCollectsTheCoOwnerAndProves() async throws {
         let setup = try await MultisigStrk20Setup.make(threshold: 2)
-        let keyWraps = try await shareKey(setup)
+        let keyWraps = try await strk20ShareKey(setup)
         let relay = RecordingRelay()
         let privacy = CountingPrivacy()
-        let own = try actions(setup, relays: relay, privacy: privacy)
+        let own = try strk20Actions(setup, relays: relay, privacy: privacy)
         var proposed: [String] = []
         own.onProposed = { proposed.append($0) }
 
@@ -206,9 +162,9 @@ final class MultisigStrk20ActionsTests: XCTestCase {
         XCTAssertFalse(own.failed, own.result ?? "")
         XCTAssertEqual(own.result, "Shared with 1 co-signers.")
 
-        try await sync(setup.coOwner, setup, events: keyWraps + relay.events)
+        try await strk20Sync(setup.coOwner, setup, events: keyWraps + relay.events)
         let backRelay = RecordingRelay()
-        let theirs = try actions(setup, core: setup.coOwner, signer: setup.coOwnerSigner, relays: backRelay)
+        let theirs = try strk20Actions(setup, core: setup.coOwner, signer: setup.coOwnerSigner, relays: backRelay)
         await theirs.loadCards()
         let received = try XCTUnwrap(theirs.cards.first)
         XCTAssertEqual(received.offer, .sign)
@@ -226,7 +182,7 @@ final class MultisigStrk20ActionsTests: XCTestCase {
 
         // The screen opened again: the ready authorization is still listed, so the fragment can be
         // returned again, and it is still not this wallet's to continue.
-        let reopened = try actions(setup, core: setup.coOwner, signer: setup.coOwnerSigner, relays: backRelay)
+        let reopened = try strk20Actions(setup, core: setup.coOwner, signer: setup.coOwnerSigner, relays: backRelay)
         await reopened.loadCards()
         let kept = try XCTUnwrap(reopened.cards.first)
         XCTAssertEqual([kept.signed, kept.threshold], [2, 2])
@@ -236,7 +192,7 @@ final class MultisigStrk20ActionsTests: XCTestCase {
         await reopened.task?.value
         XCTAssertFalse(reopened.failed, reopened.result ?? "")
 
-        try await sync(setup.core, setup, events: backRelay.events)
+        try await strk20Sync(setup.core, setup, events: backRelay.events)
         await own.loadCards()
         let ready = try XCTUnwrap(own.cards.first)
         XCTAssertEqual(ready.signed, 2)
@@ -253,9 +209,9 @@ final class MultisigStrk20ActionsTests: XCTestCase {
     /// 1-of-2: this wallet's signature meets the threshold, so one tap goes on to prove.
     func testOneOfTwoRegistrationProvesInTheSameTap() async throws {
         let setup = try await MultisigStrk20Setup.make()
-        _ = try await shareKey(setup)
+        _ = try await strk20ShareKey(setup)
         let privacy = CountingPrivacy()
-        let own = try actions(setup, privacy: privacy)
+        let own = try strk20Actions(setup, privacy: privacy)
         own.register()
         await own.task?.value
         XCTAssertEqual(privacy.proverPosts, 1)
@@ -287,7 +243,7 @@ final class MultisigStrk20ActionsTests: XCTestCase {
                 try walletCore.multisigStrk20AuthorityRead(multisigId: id)
             } status: { $0.status() }
         )
-        let own = try actions(setup)
+        let own = try strk20Actions(setup)
         own.register()
         await own.task?.value
         XCTAssertTrue(own.failed)
@@ -296,8 +252,8 @@ final class MultisigStrk20ActionsTests: XCTestCase {
 
     func testDepositOfAnUnbundledTokenIsRefused() async throws {
         let setup = try await MultisigStrk20Setup.make()
-        _ = try await shareKey(setup)
-        let own = try actions(setup)
+        _ = try await strk20ShareKey(setup)
+        let own = try strk20Actions(setup)
         own.deposit(token: "0x5ec0e7", amount: "1")
         await own.task?.value
         XCTAssertTrue(own.failed)
@@ -358,4 +314,68 @@ private final class StubCallSet: Strk20CallSetPreparationProtocol, @unchecked Se
     }
 
     func cancel() { cancelled = true }
+}
+
+/// `setup`'s private actions on `core` (this wallet's by default), signing as `signer`, over the
+/// stub relay and the offline privacy fixture as service and pool node.
+@MainActor
+func strk20Actions(
+    _ setup: MultisigStrk20Setup,
+    core: WalletCore? = nil,
+    signer: String? = nil,
+    relays: RelayTransport = StubRelayTransport(events: []),
+    privacy: PrivacyTransport & RpcTransport = CountingPrivacy()
+) throws -> MultisigStrk20Actions {
+    let account = signer ?? setup.ownSigner
+    return MultisigStrk20Actions(
+        core: core ?? setup.core,
+        network: try mainnet(),
+        multisigId: setup.multisigId,
+        rpc: setup.node,
+        relays: relays,
+        privacy: (privacy, privacy),
+        signers: { [account] },
+        publishing: { _ in
+            // Untracked: no store to lock.
+        }
+    )
+}
+
+/// Creates the key on this wallet and shares it with the co-owner; returns the wraps published.
+@MainActor
+func strk20ShareKey(
+    _ setup: MultisigStrk20Setup,
+    service: PrivacyTransport & RpcTransport = FixturePrivacyTransport(scenario: "unregistered")
+) async throws -> [String] {
+    let relay = RecordingRelay()
+    let key = MultisigStrk20Key(
+        core: setup.core,
+        network: try mainnet(),
+        multisigId: setup.multisigId,
+        rpc: setup.node,
+        relays: relay,
+        privacy: (service, service),
+        preferences: { TokenPreferences(persisted: nil) },
+        persist: { /* Nothing to save. */ },
+        publishing: { _ in /* Untracked. */ }
+    )
+    key.create()
+    await key.task?.value
+    key.share()
+    await key.task?.value
+    XCTAssertFalse(key.failed, key.result ?? "")
+    return relay.events
+}
+
+/// `core`'s coordination sync over `events`, as the "Check for updates" button runs it.
+@MainActor
+func strk20Sync(_ core: WalletCore, _ setup: MultisigStrk20Setup, events: [String]) async throws {
+    let now = UInt64(Date().timeIntervalSince1970)
+    let plan = try core.coordinationSyncBegin(multisigId: setup.multisigId, now: now)
+    StubRelayTransport(events: events).sync(plan, policy: try core.relayPolicy())
+    var step = try core.coordinationSyncOpen(plan: plan, tokens: TokenPreferences(persisted: nil))
+    while case let .read(read) = step {
+        _ = try await ChainReads.multisig(on: mainnet(), via: setup.node) { read } status: { $0.status() }
+        step = try core.coordinationSyncImport(plan: plan, read: read)
+    }
 }
