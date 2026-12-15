@@ -187,16 +187,23 @@ const onNode = async <T>(chain: Chain, work: () => Promise<T>) => {
   }
 };
 
-// The same pinned bundle as `PRIVACY_SDK_BUNDLE`, through the SDK loader the other STRK20 fixtures use.
-const sdk = await sdkSource<PrivacySdkRuntime>("../dist/browser/starknet-sdk.js");
-const viewingKey = (await parityPrivacyAccount(0)).viewingKey;
+// `PRIVACY_SDK_BUNDLE`, loaded on first use: fast tests import this module without the SDK.
+let pinned: Promise<{ sdk: PrivacySdkRuntime; viewingKey: string }> | undefined;
+const loadPinned = () => {
+  pinned ??= (async () => ({
+    sdk: await sdkSource<PrivacySdkRuntime>("../dist/browser/starknet-sdk.js"),
+    viewingKey: (await parityPrivacyAccount(0)).viewingKey,
+  }))();
+  return pinned;
+};
 
 type Harness = {
   readonly scopes?: readonly ShadowAccountScopeRef[];
   readonly tokens?: readonly (typeof STRK)[];
   readonly privateBalance?: string;
 };
-const harness = (options: Harness) => {
+const harness = async (options: Harness) => {
+  const { sdk, viewingKey } = await loadPinned();
   const pauses: { attempt: number; retryAfterMs: number | null }[] = [];
   const quoted: unknown[] = [];
   const submitted: unknown[] = [];
@@ -363,7 +370,7 @@ const READS: readonly {
 ];
 
 const runRead = async (entry: (typeof READS)[number]) => {
-  const run = harness({ ...(entry.scopes ? { scopes: entry.scopes } : {}) });
+  const run = await harness({ ...(entry.scopes ? { scopes: entry.scopes } : {}) });
   const message = entry.message ?? {
     label: LABEL,
     origin: ORIGIN,
@@ -431,7 +438,7 @@ const SWEEPS: readonly {
 ];
 
 const runSweep = async (entry: (typeof SWEEPS)[number]) => {
-  const run = harness({
+  const run = await harness({
     ...(entry.scopes ? { scopes: entry.scopes } : {}),
     ...(entry.tokens ? { tokens: entry.tokens } : {}),
     ...(entry.privateBalance ? { privateBalance: entry.privateBalance } : {}),
@@ -484,7 +491,7 @@ export const renderStrk20ShadowOps = async (): Promise<string> => {
     shadowAddress: "0x5ad0 followed by the nonce in 4 hex digits (scripted anonymizer)",
     tokens: tokensOf(preferencesWith()),
     untrackedToken: UNTRACKED,
-    viewingKey,
+    viewingKey: (await loadPinned()).viewingKey,
   };
   const lines: unknown[] = [header];
   for (const entry of READS) lines.push(await runRead(entry));
