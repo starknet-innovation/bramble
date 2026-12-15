@@ -147,6 +147,10 @@ class MultisigStrk20ActionsTest {
             ),
             MultisigStrk20CardText.lines(card, network, "0x123"),
         )
+        // A deposit of a token this network does not bundle has no action line, so it is not signed.
+        val unknown = card.copy(kind = Strk20CallSetKind.DEPOSIT, tokenAddress = "0x99", amount = "1")
+        assertEquals(null, MultisigStrk20CardText.action(unknown, network, "0x123"))
+        assertEquals(2, MultisigStrk20CardText.lines(unknown, network, "0x123").size)
     }
 
     @Test

@@ -245,7 +245,9 @@ private fun Card(
             style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold),
         )
         MultisigStrk20CardText.lines(card, model.network, address).forEach { Caption(it) }
-        if (canWrite) CardControl(model, card, scope)
+        // A co-owner signs only what the card shows; without its action line there is nothing to read.
+        val reviewed = MultisigStrk20CardText.action(card, model.network, address) != null
+        if (canWrite) CardControl(model, card, reviewed, scope)
     }
 }
 
@@ -253,6 +255,7 @@ private fun Card(
 private fun CardControl(
     model: MultisigStrk20Actions,
     card: Strk20CallSetReview,
+    reviewed: Boolean,
     scope: CoroutineScope,
 ) {
     val busy = model.busy == Strk20Busy.Card(card.id)
@@ -264,7 +267,7 @@ private fun CardControl(
                     Triple(MultisigSetupCopy.strk20Continue, null) { model.resume(card) }
                 }
 
-                card.offer == Strk20CallSetOffer.SIGN -> {
+                card.offer == Strk20CallSetOffer.SIGN && reviewed -> {
                     Triple(MultisigSetupCopy.reviewStrk20Sign, null) { model.sign(card) }
                 }
 
@@ -339,15 +342,25 @@ internal object MultisigStrk20CardText {
         return IntentCardText.fill(template, VALUE to value, RECIPIENT to padded(recipient))
     }
 
-    /**
-     * The generated `reviewStrk20*` lines with their placeholders filled; the action line is absent
-     * when its token or recipient does not decode, as the extension refuses it.
-     */
+    /** The generated `reviewStrk20*` lines with their placeholders filled: account, network, [action], a relay's [fee]. */
     fun lines(
         card: Strk20CallSetReview,
         network: NetworkInfo,
         address: String,
-    ): List<String> {
+    ): List<String> =
+        listOfNotNull(
+            IntentCardText.fill(MultisigSetupCopy.reviewStrk20Account, "account" to padded(address)),
+            IntentCardText.fill(MultisigSetupCopy.reviewStrk20Network, "network" to network.name),
+            action(card, network, address),
+            fee(card, network)?.takeIf { strk20Relayed(card.kind) },
+        )
+
+    /** The action line; null when its token or recipient does not decode, as the extension refuses it. */
+    fun action(
+        card: Strk20CallSetReview,
+        network: NetworkInfo,
+        address: String,
+    ): String? {
         val value = amount(card.amount, card.tokenAddress, network)
         // The proved relay's review names any send's recipient (`reviewMultisigStrk20Relay`).
         val relayedSend = card.kind == Strk20CallSetKind.TRANSFER && card.offer == Strk20CallSetOffer.SEND
@@ -374,22 +387,15 @@ internal object MultisigStrk20CardText {
                     }
                 }
             }
-        val action =
-            template
-                ?.takeIf { card.kind == Strk20CallSetKind.REGISTER || value != null }
-                ?.let {
-                    IntentCardText.fill(
-                        it,
-                        VALUE to value.orEmpty(),
-                        RECIPIENT to card.recipient?.let(::padded).orEmpty(),
-                    )
-                }
-        return listOfNotNull(
-            IntentCardText.fill(MultisigSetupCopy.reviewStrk20Account, "account" to padded(address)),
-            IntentCardText.fill(MultisigSetupCopy.reviewStrk20Network, "network" to network.name),
-            action,
-            fee(card, network)?.takeIf { strk20Relayed(card.kind) },
-        )
+        return template
+            ?.takeIf { card.kind == Strk20CallSetKind.REGISTER || value != null }
+            ?.let {
+                IntentCardText.fill(
+                    it,
+                    VALUE to value.orEmpty(),
+                    RECIPIENT to card.recipient?.let(::padded).orEmpty(),
+                )
+            }
     }
 
     private fun pick(
