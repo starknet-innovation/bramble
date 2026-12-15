@@ -42,11 +42,18 @@ internal suspend fun readAuthority(
     address: String,
     info: NetworkInfo,
     post: ChainPost,
+): MultisigAuthorityRead = readAuthority(info, post) { MultisigAuthorityRead(info.network, address) }
+
+/** [readAuthority] over reads from [make], such as one the core pins to this unlock. */
+internal suspend fun readAuthority(
+    info: NetworkInfo,
+    post: ChainPost,
+    make: () -> MultisigAuthorityRead,
 ): MultisigAuthorityRead =
     withContext(Dispatchers.IO) {
-        var last = MultisigAuthorityRead(info.network, address)
+        var last = make()
         for (url in info.rpcUrls) {
-            val read = MultisigAuthorityRead(info.network, address)
+            val read = make()
             drive(post, URL(url), { read.nextRequest() }, read::acceptResponse, read::transportFailed)
             last = read
             if (read.status() != MultisigAuthorityStatus.NETWORK_UNAVAILABLE) break
@@ -142,7 +149,7 @@ fun interface ChainPost {
 }
 
 /** Posts each request the core plans until it has none; a transport failure is reported, not thrown. */
-internal fun drive(
+private fun drive(
     post: ChainPost,
     url: URL,
     next: () -> org.bramble.core.RpcRequest?,

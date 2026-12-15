@@ -23,8 +23,9 @@ struct MultisigStrk20ActionsView: View {
 
     var body: some View {
         let capabilities = PrivacyWrites.capabilities
+        let entries = MultisigStrk20Actions.entries(reading, capabilities: capabilities, cards: model.cards)
         VStack(alignment: .leading, spacing: BrambleSpace.md) {
-            entries(MultisigStrk20Actions.entries(reading, capabilities: capabilities, cards: model.cards))
+            self.entries(entries)
             if let draft = model.spend {
                 SpendReviewCard(
                     review: draft.review,
@@ -35,7 +36,8 @@ struct MultisigStrk20ActionsView: View {
                     edit: model.discardSpend
                 ) { model.confirmSpend() }
                 .disabled(model.busy != nil)
-            } else if let form {
+            } else if let form, !model.cards.contains(where: { !$0.submitted && $0.kind == form }) {
+                // The form goes with its entry, so a listed CallSet cannot be sent a second time.
                 actionForm(form)
             }
             ForEach(model.cards, id: \.id) { card in

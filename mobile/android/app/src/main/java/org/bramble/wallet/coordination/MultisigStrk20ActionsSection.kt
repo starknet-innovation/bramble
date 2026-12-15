@@ -77,7 +77,8 @@ internal fun MultisigStrk20ActionsSection(
         val opened = form
         if (draft != null) {
             SpendReview(model, draft.first, address, scope)
-        } else if (opened != null) {
+        } else if (opened != null && model.cards.none { !it.submitted && it.kind == opened }) {
+            // The form goes with its entry, so a listed CallSet cannot be sent a second time.
             // Keyed by kind, so a newly opened form starts empty (an unshield on this multisig).
             key(opened) { ActionForm(model, opened, tokens, address, scope) }
         }

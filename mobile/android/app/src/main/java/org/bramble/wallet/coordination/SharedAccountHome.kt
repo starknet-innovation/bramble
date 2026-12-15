@@ -78,8 +78,8 @@ internal enum class SharedTab { TOKENS, INTENTS }
  * notes, then Tokens and Transactions. Tokens ends with the private-balance section; Transactions
  * lists the open signing intents and imports one; "Co-signer updates" syncs gift wraps, whose
  * trusted packages are still held, not imported (docs/multisig-transactions.md), and reloads the
- * section, as a sync may have stored a co-owner's viewing key. [tabState] is the stack entry's, so it outlives a push; [open]
- * pushes Send, Signers, Deploy, Receive and each intent.
+ * section, as a sync may have stored a co-owner's viewing key. [tabState] is the stack entry's, so
+ * it outlives a push; [open] pushes Send, Signers, Deploy, Receive and each intent.
  */
 @Composable
 internal fun SharedAccountHomeScreen(
