@@ -125,13 +125,15 @@ struct Strk20SubmittedView: View {
     }
 }
 
-private struct SpendReviewCard: View {
+struct SpendReviewCard: View {
     @Environment(\.skin) private var skin
     let review: Strk20SpendReview
     /// This account, the "From" row.
     let sender: String
     /// The review's kind is an unshield back to this account: Unshield's copy, else Send's.
     let unshields: Bool
+    /// The confirm control's verb when it does not send at once (a multisig's review signs it).
+    var confirmLabel: String?
     let edit: () -> Void
     let confirm: () -> Void
 
@@ -149,7 +151,9 @@ private struct SpendReviewCard: View {
                 .brambleText(BrambleTypeScale.caption)
                 .foregroundStyle(skin.muted)
             PillButton(
-                unshields ? PrivacyCopy.unshieldConfirm : SendCopy.confirmLabel, wrapsTitle: true, action: confirm
+                confirmLabel ?? (unshields ? PrivacyCopy.unshieldConfirm : SendCopy.confirmLabel),
+                wrapsTitle: true,
+                action: confirm
             )
             PillButton(SendCopy.back, kind: .secondary, action: edit)
         }

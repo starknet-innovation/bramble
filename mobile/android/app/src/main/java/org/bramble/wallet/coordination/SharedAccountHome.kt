@@ -110,7 +110,11 @@ internal fun SharedAccountHomeScreen(
     // The private-balance section's model and the scope its work runs in, kept across tab switches.
     val strk20 = remember(id) { store.multisigStrk20Key(id) }
     val scope = rememberCoroutineScope()
-    LaunchedEffect(strk20) { strk20.load() }
+    LaunchedEffect(strk20) {
+        // A proposed private intent opens its card, as a proposed transfer does.
+        strk20.actions.onProposed = { open(MultisigFlow.Intent(id, it)) }
+        strk20.load()
+    }
     Page(store, multisigDisplayName(record), multisigConfigLabel(record), back) {
         Actions(store, record, open)
         SegmentedControl(
@@ -119,7 +123,13 @@ internal fun SharedAccountHomeScreen(
         ) { tab = it }
         if (tab == SharedTab.TOKENS) {
             SharedTokens(store.networkInfo.tokens, balances)
-            MultisigStrk20Section(strk20, store.network, scope)
+            MultisigStrk20Section(
+                strk20,
+                store.networkInfo,
+                record.address,
+                store.portfolio.tracked.map { it.token },
+                scope,
+            )
         } else {
             Intents(store, record, open, refreshed) { scope.launch { strk20.load() } }
         }

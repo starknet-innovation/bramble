@@ -107,6 +107,7 @@ class MultisigStrk20Key(
     private val multisigId: String,
     private val preferences: () -> TokenPreferences,
     private val persist: () -> Unit,
+    signers: () -> List<String> = { emptyList() },
 ) {
     /** Loading, failed, or the key's status. */
     var phase by mutableStateOf<Strk20KeyPhase>(Strk20KeyPhase.Loading)
@@ -131,6 +132,9 @@ class MultisigStrk20Key(
     /** The balances the key reads. */
     val balances = PrivacyModel()
 
+    /** Register, Deposit and the CallSet cards, over the same core and transports. */
+    val actions = MultisigStrk20Actions(coordination, network, multisigId, signers, preferences)
+
     private val core get() = coordination.core
 
     /** Reads the key status, then the balances when the key is held. Run on open and after a sync. */
@@ -143,6 +147,7 @@ class MultisigStrk20Key(
         }
         phase = Strk20KeyPhase.Ready(status)
         if (status != MultisigStrk20KeyStatus.HELD) return balances.reset()
+        actions.loadCards()
         // A failed authority read fails the balance read, which offers Try again.
         val read = runCatching { authority() }.getOrNull()
         val tokens = preferences()
@@ -248,4 +253,10 @@ fun WalletStore.multisigStrk20Key(id: String): MultisigStrk20Key =
         multisigId = id,
         preferences = { portfolio.preferences },
         persist = { portfolio.tokensChanged() },
+        signers = {
+            coordination.multisigs
+                .firstOrNull { it.id == id }
+                ?.localSignerAccountIds
+                .orEmpty()
+        },
     )
