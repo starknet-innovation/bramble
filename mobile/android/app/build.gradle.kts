@@ -125,12 +125,12 @@ val buildCore by tasks.registering(Exec::class) {
 
 android {
     namespace = "org.bramble.wallet"
-    compileSdk = 35
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "org.bramble.wallet"
         minSdk = 28
-        targetSdk = 35
+        targetSdk = 36
         versionCode = 1
         versionName = "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
