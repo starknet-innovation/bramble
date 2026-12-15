@@ -217,6 +217,9 @@ address only, and a link reads "That doesn't look like a Starknet address." The 
   through wallet-core's `DappSession` cards; Settings › Connected sites (wallet-core A9) lists every
   connected site with the accounts it was given and disconnects one account or the whole site, and
   an open page hears `accountsChanged` after a revoke, an account or network change, or a lock.
+  STRK20 site requests (activate, share balances, shadow commitment, private transaction) show
+  the core's cards and run through the shared proof driver; writes follow the build's privacy
+  capabilities (`docs/privacy-writes.md`, "Site requests").
 - *Open:* private-key import, WalletConnect in place of the injected provider, STRK20 privacy
   submission (needs an upstream Krusty privacy client), Ledger over BLE.
 

@@ -212,6 +212,36 @@ screen does not link here, as in the extension.
 Tests: `PrivacyUnlockTests` (iOS: the cadence, nothing to unlock on a fresh account, an unknown
 account refused) and `PrivacySettleTest` (JVM, the cadence).
 
+**Site requests** (`Browser/DappStrk20*.swift`, `browser/DappStrk20*.kt`). The in-app browser
+shows wallet-core's four STRK20 cards instead of declining them: activate private balances
+(`mc_strk20Register`), share private balances (`wallet_strk20Balances`, only the tokens the core
+scoped; an empty list reads as all tokens), share a shadow account commitment
+(`wallet_strk20ShadowAccountCommitment`: scope label, nonce and anonymizer) and a private
+transaction (`wallet_strk20InvokeTransaction`, one line per action as the core writes it,
+including a `shadow_account_invoke`). Approve calls `approve_strk20`, and the host answers each
+`DappStrk20Step` with the one `Strk20ProofDriver` bound to the card's network: reads, proofs,
+the registration fee review and send, and the invoke's quote, relay-fee review and execute.
+Deny on a review, Leave site, or a new page calls `cancel_strk20`; once a registration send or
+an invoke execute is in flight nothing can close the card until it settles. A step for another
+network, or a relay outside the gateway, is refused. The core keeps the order (scope before
+disclosure); the host does not reorder it.
+
+Gating: a card that needs a write the build does not offer (`privacy_capabilities()` and, in
+DEBUG, `BrambleStrk20Writes`) is still declined on arrival: activation needs `canRegister`, a
+private transaction `canSendPrivately`. Balances and the commitment are always shown. Ledger and
+multisig accounts are refused by the core as before. Two close-only notices use the extension's
+words: no anonymizer on this network (a commitment, or a shadow-account invoke, off mainnet) and
+the record limit (128 shadow scopes, the account has not recorded this site and label). Close
+answers the page with the user-rejected error (113), where the extension uses 114/163. Failure
+shows "Couldn't prepare this private request."; an outcome no check can confirm shows the
+status-unknown line. Copy is generated from the extension's `strk20ReviewMessages` and
+privacy-blocker notices (`scripts/mobile-assets/dapp-copy.ts`).
+
+Tests: `DappStrk20Tests` (iOS: copy, notices, gating, a real-core disclosure through the scripted
+privacy service, a failed one, and the scripted host loop: quote, review, relay once, a foreign
+relay never posted, deny cancels, a foreign network refused), `DappStrk20CardsTest`,
+`DappStrk20DecisionsTest` and `UnshownCardTest` (JVM).
+
 ## 12. Argent multisig: private balances (wallet-core `v0.19.0`)
 
 A shared account's home ends its Tokens tab with "Private balances", the extension's

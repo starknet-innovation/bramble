@@ -66,13 +66,17 @@ final class DappRequestSinkTests: XCTestCase {
         XCTAssertEqual(try object(json)["result"] as? [String], [account.address])
     }
 
-    func testAStrk20CardIsDeclinedOnArrival() throws {
+    private static let writesOff = PrivacyCapabilities(
+        canRegister: false, canShield: false, canSendPrivately: false, canUnshield: false
+    )
+
+    func testAStrk20WriteIsDeclinedOnArrivalWhileWritesAreOff() throws {
         let (core, account) = try wallet()
-        let sink = DappRequestSink(core: core, http: NoNetwork())
+        let sink = DappRequestSink(core: core, http: NoNetwork()) { Self.writesOff }
         _ = try held(sink.answer(request("wallet_requestAccounts"), shown: .mainnet))
         _ = try sink.approve(XCTUnwrap(sink.cards.first), accountId: account.id)
 
-        // wallet-core v0.13.0 makes a card for this; mobile has no screen for it yet.
+        // The build offers no registration, so the card is refused before anyone sees it.
         guard case let .now(json) = sink.answer(request("mc_strk20Register"), shown: .mainnet) else {
             XCTFail("a STRK20 request is answered at once, never held")
             return
@@ -431,7 +435,7 @@ extension DappRequestSinkTests {
         XCTAssertTrue(sink.cards.isEmpty)
     }
 
-    /// A presented multisig's invoke has no screen yet: declined on arrival, as the STRK20 cards.
+    /// A presented multisig's invoke has no screen yet: declined on arrival.
     func testAMultisigInvokeCardIsDeclinedOnArrivalAndAPlainOneIsShown() {
         func invoke(_ threshold: UInt32?) -> DappCard {
             .invoke(
@@ -443,8 +447,8 @@ extension DappRequestSinkTests {
                 multisigThreshold: threshold
             )
         }
-        XCTAssertTrue(DappRequestSink.isUnshown(invoke(2)))
-        XCTAssertTrue(DappRequestSink.isUnshown(invoke(1)))
-        XCTAssertFalse(DappRequestSink.isUnshown(invoke(nil)))
+        XCTAssertTrue(DappRequestSink.isUnshown(invoke(2)) { Self.writesOff })
+        XCTAssertTrue(DappRequestSink.isUnshown(invoke(1)) { Self.writesOff })
+        XCTAssertFalse(DappRequestSink.isUnshown(invoke(nil)) { Self.writesOff })
     }
 }

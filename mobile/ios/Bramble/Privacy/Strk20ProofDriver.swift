@@ -238,7 +238,7 @@ actor Strk20ProofDriver {
     }
 
     /// The reply to one proof step; nil for a review, which is the caller's.
-    private func answer(_ step: Strk20ProofStep) async throws -> PrivacyReply? {
+    func answer(_ step: Strk20ProofStep) async throws -> PrivacyReply? {
         switch step {
         case let .post(id, url, body, .sponsorQuote, deadlineMs, maxResponseBytes):
             // Any failure here is the core's self-paid route, decided before review.
@@ -264,8 +264,8 @@ actor Strk20ProofDriver {
         }
     }
 
-    /// The reply to one step of the spend's private-balance read, under the read's deadline.
-    private func answer(_ step: PrivacyStep, deadline: UInt64) async throws -> PrivacyReply {
+    /// The reply to one step of a private-balance read (a spend's, a site's disclosure), under `deadline`.
+    func answer(_ step: PrivacyStep, deadline: UInt64) async throws -> PrivacyReply {
         switch step {
         case let .post(id, url, body, _):
             await post(id: id, url: url, body: body, deadline: deadline, maxBytes: maxPrivacyResponseBytes())
@@ -306,7 +306,8 @@ actor Strk20ProofDriver {
         return await endpoint.exchange(id: id, body: body, bindsChain: false, write: false)
     }
 
-    private func post(
+    /// One `Post` within the gateway (or, with `sponsor`, on its host), wiping `body` afterwards.
+    func post(
         id: UInt64, url: String, body: Data, deadline: UInt64, maxBytes: UInt64, sponsor: Bool = false
     ) async -> PrivacyReply {
         defer { PrivacyDriver.wipe(body) }
@@ -330,6 +331,9 @@ actor Strk20ProofDriver {
             return .transportFailure(id: id, nowMs: clock.monotonicMs())
         }
     }
+
+    /// The core's monotonic clock this driver judges deadlines on.
+    func now() -> UInt64 { clock.monotonicMs() }
 
     private func remaining(_ deadline: UInt64) -> UInt64 {
         let now = clock.monotonicMs()

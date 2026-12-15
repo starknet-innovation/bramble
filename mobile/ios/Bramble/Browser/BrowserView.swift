@@ -76,7 +76,7 @@ struct BrowserView: View {
     /// The oldest card; only a decision closes its sheet.
     private var pendingCard: Binding<DappRequestSink.Card?> {
         Binding(
-            get: { bridge?.sink.invoking ?? bridge?.sink.cards.first },
+            get: { bridge?.sink.strk20.active ?? bridge?.sink.invoking ?? bridge?.sink.cards.first },
             set: { _ in /* Only a decision closes it. */ }
         )
     }
@@ -134,7 +134,7 @@ struct BrowserView: View {
             DappInvokeSheet(card: card, bridge: bridge, leave: back)
 
         case .strk20Register, .strk20Balances, .strk20ShadowCommitment, .strk20Invoke:
-            EmptyView() // declined on arrival by the sink
+            DappStrk20Sheet(card: card, bridge: bridge, leave: back)
         }
     }
 

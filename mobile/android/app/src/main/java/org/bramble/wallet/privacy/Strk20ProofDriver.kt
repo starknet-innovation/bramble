@@ -54,6 +54,7 @@ typealias Strk20Post = suspend (url: String, body: ByteArray, timeoutMs: Int, ma
 class Strk20ProofDriver(
     val endpoint: RpcEndpoint,
     network: NetworkId,
+    /** The core's monotonic clock this driver judges deadlines on. */
     internal val clock: () -> ULong,
     private val privacy: Strk20Post = ::privacyHttpsPost,
     private val gateway: String? = privacyDiscoveryUrl(network)?.let(::strk20Gateway),
@@ -210,8 +211,8 @@ class Strk20ProofDriver(
             }
         }
 
-    /** The reply to one step of the spend's private-balance read, under the read's deadline. */
-    private suspend fun answer(
+    /** The reply to one step of a private-balance read (a spend's, a site's disclosure), under [deadline]. */
+    internal suspend fun answer(
         step: PrivacyStep,
         deadline: ULong,
     ): PrivacyReply =

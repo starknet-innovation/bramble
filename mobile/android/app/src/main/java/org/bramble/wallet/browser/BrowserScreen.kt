@@ -124,7 +124,7 @@ private fun CardSheet(
 ) {
     val scope = rememberCoroutineScope()
     val sink = bridge.sink
-    val card = sink.invoking ?: sink.cards.firstOrNull() ?: return
+    val card = sink.strk20.active ?: sink.invoking ?: sink.cards.firstOrNull() ?: return
     val leave = {
         bridge.deliver(sink.deny(card))
         back()
@@ -145,11 +145,7 @@ private fun CardSheet(
             card.sign?.let { sign ->
                 SignSheet(store, card, sign, leave) { approved ->
                     if (approved) {
-                        scope.launch {
-                            bridge.deliver(
-                                sink.decisions.sign(card),
-                            )
-                        }
+                        scope.launch { bridge.deliver(sink.decisions.sign(card)) }
                     } else {
                         bridge.deliver(sink.deny(card))
                     }
@@ -182,7 +178,9 @@ private fun CardSheet(
             DappInvokeSheet(store, bridge, card, card.kind, back)
         }
 
-        is Strk20Register, is Strk20Balances, is Strk20ShadowCommitment, is Strk20Invoke -> {} // sink declines
+        is Strk20Register, is Strk20Balances, is Strk20ShadowCommitment, is Strk20Invoke -> {
+            DappStrk20Sheet(store, bridge, card, back)
+        }
     }
 }
 
