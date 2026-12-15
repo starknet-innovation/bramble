@@ -302,7 +302,7 @@ jobs:
           key: ${{ steps.core-cache.outputs.cache-primary-key }}
       - name: JVM unit tests
         working-directory: mobile/android
-        run: ./gradlew :app:testDebugUnitTest
+        run: ./gradlew :app:testDebugUnitTest -Pbramble.prebuiltCore=true
       - if: github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -402,7 +402,7 @@ jobs:
           done
       - name: Instrumented tests
         working-directory: mobile/android
-        run: ./gradlew :app:connectedDebugAndroidTest
+        run: ./gradlew :app:connectedDebugAndroidTest -Pbramble.prebuiltCore=true
       - if: github.event_name == 'push'
         uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
