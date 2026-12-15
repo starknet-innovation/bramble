@@ -29,7 +29,7 @@ enum ShadowAccounts {
 
     /// The recorded nonces as the extension labels a shadow account: `#1, #2`, in base 10.
     static func nonces(_ scope: Strk20ShadowScope) -> String {
-        scope.nonces.map { "#" + (Strk20Activation.decimal(hex: $0) ?? $0) }.joined(separator: ", ")
+        scope.nonces.map { ShadowBalances.label($0) }.joined(separator: ", ")
     }
 
     /// Under the row of a scope recorded under another anonymizer (`current == false`).
@@ -136,7 +136,8 @@ struct ShadowAccountsView: View {
             checks = [:]
             records = store.shadowScopes()
         }
-        .sheet(item: $sweeping) { sweep in
+        // A sweep may have moved what a read listed: drop every read, as Android's rows do.
+        .sheet(item: $sweeping, onDismiss: dropChecks) { sweep in
             ShadowSweepView(model: sweep) {
                 sweeping = nil
                 store.tab = .activity
@@ -146,6 +147,10 @@ struct ShadowAccountsView: View {
             }
             .interactiveDismissDisabled(sweep.stage == .working)
         }
+    }
+
+    private func dropChecks() {
+        checks = [:]
     }
 
     private func check(_ scope: Strk20ShadowScope, key: String) {

@@ -101,7 +101,9 @@ object ShadowBalances {
     fun raw(error: CoreException): String? = (error as? CoreException.InvalidInput)?.reason
 
     /** `#3`: a nonce as the extension labels a shadow account, in base 10. */
-    fun label(nonce: String): String = "#" + (nonce.removePrefix("0x").toBigIntegerOrNull(HEX)?.toString() ?: nonce)
+    fun label(nonce: String): String = "#" + decimal(nonce)
+
+    private fun decimal(nonce: String): String = nonce.removePrefix("0x").toBigIntegerOrNull(HEX)?.toString() ?: nonce
 
     /** The held balances on one line (`1.5 STRK, 2 ETH`), or the extension's "No tracked tokens". */
     fun holdings(account: Strk20ShadowAccountEntry): String =
@@ -114,7 +116,7 @@ object ShadowBalances {
     /** Recorded nonces no anonymizer window can list, or null. */
     fun unlisted(balances: Strk20ShadowBalances): String? =
         balances.unlisted.takeIf { it.isNotEmpty() }?.let { nonces ->
-            val listed = nonces.joinToString(", #") { it.removePrefix("0x").toBigIntegerOrNull(HEX)?.toString() ?: it }
+            val listed = nonces.joinToString(", #", transform = ::decimal)
             DappCopy.shadowAccountsUnlisted.replace("{nonces}", listed)
         }
 }

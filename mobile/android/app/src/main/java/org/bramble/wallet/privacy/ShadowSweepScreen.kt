@@ -48,7 +48,7 @@ internal fun ShadowBalancesList(
         Text(
             friendlyError(outcome.error ?: ShadowBalances.UNAVAILABLE),
             color = skin.muted,
-            style = textStyle(BrambleTypeScale.caption),
+            style = textStyle(BrambleTypeScale.label),
         )
         return
     }
@@ -57,7 +57,7 @@ internal fun ShadowBalancesList(
         ShadowBalances
             .unlisted(
                 listed,
-            )?.let { Text(it, color = skin.muted, style = textStyle(BrambleTypeScale.caption)) }
+            )?.let { Text(it, color = skin.muted, style = textStyle(BrambleTypeScale.label)) }
     }
 }
 
@@ -68,7 +68,7 @@ private fun ShadowAccountRow(
     sweep: () -> Unit,
 ) {
     val skin = LocalSkin.current
-    val caption = textStyle(BrambleTypeScale.caption)
+    val caption = textStyle(BrambleTypeScale.label)
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.xxs)) {
         Column(
             Modifier.semantics(mergeDescendants = true) {},
@@ -78,7 +78,7 @@ private fun ShadowAccountRow(
                 Text(
                     ShadowBalances.label(account.nonce),
                     color = skin.text,
-                    style = textStyle(BrambleTypeScale.caption, BrambleWeight.semibold),
+                    style = textStyle(BrambleTypeScale.label, BrambleWeight.semibold),
                 )
                 if (!account.deployed) Text(DappCopy.shadowAccountsUndeployed, color = skin.muted, style = caption)
             }

@@ -41,7 +41,6 @@ import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.errors.friendlyError
 import org.bramble.wallet.send.LocalShowActivity
-import java.math.BigInteger
 
 /**
  * Settings › Shadow accounts (the extension's `shadow-accounts-ui.ts`), twin of the iOS
@@ -50,8 +49,6 @@ import java.math.BigInteger
  * privately, so nothing here logs, persists or reports them.
  */
 object ShadowAccounts {
-    private const val HEX = 16
-
     /**
      * The account's recorded scopes for its network's pool; null without an account (locked) or
      * when the core refuses the read (an account with no private route).
@@ -71,10 +68,7 @@ object ShadowAccounts {
     ): Boolean = anyWrite || !scopes.isNullOrEmpty()
 
     /** The recorded nonces as the extension labels a shadow account: `#1, #2`, in base 10. */
-    fun nonces(scope: Strk20ShadowScope): String =
-        scope.nonces.joinToString(", ") { nonce ->
-            "#" + (runCatching { BigInteger(nonce.removePrefix("0x"), HEX).toString() }.getOrNull() ?: nonce)
-        }
+    fun nonces(scope: Strk20ShadowScope): String = scope.nonces.joinToString(", ", transform = ShadowBalances::label)
 
     /** Under the row of a scope recorded under another anonymizer (`current == false`). */
     fun otherAnonymizer(scope: Strk20ShadowScope): String =
