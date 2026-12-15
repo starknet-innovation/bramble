@@ -200,13 +200,15 @@ private fun SpendBusy(
  * withdraws from the private balance, what the route makes public, the note, then Confirm.
  */
 @Composable
-private fun SpendReviewCard(
+internal fun SpendReviewCard(
     review: Strk20SpendReview,
     /** This account, the "From" row. */
     sender: String,
     /** The review's kind is an unshield back to this account: Unshield's words, else Send's. */
     unshields: Boolean,
     edit: () -> Unit,
+    /** The confirm control's verb when it does not send at once (a multisig's review signs it). */
+    confirmLabel: String? = null,
     confirm: () -> Unit,
 ) {
     val skin = LocalSkin.current
@@ -239,7 +241,7 @@ private fun SpendReviewCard(
             color = skin.muted,
             style = textStyle(BrambleTypeScale.caption),
         )
-        PillButton(words.confirm, onClick = confirm)
+        PillButton(confirmLabel ?: words.confirm, onClick = confirm)
         PillButton(SendCopy.back, kind = PillKind.SECONDARY, onClick = edit)
     }
 }

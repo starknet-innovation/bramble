@@ -13,11 +13,14 @@ import org.bramble.core.PrivacyPurpose
 import org.bramble.core.PrivacyReply
 import org.bramble.core.PrivacyStep
 import org.bramble.core.StepReply
+import org.bramble.core.Strk20CallSetPreparationInterface
 import org.bramble.core.Strk20Progress
 import org.bramble.core.Strk20ProofException
 import org.bramble.core.Strk20ProofPurpose
+import org.bramble.core.Strk20ProofRefreshInterface
 import org.bramble.core.Strk20ProofSessionInterface
 import org.bramble.core.Strk20ProofStep
+import org.bramble.core.Strk20RelaySubmissionInterface
 import org.bramble.core.Strk20SpendSessionInterface
 import org.bramble.core.Strk20SpendStep
 import org.bramble.core.maxPrivacyResponseBytes
@@ -105,8 +108,19 @@ class Strk20ProofDriver(
     suspend fun spend(
         session: Strk20SpendSessionInterface,
         first: Strk20SpendStep,
+    ): Strk20SpendStep = relay(first, session::advance) { session.cancel() }
+
+    /**
+     * The relay loop from [first]. On a throw, [abandoned] is told whether the write was posted and
+     * answers whether that leaves its outcome unknown.
+     */
+    internal suspend fun relay(
+        first: Strk20SpendStep,
+        advance: (PrivacyReply) -> Strk20SpendStep,
+        abandoned: (posted: Boolean) -> Boolean,
     ): Strk20SpendStep {
         var step = first
+        var posted = false
         // The loop only leaves by returning a terminal step or by a throw, caught here.
         val failure =
             runCatching {
@@ -145,6 +159,7 @@ class Strk20ProofDriver(
 
                             is Strk20SpendStep.RelayExecute -> {
                                 // Handed off: never abandoned on cancel, so the core gets its reply.
+                                posted = true
                                 withContext(NonCancellable) {
                                     post(
                                         current.id,
@@ -156,11 +171,11 @@ class Strk20ProofDriver(
                                 }
                             }
                         }
-                    step = withContext(Dispatchers.Default + NonCancellable) { session.advance(reply) }
+                    step = withContext(Dispatchers.Default + NonCancellable) { advance(reply) }
                 }
             }.exceptionOrNull()
         // A cancel that abandons a dispatched relay write is an unknown outcome, never a refusal.
-        if (session.cancel() && failure !is CancellationException) return Strk20SpendStep.OutcomeUnknown
+        if (abandoned(posted) && failure !is CancellationException) return Strk20SpendStep.OutcomeUnknown
         throw checkNotNull(failure)
     }
 
@@ -190,7 +205,7 @@ class Strk20ProofDriver(
                 null
             }
 
-            // Multisig outcomes have no screen here: fail closed.
+            // A multisig outcome ends only [callSet]; anywhere else, fail closed.
             is Strk20ProofStep.Held, is Strk20ProofStep.CallSetProved -> {
                 throw Strk20ProofException.Refused()
             }
@@ -293,11 +308,12 @@ class Strk20ProofDriver(
             PrivacyReply.TransportFailure(id, clock())
         }
     }
+}
 
-    private fun remaining(deadline: ULong): ULong {
-        val now = clock()
-        return if (deadline > now) deadline - now else 0uL
-    }
+/** Milliseconds left until [deadline] on the driver's monotonic clock, zero once passed. */
+private fun Strk20ProofDriver.remaining(deadline: ULong): ULong {
+    val now = clock()
+    return if (deadline > now) deadline - now else 0uL
 }
 
 /** The gateway a discovery URL lives in: everything up to and including its last `/`. */
@@ -319,4 +335,55 @@ fun strk20Allowed(
         uri.rawFragment == null &&
         uri.path.split('/').none { it == ".." } &&
         url.startsWith(gateway)
+}
+
+/**
+ * Runs a multisig registration or shield ([Strk20CallSetPreparationInterface]) to `Held` (the
+ * CallSet the co-owners sign first) or, once resumed with their signatures, `CallSetProved` (the
+ * proof, kept by the core on this device). Any other terminal step is refused. Throws the core's
+ * refusal; cancellation or any failure cancels the preparation.
+ */
+suspend fun Strk20ProofDriver.callSet(session: Strk20CallSetPreparationInterface): Strk20ProofStep {
+    var reply: PrivacyReply = PrivacyReply.Start(clock())
+    var ended = false
+    try {
+        while (true) {
+            kotlin.coroutines.coroutineContext.ensureActive()
+            val answered = reply
+            val step = withContext(Dispatchers.Default) { session.advance(answered) }
+            if (step is Strk20ProofStep.Held || step is Strk20ProofStep.CallSetProved) {
+                ended = true
+                return step
+            }
+            reply = answer(step) ?: throw Strk20ProofException.Refused()
+        }
+    } finally {
+        if (!ended) session.cancel()
+    }
+}
+
+/**
+ * A multisig's proved send or unshield ([Strk20RelaySubmissionInterface]), relayed as [spend]
+ * relays its last leg: the window reads on [endpoint], then `RelayExecute` once. The submission
+ * has no cancel; a throw after its write was handed off is `OutcomeUnknown`.
+ */
+suspend fun Strk20ProofDriver.submit(submission: Strk20RelaySubmissionInterface): Strk20SpendStep {
+    val start: PrivacyReply = PrivacyReply.Start(clock())
+    val first = withContext(Dispatchers.Default) { submission.advance(start) }
+    return relay(first, submission::advance) { posted -> posted }
+}
+
+/**
+ * Checks a held relay proof's window ([Strk20ProofRefreshInterface]): true while it can still be
+ * sent. Throws the core's `HeldProofExpired` once it was forgotten.
+ */
+suspend fun Strk20ProofDriver.refresh(check: Strk20ProofRefreshInterface): Boolean {
+    val start: PrivacyReply = PrivacyReply.Start(clock())
+    var step = withContext(Dispatchers.Default) { check.advance(start) }
+    while (step != null) {
+        kotlin.coroutines.coroutineContext.ensureActive()
+        val reply = answer(step) ?: throw Strk20ProofException.Refused()
+        step = withContext(Dispatchers.Default) { check.advance(reply) }
+    }
+    return true
 }

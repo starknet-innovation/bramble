@@ -260,6 +260,9 @@ class CoordinationStore(
         }
 }
 
+/** The extension's refusal when no endpoint could read a multisig's authority. */
+internal const val AUTHORITY_UNREADABLE = "Argent multisig authority could not be verified. Check the network and retry"
+
 /** Seconds from [System.currentTimeMillis], for the core's Unix-time inputs. */
 internal const val MILLIS_PER_SECOND = 1000
 
@@ -289,9 +292,7 @@ private fun authorityRefusal(status: MultisigAuthorityStatus?): CoordinationStor
         }
 
         else -> {
-            CoordinationStore.Refusal(
-                "Argent multisig authority could not be verified. Check the network and retry",
-            )
+            CoordinationStore.Refusal(AUTHORITY_UNREADABLE)
         }
     }
 

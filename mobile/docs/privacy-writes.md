@@ -32,8 +32,8 @@ its default port, no credentials, query, fragment or `..`);
 the sponsor route is a sibling of the gateway directory, and neither body carries the viewing key.
 The answer goes back through `answer_sponsor_quote` with the wall-clock Unix ms, the only wall
 time the flow reads. Any failure, refusal or late answer is the core's self-paid route, decided
-before review. The terminal steps the apps have no screen for (`Held` and `CallSetProved`,
-multisig) end the session as `Strk20ProofError.Refused`.
+before review. The multisig terminal steps (`Held` and `CallSetProved`) end only
+`callSet`, the multisig driver ([multisig-privacy.md](multisig-privacy.md) §12); anywhere else they are `Strk20ProofError.Refused`.
 
 **DEBUG capability switch.** `PrivacyWrites` reads `privacy_capabilities()`; a DEBUG build started
 with `-BrambleStrk20Writes` (iOS) or the boolean extra `BrambleStrk20Writes` (Android,
@@ -259,3 +259,7 @@ Sweep, which need core exports; B1's site card still leaves out the extension's
 Tests: `ShadowAccountsTests` (iOS: the row's gate, the nonce and other-anonymizer lines, a
 commitment approved through a real core over the offline privacy fixture, listed for its account
 only) and `ShadowAccountsTest` (JVM: the gate and the lines).
+
+## 12. Argent multisig privacy
+
+Moved to [multisig-privacy.md](multisig-privacy.md).
