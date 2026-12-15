@@ -333,8 +333,7 @@ export const mergeImportedArgentMultisigIntent = (
   return {
     ...incoming,
     configSnapshot: current.configSnapshot,
-    // The tally is local. Keep it when the state does not change, or a
-    // same-state replace that omits it conflicts and the import is dropped.
+    // Keep the local tally on a same-state merge; omitting it conflicts.
     ...(state === current.state && current.notFoundCount !== undefined
       ? { notFoundCount: current.notFoundCount }
       : {}),
