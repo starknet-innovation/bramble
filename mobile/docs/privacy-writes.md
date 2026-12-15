@@ -411,7 +411,7 @@ approvals for a multisig send or unshield, and a quote that answers with typed d
 (`invoke_and_apply_action`, or `typed_data` beside `apply_action`) is refused as `InvalidQuote`
 before the review: the single-signer's "preparation failed" line through `FriendlyError`. The
 originating side of that round exists in neither the extension nor the core; the co-owner invite
-card is A5's.
+card is §12.4's.
 
 **Departures and gaps.** The extension prepares and collects in one step; mobile shows the review
 first. A request whose proof expired stays listed (v0.19.0 cannot discard a CallSet) and keeps its
@@ -427,3 +427,45 @@ Unlock anyway with nothing held) and `MultisigStrk20ActionsTest` / `Strk20ProofD
 the same rules, the relay title, units, and the relay loop). Offline, the fixture's discovery does
 not satisfy the CallSet compiler, so the held → signed → proved → relayed legs, and a co-owner's
 card over a real transfer, are wallet-core's.
+
+### 12.4 A co-owner's relay invite (`MultisigStrk20Actions+Invites.swift`, `MultisigStrk20Invites.kt`)
+
+The co-owner half of the extension's typed-data relay round (`multisig-strk20-relay.ts`, the
+relay half of `multisig-strk20-import.ts`; wallet-core `privacy/callsets/relay_round.rs`). A relay
+that asks the multisig for public token approvals needs the owners' signatures over the paymaster's
+typed data; the wallet that prepared it sends a `kind: "relay"` invite (the typed data, its hash
+and the fragments, never the proof). **No wallet originates one yet**: the extension never quotes a
+typed relay for a multisig and wallet-core `v0.19.0` refuses such a quote (§12.3). This is
+interop only, so a mobile co-owner can answer a future originator.
+
+- **Receiving.** "Check for updates" imports an invite only from a saved current co-signer, bound
+  to the live signer set and reviewed against this multisig's address, network, pool and tracked
+  tokens (`import_strk20_relay_invite`); the core keeps eight per multisig in
+  `strk20-relay-invites.v1.json`, merges distinct verified fragments, and evicts closed windows.
+- **Cards.** While the key is held, the section lists `multisig_strk20_relay_invites` after the
+  CallSet cards, and draws nothing when there are none. A card is the core's decoded review, shown
+  as it comes (the core reproduces the extension's `reviewMultisigStrk20TypedData` words, pinned by
+  wallet-core's `typed_relay_parity_tests.rs`): "Token approval", "Account 0x…", "Network …", one
+  "Allow the privacy pool to spend {amount} {symbol}" per approval, "Relayer 0x…". An invite that no
+  longer binds or decodes, its window closed included, is left off, so a reload drops it.
+- **Sign** (`offer == Sign`: a local software signer has not signed and a slot is open) runs
+  `sign_multisig_strk20_relay` with each local signer in turn until the core accepts one, as a
+  CallSet's Sign does; the core re-reviews and signs the hash it recomputes from the typed data.
+  The line is the CallSet's: "You signed. Waiting for co-owners." below the threshold, else "You
+  signed."
+- **Share** (`share_multisig_strk20_relay`) returns a `NostrPublishPlan`, published and
+  lock-cancelled as a CallSet's share is, with the same result copy.
+- **Gate:** Sign and Share show under `canShield` (wallet-core #361 maps relay sign and share to
+  it), the DEBUG switch included. Refusals read through `FriendlyError`; the core's invite reasons
+  have no sentence, so they read "Couldn't prepare this private action.", as the extension's
+  `errorLine(…, prepareFailed)`.
+
+Ledger: as §12.2, the core offers Sign only to a software signer.
+
+Tests: `MultisigStrk20InvitesTests` (iOS: a real core with the key held lists no invites and
+refuses Sign and Share of an unknown one with the generic line; the gate, the sign line and the
+refusal copy) and `MultisigStrk20InvitesTest` (JVM: the same rules). **Not covered here:** a real
+invite through a core. Nothing in either app can produce one (no originator, and the recorded
+`extension-strk20-typed-relay.jsonl` packages are bound to the fixture's own multisig and clock and
+are not gift wraps), so importing, binding, decoding, signing and merging are wallet-core's tests
+over those recordings.

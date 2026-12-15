@@ -53,8 +53,9 @@ import org.bramble.wallet.send.SendCopy
  * The private-balance section's actions while the key is held (`multisig-strk20-key-view.ts`), twin
  * of the iOS `MultisigStrk20ActionsView`: Register, or Deposit, Transfer and Withdraw; their form
  * (token, amount, a recipient for a send or an unshield); a send's or unshield's review before it is
- * signed; the CallSet cards with Sign, Share, Continue, Send and Refresh; "Unlock anyway" after an
- * unknown relay outcome; and the last action's line. [model] decides; this only draws.
+ * signed; the CallSet cards with Sign, Share, Continue, Send and Refresh; co-owners' relay invites
+ * with Sign and Share; "Unlock anyway" after an unknown relay outcome; and the last action's line.
+ * [model] decides; this only draws.
  */
 @Composable
 internal fun MultisigStrk20ActionsSection(
@@ -85,6 +86,7 @@ internal fun MultisigStrk20ActionsSection(
         model.cards.forEach { card ->
             Card(model, card, address, strk20Writes(card, capabilities, model.network), scope)
         }
+        model.invites.forEach { InviteCard(model, it, strk20InvitesWrite(capabilities), scope) }
         StatusLine(model.result, if (model.failed) StatusTone.DANGER else StatusTone.MUTED)
         if (model.unlockOffered) Unlock(model, scope)
     }

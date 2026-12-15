@@ -76,6 +76,7 @@ final class MultisigStrk20Key {
             relays: relays,
             privacy: privacy,
             signers: signers,
+            preferences: preferences,
             publishing: publishing
         )
     }

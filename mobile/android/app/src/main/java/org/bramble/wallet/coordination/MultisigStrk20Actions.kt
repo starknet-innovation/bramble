@@ -5,9 +5,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.async
-import kotlinx.coroutines.coroutineScope
 import org.bramble.core.CoreException
 import org.bramble.core.IntentState
 import org.bramble.core.MultisigIntent
@@ -21,9 +18,11 @@ import org.bramble.core.Strk20CallSetPreparation
 import org.bramble.core.Strk20CallSetReview
 import org.bramble.core.Strk20ProofException
 import org.bramble.core.Strk20ProofStep
+import org.bramble.core.Strk20RelayInviteReview
 import org.bramble.core.Strk20SpendException
 import org.bramble.core.Strk20SpendReview
 import org.bramble.core.Strk20SpendSession
+import org.bramble.core.TokenPreferences
 import org.bramble.core.redactEndpoints
 import org.bramble.wallet.errors.friendlyError
 import org.bramble.wallet.privacy.Strk20ProofDriver
@@ -60,7 +59,7 @@ sealed interface Strk20Busy {
 
     /** A card's Sign, Share or Continue. */
     data class Card(
-        /** The card's CallSet id. */
+        /** The card's CallSet id, or a relay invite's. */
         val id: String,
     ) : Strk20Busy
 }
@@ -163,18 +162,24 @@ internal fun strk20Shared(
 
 /**
  * The private actions of [multisigId] over [coordination]'s core and transports. [signers] are this
- * wallet's vault records among the multisig's signers; [onProposed] opens a proposed intent's card.
+ * wallet's vault records among the multisig's signers; [preferences] the tracked tokens an invite's
+ * approvals decode against; [onProposed] opens a proposed intent's card.
  */
 class MultisigStrk20Actions(
     internal val coordination: CoordinationStore,
     /** The network the multisig is on, which every card names. */
     val network: NetworkInfo,
     internal val multisigId: String,
-    private val signers: () -> List<String>,
+    internal val signers: () -> List<String>,
+    internal val preferences: () -> TokenPreferences = { TokenPreferences(null) },
 ) {
     /** The CallSet cards, refreshed after each action and on load. */
     var cards by mutableStateOf(emptyList<Strk20CallSetReview>())
         private set
+
+    /** Co-owners' relay invites ([loadInvites], `MultisigStrk20Invites.kt`). */
+    var invites by mutableStateOf(emptyList<Strk20RelayInviteReview>())
+        internal set
 
     /** The kinds with a live proof-bearing intent stored here, so a proved request is not proposed twice. */
     var proposed by mutableStateOf(emptySet<Strk20CallSetKind>())
@@ -209,6 +214,7 @@ class MultisigStrk20Actions(
     suspend fun loadCards() {
         val read = runCatching { multisigStrk20Authority(coordination, network, multisigId) }.getOrNull() ?: return
         cards = runCatching { work { core.multisigStrk20Callsets(multisigId, read) } }.getOrDefault(emptyList())
+        loadInvites(read)
         proposed =
             strk20ProposedKinds(runCatching { work { core.multisigIntents(multisigId) } }.getOrDefault(emptyList()))
     }
@@ -233,35 +239,14 @@ class MultisigStrk20Actions(
     suspend fun sign(card: Strk20CallSetReview) =
         run(Strk20Busy.Card(card.id)) {
             val signed = coordination.signLocally(network, multisigId, signers(), card.id)
-            if (signed.signed <
-                signed.threshold
-            ) {
-                MultisigSetupCopy.strk20SignedWaiting
-            } else {
-                MultisigSetupCopy.strk20Signed
-            }
+            strk20SignedLine(signed.signed, signed.threshold)
         }
 
     /** A card's Share, published as the key's share is, held as the store's `shareJob` for a lock. */
     suspend fun share(card: Strk20CallSetReview) =
         run(Strk20Busy.Card(card.id)) {
             val read = multisigStrk20Authority(coordination, network, multisigId)
-            val now = (System.currentTimeMillis() / MILLIS_PER_SECOND).toULong()
-            coroutineScope {
-                val job =
-                    async(Dispatchers.IO) {
-                        val plan = core.shareMultisigStrk20Callset(card.id, read, now)
-                        publish(plan, core.relayPolicy())
-                        plan.outcome()
-                    }
-                coordination.shareJob = job
-                try {
-                    val outcome = job.await()
-                    strk20Shared(outcome.recipients, outcome.totalRecipients)
-                } finally {
-                    if (coordination.shareJob === job) coordination.shareJob = null
-                }
-            }
+            publishShare { now -> core.shareMultisigStrk20Callset(card.id, read, now) }
         }
 
     /**
@@ -355,13 +340,21 @@ private suspend fun CoordinationStore.signLocally(
     id: String,
 ): Strk20CallSetReview {
     val read = multisigStrk20Authority(this, network, multisigId)
+    return firstSigner(signers) { signer -> core.signMultisigStrk20Callset(id, signer, read) }
+}
+
+/** Runs [sign] with each of [signers] in turn until the core accepts one. */
+internal suspend fun <T> firstSigner(
+    signers: List<String>,
+    sign: (String) -> T,
+): T {
     // The extension's refusal when no local account signs for this multisig.
     var refusal: Throwable =
         CoordinationStore.Refusal(
             friendlyError("selected account is not a current Argent multisig signer"),
         )
     for (signer in signers) {
-        val signed = runCatching { work { core.signMultisigStrk20Callset(id, signer, read) } }
+        val signed = runCatching { work { sign(signer) } }
         signed.getOrNull()?.let { return it }
         refusal = signed.exceptionOrNull() ?: refusal
         if (refusal is CancellationException) throw refusal
