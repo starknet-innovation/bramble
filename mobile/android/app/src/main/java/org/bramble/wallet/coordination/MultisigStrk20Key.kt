@@ -7,7 +7,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
 import org.bramble.core.MultisigAuthorityRead
 import org.bramble.core.MultisigAuthorityStatus
 import org.bramble.core.MultisigStrk20KeyStatus
@@ -17,7 +16,6 @@ import org.bramble.wallet.WalletStore
 import org.bramble.wallet.portfolio.tokensChanged
 import org.bramble.wallet.privacy.PrivacyModel
 import org.bramble.wallet.privacy.PrivacyWrites
-import java.net.URL
 
 // A shared account's private balances, twin of the iOS `MultisigStrk20Key`
 // (`multisig-strk20-key-ui.ts`). The key stays in the core: Kotlin sees only its status, and every
@@ -220,32 +218,26 @@ class MultisigStrk20Key(
         load()
     }
 
-    /**
-     * A fresh authority read of the multisig, pinned by the core to this unlock, over each endpoint
-     * until one answers. No endpoint answering is the extension's unverified refusal; any other
-     * status goes to the core, which refuses it with its own reason.
-     */
-    private suspend fun authority(): MultisigAuthorityRead =
-        withContext(Dispatchers.IO) {
-            var last = core.multisigStrk20AuthorityRead(multisigId)
-            for (url in network.rpcUrls) {
-                val read = core.multisigStrk20AuthorityRead(multisigId)
-                drive(
-                    coordination.chainPost,
-                    URL(url),
-                    { read.nextRequest() },
-                    read::acceptResponse,
-                    read::transportFailed,
-                )
-                last = read
-                if (read.status() != MultisigAuthorityStatus.NETWORK_UNAVAILABLE) break
-            }
-            val status = last.status()
-            if (status == null || status == MultisigAuthorityStatus.NETWORK_UNAVAILABLE) {
-                throw CoordinationStore.Refusal(AUTHORITY_UNREADABLE)
-            }
-            last
-        }
+    private suspend fun authority(): MultisigAuthorityRead = multisigStrk20Authority(coordination, network, multisigId)
+}
+
+/**
+ * A fresh authority read of the multisig [multisigId], pinned by the core to this unlock, over each
+ * endpoint until one answers. No endpoint answering is the extension's unverified refusal; any other
+ * status goes to the core, which refuses it with its own reason.
+ */
+internal suspend fun multisigStrk20Authority(
+    coordination: CoordinationStore,
+    network: NetworkInfo,
+    multisigId: String,
+): MultisigAuthorityRead {
+    val read =
+        readAuthority(network, coordination.chainPost) { coordination.core.multisigStrk20AuthorityRead(multisigId) }
+    val status = read.status()
+    if (status == null || status == MultisigAuthorityStatus.NETWORK_UNAVAILABLE) {
+        throw CoordinationStore.Refusal(AUTHORITY_UNREADABLE)
+    }
+    return read
 }
 
 /** The private-balance section's model for the shared account [id], over the store's transports. */
