@@ -30,7 +30,7 @@ import { resetRpcEndpointCooldownsForTests } from "@bramble/starknet/provider";
 import { getTokenBalances } from "@bramble/starknet/rpc";
 import { memoryActivityLog } from "@bramble/transactions/activity";
 import type { ShadowAccountScopeRef } from "@bramble/vault/shadow-account-scopes";
-import { canonicalFelt, STARKNET_NETWORKS } from "@bramble/wallet-model/networks";
+import { canonicalFelt, STARKNET_NETWORKS, UINT128_LIMIT } from "@bramble/wallet-model/networks";
 import { hash } from "starknet";
 import { strk20ShadowAccountScope } from "../apps/extension/src/background/privacy/strk20-shadow-account";
 import { createMessageHandler } from "../apps/extension/src/background/routing/messages";
@@ -79,7 +79,8 @@ const STRK = mainnetToken("STRK");
 const ETH = mainnetToken("ETH");
 // Held by shadow accounts but never tracked, so never read.
 const UNTRACKED = "0x7e57";
-// A second tracked token at STRK's address (a custom entry the user added).
+// A second tracked token at STRK's address. The preferences store never holds this (it keeps one
+// record per address and collapses duplicates on load); the case pins the sweep's own refusal.
 const STRK_TWIN = { ...STRK, id: "custom:strk-twin", symbol: "STRK2" };
 
 const preferencesWith = (tokens = [STRK, ETH]): WalletPreferences => ({
@@ -107,7 +108,7 @@ const scope = (nonces: readonly string[], under = anonymizer): ShadowAccountScop
 type Chain = {
   readonly deployed?: readonly bigint[];
   readonly holdings?: Readonly<Record<string, Readonly<Record<string, bigint>>>>;
-  /** Replaces the anonymizer's answer for one window, by its start nonce. */
+  /** Replaces the anonymizer's answer for every window. */
   readonly anonymizerReply?: (start: bigint, end: bigint) => unknown;
   /** Replaces a balance reply, by shadow address. */
   readonly balanceReply?: Readonly<Record<string, unknown>>;
@@ -127,17 +128,11 @@ const entriesOf = (entry: (start: bigint, i: number) => string[]) => (start: big
 const answer = (chain: Chain, call: { contract: string; entry: string; data: string[] }) => {
   if (call.entry === GET_SHADOW_ACCOUNTS && call.contract === anonymizer) {
     const [start, end] = [BigInt(call.data[1] ?? "0"), BigInt(call.data[2] ?? "0")];
-    const custom = chain.anonymizerReply?.(start, end);
-    if (custom !== undefined) return custom;
-    const entries: string[] = [];
-    for (let nonce = start; nonce < end; nonce += 1n) {
-      entries.push(
-        hex(nonce),
-        shadowAddress(nonce),
-        chain.deployed?.includes(nonce) ? "0x1" : "0x0",
-      );
-    }
-    return ok([hex(end - start), ...entries]);
+    const listed = entriesOf((first, i) => {
+      const nonce = first + BigInt(i);
+      return [hex(nonce), shadowAddress(nonce), chain.deployed?.includes(nonce) ? "0x1" : "0x0"];
+    });
+    return (chain.anonymizerReply ?? listed)(start, end);
   }
   if (call.entry === BALANCE_OF) {
     const holder = canonicalFelt(call.data[0] ?? "") ?? "";
@@ -145,7 +140,7 @@ const answer = (chain: Chain, call: { contract: string; entry: string; data: str
     if (custom !== undefined) return custom;
     const held = Object.entries(chain.holdings?.[holder] ?? {});
     const amount = held.find(([token]) => canonicalFelt(token) === call.contract)?.[1] ?? 0n;
-    return ok([hex(amount & ((1n << 128n) - 1n)), hex(amount >> 128n)]);
+    return ok([hex(amount % UINT128_LIMIT), hex(amount / UINT128_LIMIT)]);
   }
   return { error: { code: 21, message: "Invalid message selector" } };
 };
@@ -286,7 +281,7 @@ const READS: readonly {
       deployed: [1n],
       holdings: {
         [shadowAddress(3n)]: { [STRK.address]: 1_500_000_000_000_000_000n },
-        [shadowAddress(7n)]: { [ETH.address]: 1n, [STRK.address]: (1n << 128n) + 2n },
+        [shadowAddress(7n)]: { [ETH.address]: 1n, [STRK.address]: UINT128_LIMIT + 2n },
       },
     },
   },
