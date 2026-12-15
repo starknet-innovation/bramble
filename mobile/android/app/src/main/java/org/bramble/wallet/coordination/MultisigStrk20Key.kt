@@ -21,7 +21,7 @@ import org.bramble.wallet.privacy.PrivacyWrites
 // (`multisig-strk20-key-ui.ts`). The key stays in the core: Kotlin sees only its status, and every
 // call that uses it takes a fresh authority read the core pinned to this unlock. Receiving a
 // co-owner's key is the coordination sync's job; the screen calls `load()` after one.
-// See mobile/docs/privacy-writes.md §12.
+// See mobile/docs/multisig-privacy.md §12.
 
 /** Where the section stands: loading, a failed status read, or the key's status. */
 sealed interface Strk20KeyPhase {

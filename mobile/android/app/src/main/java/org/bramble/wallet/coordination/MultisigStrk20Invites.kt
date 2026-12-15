@@ -36,7 +36,7 @@ import org.bramble.wallet.design.textStyle
 // imports a `kind: "relay"` package from a saved current co-signer; the core binds it to the live
 // signer set, decodes its review ("Token approval", the account, network, each approval and the
 // relayer, never the sender's label) and drops one whose window closed, so a reload no longer lists
-// it. See mobile/docs/privacy-writes.md §12.4.
+// it. See mobile/docs/multisig-privacy.md §12.4.
 
 /** Whether this build offers an invite's Sign and Share: wallet-core maps both to `canShield` (#361). */
 internal fun strk20InvitesWrite(capabilities: PrivacyCapabilities): Boolean = capabilities.canShield

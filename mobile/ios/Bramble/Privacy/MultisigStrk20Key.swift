@@ -7,7 +7,7 @@ import Observation
 /// stays in the core: Swift sees only its status (`multisigStrk20KeyStatus`), and every call that
 /// uses it takes a fresh authority read the core pinned to this unlock (`multisigStrk20AuthorityRead`).
 /// Receiving a co-owner's key is the coordination sync's job; the view calls `load()` after one.
-/// See mobile/docs/privacy-writes.md §12.
+/// See mobile/docs/multisig-privacy.md §12.
 @MainActor
 @Observable
 final class MultisigStrk20Key {

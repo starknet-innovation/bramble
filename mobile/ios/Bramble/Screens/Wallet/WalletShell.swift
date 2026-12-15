@@ -22,6 +22,8 @@ struct WalletShell: View {
         case staking
         /// Settings › Connected sites (wallet-core A9).
         case connectedSites
+        /// Settings › Shadow accounts: the active account's recorded STRK20 shadow scopes.
+        case shadowAccounts
         case browser, nfts
     }
 
@@ -175,6 +177,9 @@ struct WalletShell: View {
 
         case .connectedSites:
             ConnectedSitesView()
+
+        case .shadowAccounts:
+            ShadowAccountsView()
 
         case .browser:
             BrowserView { flows.removeLast() }

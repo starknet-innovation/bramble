@@ -11,9 +11,14 @@ import {
 } from "../../scripts/mobile-parity-own-accounts";
 
 describe("mobile own accounts parity", () => {
-  test("the committed fixture is what the extension computes today", async () => {
-    expect(await readFile(OWN_ACCOUNTS_PARITY_FIXTURE_PATH, "utf8")).toBe(
-      await renderOwnAccountsParity(),
-    );
-  });
+  // Rendering takes about 3 s under CI coverage, too close to the 5 s default.
+  test(
+    "the committed fixture is what the extension computes today",
+    async () => {
+      expect(await readFile(OWN_ACCOUNTS_PARITY_FIXTURE_PATH, "utf8")).toBe(
+        await renderOwnAccountsParity(),
+      );
+    },
+    60_000,
+  );
 });

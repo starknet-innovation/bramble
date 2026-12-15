@@ -7,7 +7,7 @@ import Foundation
 /// and shares it back. The coordination sync imports a `kind: "relay"` package from a saved current
 /// co-signer; the core binds it to the live signer set, decodes its review ("Token approval", the
 /// account, network, each approval and the relayer, never the sender's label) and drops one whose
-/// window closed, so a reload no longer lists it. See mobile/docs/privacy-writes.md §12.4.
+/// window closed, so a reload no longer lists it. See mobile/docs/multisig-privacy.md §12.4.
 extension MultisigStrk20Actions {
     /// Whether this build offers an invite's Sign and Share: wallet-core maps relay sign and share
     /// to `canShield` (#361).

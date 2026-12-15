@@ -26,7 +26,7 @@ import org.bramble.wallet.send.SendFailureText
 // exactly that fee and runs the register/deposit round (held, signed here, co-owners sign, Continue
 // proves, no intent); the card's Send relays once (`submitMultisigStrk20Relay`). An unknown outcome
 // offers "Unlock anyway". An expired proof is forgotten by the core and the same action reviewed
-// afresh. See mobile/docs/privacy-writes.md §12.3.
+// afresh. See mobile/docs/multisig-privacy.md §12.3.
 
 /** The core's refusal while an earlier private write of this multisig is unresolved. */
 private const val HELD_SCOPE = "an earlier private transaction"

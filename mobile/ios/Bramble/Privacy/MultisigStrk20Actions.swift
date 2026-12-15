@@ -14,7 +14,7 @@ import Observation
 ///    intent, and the person lands on its card. Only this device can submit it (the core refuses
 ///    elsewhere). A threshold of one runs both rounds in one tap.
 ///
-/// The shared viewing key and the proof bytes never reach Swift. See mobile/docs/privacy-writes.md §12.
+/// The shared viewing key and the proof bytes never reach Swift. See mobile/docs/multisig-privacy.md §12.
 @MainActor
 @Observable
 final class MultisigStrk20Actions {

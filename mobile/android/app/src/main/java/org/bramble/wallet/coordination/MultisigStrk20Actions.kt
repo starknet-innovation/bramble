@@ -38,7 +38,7 @@ import org.bramble.wallet.send.RpcEndpoint
 // to `Held` and signed here at once; with the threshold met, the resumed preparation is relayed to
 // `CallSetProved`, `proposeMultisigStrk20Account` freezes the proof-bearing intent, and its card
 // opens. The shared viewing key and the proof bytes never reach Kotlin. See
-// mobile/docs/privacy-writes.md §12.
+// mobile/docs/multisig-privacy.md §12.
 
 /** What the private actions can be busy with. */
 sealed interface Strk20Busy {
