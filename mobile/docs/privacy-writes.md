@@ -241,3 +241,21 @@ Tests: `DappStrk20Tests` (iOS: copy, notices, gating, a real-core disclosure thr
 privacy service, a failed one, and the scripted host loop: quote, review, relay once, a foreign
 relay never posted, deny cancels, a foreign network refused), `DappStrk20CardsTest`,
 `DappStrk20DecisionsTest` and `UnshownCardTest` (JVM).
+
+**Shadow accounts** (`Screens/Settings/ShadowAccountsView.swift`,
+`privacy/ShadowAccounts.kt`). Settings › Shadow accounts (in "Access & permissions", after Token
+allowances) lists the active account's records from `strk20_shadow_scopes`: the vault's
+`shadowAccountScopes` for the account, its chain and its current pool, with no network read. Each
+row shows the site, its scope label and the recorded nonces (`#1, #2`, base 10). A scope recorded
+under another anonymizer (`current == false`) stays listed in muted text with the extension's
+"Recorded under another anonymizer" line. The row appears once the account has a record, or while
+any STRK20 write is on (the "Unlock private transactions" gate). A failed read shows the
+extension's "Couldn't load shadow accounts." line. The origins reveal which sites the person used
+privately, so neither screen logs or reports them. Copy is the extension's `privacy.shadow.*`
+(`scripts/mobile-assets/dapp-copy.ts`). Not yet: the extension's "Check balances" and per-account
+Sweep, which need core exports; B1's site card still leaves out the extension's
+`strk20Review.shadow.control` line, because it points at a Sweep this screen does not have yet.
+
+Tests: `ShadowAccountsTests` (iOS: the row's gate, the nonce and other-anonymizer lines, a
+commitment approved through a real core over the offline privacy fixture, listed for its account
+only) and `ShadowAccountsTest` (JVM: the gate and the lines).

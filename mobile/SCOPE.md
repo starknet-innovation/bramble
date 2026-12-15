@@ -215,7 +215,9 @@ address only, and a link reads "That doesn't look like a Starknet address." The 
   an open page hears `accountsChanged` after a revoke, an account or network change, or a lock.
   STRK20 site requests (activate, share balances, shadow commitment, private transaction) show
   the core's cards and run through the shared proof driver; writes follow the build's privacy
-  capabilities (`docs/privacy-writes.md`, "Site requests").
+  capabilities (`docs/privacy-writes.md`, "Site requests"). Settings › Shadow accounts lists the
+  active account's recorded shadow scopes from the vault, with no network read
+  (`docs/privacy-writes.md`, "Shadow accounts"); balances and sweep wait for the core.
 - *Open:* private-key import, WalletConnect in place of the injected provider, STRK20 privacy
   submission (needs an upstream Krusty privacy client), Ledger over BLE.
 
