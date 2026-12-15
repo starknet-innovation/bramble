@@ -80,7 +80,11 @@ struct MultisigStrk20ActionsView: View {
             ForEach(MultisigStrk20CardText.lines(card, network: network, address: address), id: \.self) { line in
                 Text(line).brambleText(BrambleTypeScale.caption).foregroundStyle(skin.muted)
             }
-            if canWrite { cardControl(card) }
+            // A co-owner signs only what the card shows; without its action line there is nothing to read.
+            if canWrite {
+                let action = MultisigStrk20CardText.action(card, network: network, address: address)
+                cardControl(card, reviewed: action != nil)
+            }
         }
         .padding(BrambleSpace.md)
         .background(skin.sunken, in: RoundedRectangle(cornerRadius: BrambleRadius.md, style: .continuous))
@@ -88,14 +92,14 @@ struct MultisigStrk20ActionsView: View {
     }
 
     @ViewBuilder
-    private func cardControl(_ card: Strk20CallSetReview) -> some View {
+    private func cardControl(_ card: Strk20CallSetReview, reviewed: Bool) -> some View {
         let busy = model.busy == .card(card.id)
         Group {
             if MultisigStrk20Actions.continues(card, proposed: model.proposed) {
                 PillButton(MultisigSetupCopy.strk20Continue, kind: .secondary, busy: busy, small: true) {
                     model.resume(card)
                 }
-            } else if card.offer == .sign {
+            } else if card.offer == .sign, reviewed {
                 PillButton(MultisigSetupCopy.reviewStrk20Sign, kind: .secondary, busy: busy, small: true) {
                     model.sign(card)
                 }
@@ -115,14 +119,18 @@ enum MultisigStrk20CardText {
     static let title = MultisigSetupCopy.reviewStrk20Title
     private static let feltDigits = 64
 
-    /// The generated `reviewStrk20*` lines with their placeholders filled; the action line is
-    /// absent when its token or recipient does not decode, as the extension refuses it.
+    /// The generated `reviewStrk20*` lines with their placeholders filled: account, network, `action`.
     static func lines(_ card: Strk20CallSetReview, network: NetworkInfo, address: String) -> [String] {
         let fill = MultisigTxText.fill
         let head = [
             fill(MultisigSetupCopy.reviewStrk20Account, ["account": padded(address)]),
             fill(MultisigSetupCopy.reviewStrk20Network, ["network": network.name])
         ]
+        return head + [action(card, network: network, address: address)].compactMap(\.self)
+    }
+
+    /// The action line; nil when its token or recipient does not decode, as the extension refuses it.
+    static func action(_ card: Strk20CallSetReview, network: NetworkInfo, address: String) -> String? {
         let value = amount(card, network: network)
         let toSelf = card.recipient.map { sameAddress($0, address) }
         let template: String? = switch (card.kind, toSelf) {
@@ -148,8 +156,8 @@ enum MultisigStrk20CardText {
             nil
         }
         let needsValue = card.kind != .register
-        guard let template, !needsValue || value != nil else { return head }
-        return head + [fill(template, ["value": value ?? "", "recipient": card.recipient.map(padded) ?? ""])]
+        guard let template, !needsValue || value != nil else { return nil }
+        return MultisigTxText.fill(template, ["value": value ?? "", "recipient": card.recipient.map(padded) ?? ""])
     }
 
     /// `1.5 STRK` in the token's own decimals; nil for a token this network does not bundle.

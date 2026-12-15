@@ -342,7 +342,9 @@ lock-cancelled as in §12.1.
 **Gating per kind:** a card's control shows for a register under `can_register` and a deposit
 under `can_shield`. A relayed send or unshield CallSet (one a co-owner prepared in the extension)
 is listed without a control: its digest also covers a fee withdrawal (`fee_*`) the card does not
-show, so mobile does not offer to sign it until the card can.
+show, so mobile does not offer to sign it until the card can. **Sign** also needs the card's
+action line: a deposit whose token this network does not bundle reads only the account and network,
+so it is not offered for signing (the extension's review refuses what does not decode).
 
 **Ledger:** wallet-core `v0.19.0` signs a CallSet only with a software signer; it never offers
 `Sign` to a Ledger account (no device path yet) and refuses one in `sign_multisig_strk20_callset`.
