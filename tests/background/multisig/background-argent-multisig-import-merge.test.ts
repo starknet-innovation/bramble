@@ -129,6 +129,26 @@ const importPackage = (
   );
 
 describe("Argent multisig import merge", () => {
+  test("keeps a not-found tally when the import stays collecting", async () => {
+    const { harness, intent } = await openCollectingIntent();
+    const counted = { ...withSigners(intent, [signerA], intent.summary), notFoundCount: 2 };
+    expect(await harness.multisigStore.upsertIntent(counted)).toBe("stored");
+    const merged = mergeImportedArgentMultisigIntent(
+      counted,
+      withSigners(intent, [signerA], "Remote summary"),
+    );
+    expect(merged).toMatchObject({ notFoundCount: 2, state: "collecting" });
+    expect(await harness.multisigStore.upsertIntent(merged)).toBe("stored");
+
+    const completed = mergeImportedArgentMultisigIntent(
+      counted,
+      withSigners(intent, [signerB], "Remote summary"),
+    );
+    expect(completed.notFoundCount).toBeUndefined();
+    expect(completed.state).toBe("ready");
+    expect(await harness.multisigStore.upsertIntent(completed)).toBe("stored");
+  });
+
   test("keeps the local signer and stops at the threshold", async () => {
     const { intent } = await openCollectingIntent();
     const local = withSigners(intent, [signerA], "Local summary");

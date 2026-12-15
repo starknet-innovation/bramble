@@ -329,11 +329,17 @@ export const mergeImportedArgentMultisigIntent = (
     }
   }
   const sorted = sortedArgentMultisigSignatures(signatures);
+  const state = sorted.length === threshold ? "ready" : "collecting";
   return {
     ...incoming,
     configSnapshot: current.configSnapshot,
+    // The tally is local. Keep it when the state does not change, or a
+    // same-state replace that omits it conflicts and the import is dropped.
+    ...(state === current.state && current.notFoundCount !== undefined
+      ? { notFoundCount: current.notFoundCount }
+      : {}),
     signatures: sorted,
-    state: sorted.length === threshold ? "ready" : "collecting",
+    state,
     summary: current.summary,
   };
 };
