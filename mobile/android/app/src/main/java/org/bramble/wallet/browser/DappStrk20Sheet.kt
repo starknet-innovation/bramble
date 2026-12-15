@@ -25,7 +25,7 @@ internal fun DappStrk20Sheet(
     store: WalletStore,
     bridge: BrowserBridge,
     card: DappRequestSink.Card,
-    leave: () -> Unit,
+    back: () -> Unit,
 ) {
     val sink = bridge.sink
     val flow = sink.strk20
@@ -44,6 +44,7 @@ internal fun DappStrk20Sheet(
     }
     DappApprovalSheet(card, copy.title) {
         card.kind.strk20Network()?.let { StatusLine(networkName(it)) }
+        DappAddress(copy.address)
         copy.lines.forEach { StatusLine(it) }
         copy.hint?.let { StatusLine(it) }
         StatusLine(copy.constraints, StatusTone.MUTED)
@@ -55,13 +56,16 @@ internal fun DappStrk20Sheet(
                 flow.approve(card, store.appScope, bridge::deliver)
                 store.scheduleIdleLock()
             }
-            LeaveSite(leave)
+            LeaveSite {
+                bridge.deliver(sink.deny(card))
+                back()
+            }
         } else {
             Strk20Progress(store, flow)
             if (!flow.writing) {
                 LeaveSite {
                     flow.close()
-                    leave()
+                    back()
                 }
             }
         }

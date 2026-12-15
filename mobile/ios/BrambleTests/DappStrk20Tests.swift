@@ -40,6 +40,7 @@ final class DappStrk20Tests: XCTestCase {
         ))
         XCTAssertEqual(all.lines, ["Share all private token balances"])
         XCTAssertEqual(all.hint, DappCopy.strk20BalancesHintAll)
+        XCTAssertEqual(all.address, "0x1")
         let listed = try XCTUnwrap(DappStrk20Cards.copy(
             .strk20Balances(accountId: "a", address: "0x1", network: .mainnet, tokens: ["0xa", "0xb"]), origin: origin
         ))

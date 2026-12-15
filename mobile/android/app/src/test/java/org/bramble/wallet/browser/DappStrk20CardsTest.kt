@@ -41,6 +41,7 @@ class DappStrk20CardsTest {
             copy.lines,
         )
         assertEquals("Share commitment", copy.action)
+        assertEquals("0x1", copy.address)
     }
 
     @Test

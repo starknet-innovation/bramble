@@ -8,13 +8,15 @@ import org.bramble.core.WalletCore
 
 /**
  * What a STRK20 site card says (wallet-core v0.19.0), in the extension's words
- * (`approval-cards.ts`): [title], the approve [action], the summary [lines] (the core's reviewed
+ * (`approval-cards.ts`): [title], the approve [action], the [address] the core reviewed the
+ * request for (the extension's approval context row), the summary [lines] (the core's reviewed
  * values, filled into the extension's `strk20Review.*` sentences, or for a private invoke the
  * core's exact action lines), the consequence [hint] and the fee [constraints].
  */
 internal data class Strk20CardCopy(
     val title: String,
     val action: String,
+    val address: String,
     val lines: List<String>,
     val hint: String?,
     val constraints: String,
@@ -106,6 +108,7 @@ internal fun strk20Copy(
             Strk20CardCopy(
                 DappCopy.strk20RegisterTitle,
                 DappCopy.strk20RegisterAction,
+                kind.address,
                 emptyList(),
                 DappCopy.strk20RegisterHint,
                 DappCopy.strk20DisclosureConstraints,
@@ -123,6 +126,7 @@ internal fun strk20Copy(
             Strk20CardCopy(
                 DappCopy.strk20BalancesTitle,
                 DappCopy.strk20BalancesAction,
+                kind.address,
                 listOf(summary) + kind.tokens.map { DappCopy.strk20BalancesToken.replace("{token}", it) },
                 if (count == 0) DappCopy.strk20BalancesHintAll else DappCopy.strk20BalancesHintListed,
                 DappCopy.strk20DisclosureConstraints,
@@ -133,6 +137,7 @@ internal fun strk20Copy(
             Strk20CardCopy(
                 DappCopy.strk20ShadowTitle,
                 DappCopy.strk20ShadowAction,
+                kind.address,
                 listOfNotNull(
                     DappCopy.strk20ShadowCommitment.replace("{origin}", origin),
                     DappCopy.strk20ShadowLabel.replace("{label}", kind.label),
@@ -148,6 +153,7 @@ internal fun strk20Copy(
             Strk20CardCopy(
                 DappCopy.strk20InvokeTitle,
                 DappCopy.strk20Approve,
+                kind.address,
                 kind.actions.ifEmpty { listOf(DappCopy.strk20Outcome) },
                 null,
                 DappCopy.strk20Constraints,
