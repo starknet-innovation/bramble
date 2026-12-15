@@ -6,6 +6,7 @@
  */
 import { getTransactionEvents, type ReceiptEvent } from "@bramble/starknet/rpc";
 import { chargedGaslessFee } from "@bramble/transactions/gasless-charged-fee";
+import { UINT128_LIMIT } from "@bramble/wallet-model/networks";
 import { cannedNode, type Reply } from "../mobile-parity-activity/fees";
 import {
   ACCOUNT,
@@ -25,7 +26,7 @@ import {
 
 type FeeInput = Parameters<typeof chargedGaslessFee>[0];
 
-const LIMB = 2n ** 128n;
+const LIMB = UINT128_LIMIT;
 const REFUND = CAP - CHARGED;
 const paid = transfer(ACCOUNT, FORWARDER, CAP);
 const refund = transfer(FORWARDER, ACCOUNT, REFUND);

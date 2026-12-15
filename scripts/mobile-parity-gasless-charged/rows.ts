@@ -8,7 +8,6 @@
  *   `outcomes` what it returns, keyed by hash;
  * - `merge`: `updateStatuses({ [hash]: outcome })` on a log holding `row`, and the row after it.
  */
-import type { ReceiptEvent } from "@bramble/starknet/rpc";
 import {
   type ActivityEntry,
   type ActivityOutcome,
@@ -25,10 +24,13 @@ import {
   BASE,
   CAP,
   CHARGED,
+  eventsReader,
   FORWARDER,
   gaslessRow,
   HASH,
   REAL_EVENTS,
+  type Reader,
+  readerJson,
   SCOPE,
   SIGNED,
   STRANGER,
@@ -104,8 +106,6 @@ export const computeSummaries = () =>
     summary,
   }));
 
-type Reader = Readonly<Record<string, readonly ReceiptEvent[]>> | "throws" | "absent";
-
 const OTHER_HASH = "0x6d3c0de1f2a3b4c5d6e7f8091a2b3c4d5e6f708192a3b4c5d6e7f8091a2b3c4";
 
 const READ_CASES: readonly (readonly [string, readonly ActivityEntry[], Reader])[] = [
@@ -169,14 +169,7 @@ const READ_CASES: readonly (readonly [string, readonly ActivityEntry[], Reader])
 
 const readCharged = async (candidates: readonly ActivityEntry[], reader: Reader) => {
   const reads: string[][] = [];
-  const read =
-    reader === "absent"
-      ? undefined
-      : async ({ hashes }: { readonly hashes: readonly string[] }) => {
-          reads.push([...hashes]);
-          if (reader === "throws") throw new Error("node unavailable");
-          return reader;
-        };
+  const read = eventsReader(reader, reads);
   const outcomes = await chargedGaslessFees(read, ["https://parity.invalid/rpc"], candidates);
   return { outcomes, reads };
 };
@@ -186,7 +179,7 @@ export const computeReads = async () => {
   for (const [name, rows, reader] of READ_CASES) {
     cases.push({
       name,
-      reader: typeof reader === "string" ? reader : { events: reader },
+      reader: readerJson(reader),
       rows,
       ...(await readCharged(rows, reader)),
     });

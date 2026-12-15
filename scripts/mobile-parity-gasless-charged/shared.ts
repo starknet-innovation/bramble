@@ -10,6 +10,7 @@ import { TRANSFER_EVENT_KEY } from "@bramble/transactions/tx-history";
 import {
   canonicalFelt,
   STRK_TOKEN_ADDRESS,
+  UINT128_LIMIT,
   USDC_TOKEN_ADDRESS,
 } from "@bramble/wallet-model/networks";
 import { gaslessFeeSummary } from "../../apps/extension/src/background/transactions/gasless-review";
@@ -51,7 +52,7 @@ export const transfer = (
   amount: bigint,
   token: string = STRK,
 ): ReceiptEvent => ({
-  data: [hex(amount % 2n ** 128n), hex(amount / 2n ** 128n)],
+  data: [hex(amount % UINT128_LIMIT), hex(amount / UINT128_LIMIT)],
   fromAddress: token,
   keys: [TRANSFER_EVENT_KEY, from, to],
 });
@@ -77,3 +78,20 @@ export const gaslessRow = (overrides: Overrides<ActivityEntry> = {}): ActivityEn
 /** A bigint result as the fixture spells it: decimal text, or null. */
 export const decimal = (value: bigint | null): string | null =>
   value === null ? null : value.toString();
+
+/** A stub `getTransactionEvents` answer: receipt events by hash, a rejection, or no reader. */
+export type Reader = Readonly<Record<string, readonly ReceiptEvent[]>> | "throws" | "absent";
+
+/** `reader` as the fixture spells it. */
+export const readerJson = (reader: Reader) =>
+  typeof reader === "string" ? reader : { events: reader };
+
+/** A `getTransactionEvents` stub answering `reader` and logging each call's hashes into `reads`. */
+export const eventsReader = (reader: Reader, reads: string[][]) =>
+  reader === "absent"
+    ? undefined
+    : async ({ hashes }: { readonly hashes: readonly string[] }) => {
+        reads.push([...hashes]);
+        if (reader === "throws") throw new Error("node unavailable");
+        return reader;
+      };

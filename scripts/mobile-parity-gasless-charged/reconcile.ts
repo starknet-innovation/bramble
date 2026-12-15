@@ -6,11 +6,7 @@
  * hash, `throws`, or `absent` for no reader). A pass records the hashes each read asked for
  * (`statusReads`, `eventReads`, `feeReads`) and the scope's rows after it, newest first.
  */
-import type {
-  ReceiptEvent,
-  TransactionStatusInput,
-  TransactionStatusReport,
-} from "@bramble/starknet/rpc";
+import type { TransactionStatusInput, TransactionStatusReport } from "@bramble/starknet/rpc";
 import { type ActivityEntry, memoryActivityLog } from "@bramble/transactions/activity";
 import { L1_FINALITY_WINDOW_MS } from "../../apps/extension/src/background/transactions/tx-observation";
 import {
@@ -20,17 +16,18 @@ import {
 import {
   ACCOUNT,
   CHARGED,
+  eventsReader,
   FORWARDER,
   gaslessRow,
   HASH,
   PREFERENCES,
   REAL_EVENTS,
+  type Reader,
+  readerJson,
   SCOPE,
   SUBMITTED_AT,
   transfer,
 } from "./shared";
-
-type Reader = Readonly<Record<string, readonly ReceiptEvent[]>> | "throws" | "absent";
 
 type Pass = {
   readonly now: number;
@@ -136,15 +133,7 @@ const runCase = async (rows: readonly ActivityEntry[], passes: readonly Pass[]) 
         statusReads.push([...hashes]);
         return Object.fromEntries(hashes.map((hash) => [hash, report]));
       },
-      ...(reader === "absent"
-        ? {}
-        : {
-            async getTransactionEvents({ hashes }: TransactionStatusInput) {
-              eventReads.push([...hashes]);
-              if (reader === "throws") throw new Error("node unavailable");
-              return reader;
-            },
-          }),
+      getTransactionEvents: eventsReader(reader, eventReads),
     } as unknown as ReconcileDeps["runtimeRpc"];
     const deps: ReconcileDeps = {
       activity,
@@ -157,7 +146,7 @@ const runCase = async (rows: readonly ActivityEntry[], passes: readonly Pass[]) 
       eventReads,
       feeReads,
       now: current.now,
-      reader: typeof reader === "string" ? reader : { events: reader },
+      reader: readerJson(reader),
       ...(current.receiptFee === undefined ? {} : { receiptFee: current.receiptFee }),
       slow: current.slow,
       status: current.status,
