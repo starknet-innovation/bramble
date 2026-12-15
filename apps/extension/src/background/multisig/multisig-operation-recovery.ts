@@ -119,7 +119,14 @@ export type ArgentSubmitResolution =
   | { readonly kind: "reverted" }
   | { readonly kind: "unknown" };
 
-type ObservedSubmission =
+/**
+ * What a chain read of one exact prepared hash produced.
+ *
+ * `unknown` is a failed read. `absent` is a positive not-found. `found` carries
+ * the fate of a real answer; `seen` is false when that answer was not a
+ * recognised finality and must not settle anything.
+ */
+export type ObservedSubmission =
   | {
       readonly kind: "found";
       readonly preferences: Awaited<ReturnType<MultisigOpsDeps["preferencesStore"]["read"]>>;
@@ -133,9 +140,14 @@ type ObservedSubmission =
   | { readonly kind: "absent" }
   | { readonly kind: "unknown" };
 
-// Asks the chain about the intent's exact signed hash. Every signer holds the
-// same signed package, so a co-signer's broadcast has this hash too.
-const observeSignedHash = async (
+/**
+ * Asks the chain about the intent's exact signed hash.
+ *
+ * Every signer holds the same signed package, so a co-signer's broadcast has
+ * this hash too. A failed read is `unknown` and a positive not-found is
+ * `absent`; neither throws.
+ */
+export const observeSignedHash = async (
   deps: MultisigOpsDeps,
   intent: ArgentMultisigSigningIntent,
 ): Promise<ObservedSubmission> => {
@@ -170,7 +182,12 @@ const observeSignedHash = async (
   return { fate, kind: "found", preferences, record, seen: report.seen, state };
 };
 
-const journalObservedSubmission = async (
+/**
+ * Journals a hash this wallet observed rather than broadcast: pool maturity,
+ * allowances, then the activity line. Recording the same hash again replaces
+ * that line. Pool, allowance, and activity failures stay inside those writers.
+ */
+export const journalObservedSubmission = async (
   deps: MultisigOpsDeps,
   intent: ArgentMultisigSigningIntent,
   observed: Extract<ObservedSubmission, { readonly kind: "found" }>,
@@ -215,6 +232,10 @@ export const journalCoOwnerPoolWrites = async (
     for (const intent of open) {
       const observed = await observeSignedHash(deps, intent);
       if (observed.kind !== "found" || observed.fate === "rejected") continue;
+      // A full local set keeps the previous tolerance for an unclassified
+      // answer. A short set is settled only from a real sighting: that record
+      // no longer carries threshold signatures of its own.
+      if (intent.signatures.length !== intent.configSnapshot.threshold && !observed.seen) continue;
       await journalObservedSubmission(deps, intent, observed);
       await deps.multisigStore.upsertIntent({
         ...intent,

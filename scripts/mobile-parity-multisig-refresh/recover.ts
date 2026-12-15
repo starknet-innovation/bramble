@@ -1,9 +1,11 @@
 /**
  * The `recover` block (wallet-core audit A20): the background's own `wallet.refreshMultisig`
  * handler (`refreshMultisig`, reached through the exported `handleMultisigOps`) over a registry
- * seeded with the case's intents. Each refresh runs `recoverStaleIntentsFor`, so every stale
- * intent with all its signatures has its signed hash looked up (`recoverStaleArgentIntent`),
- * before `markObservedArgentIntentOutcomes` and `markChangedIntentsStale`.
+ * seeded with the case's intents. Each refresh runs `resolveConsumedNonceIntents` first, which
+ * reads the nonce only when an open intent or a short stale one is present, then
+ * `recoverStaleIntentsFor`, so every stale intent with all its signatures has its signed hash
+ * looked up (`recoverStaleArgentIntent`), before `markObservedArgentIntentOutcomes` and
+ * `markChangedIntentsStale`.
  *
  * The status read and the nonce read are the production ones (`createDefaultRuntimeRpc`'s
  * `getTransactionStatuses` and `multisig.getNonce`) over starknet.js, their JSON-RPC answered by
@@ -120,7 +122,7 @@ const CASES: readonly Case[] = [
     statuses: (i) => ({ [hashOf(i.stale)]: ACCEPTED, [hashOf(i.staleOther)]: "transport" }),
   },
   {
-    name: "a stale intent short of its threshold and a ready one are never looked up",
+    name: "a short stale intent and a ready one at the current nonce are not status-looked-up",
     seeded: (i) => [i.shortStale, i.ready],
     statuses: (i) => ({ [hashOf(i.shortStale)]: ACCEPTED, [hashOf(i.ready)]: ACCEPTED }),
   },

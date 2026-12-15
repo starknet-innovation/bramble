@@ -74,7 +74,8 @@ export type ArgentMultisigConfigSnapshot = {
 };
 
 /**
- * Lifecycle of one locally collected exact-hash signature set.
+ * Lifecycle of one frozen hash. Broadcast states may hold fewer than
+ * `threshold` signatures when a co-signer completed that same hash elsewhere.
  */
 export type ArgentMultisigIntentState =
   | "accepted"
@@ -330,21 +331,20 @@ const accountScopeMatchesPrepared = (
   );
 };
 
+// `collecting` is short of the threshold and `ready` holds it; neither carries
+// a broadcast hash. A broadcast state binds the exact prepared hash, not a
+// full local signature set: a co-signer can finish that hash elsewhere.
+// Every signature that is present still has to verify. Callers record a
+// broadcast state only after observing that hash on chain.
 const hasStateConsistentAuthority = (intent: ArgentMultisigSigningIntent): boolean => {
   const count = intent.signatures.length;
   const threshold = intent.configSnapshot.threshold;
   const broadcast = intent.broadcastTransactionHash;
-  if (intent.state === "collecting") {
-    return count < threshold && broadcast === undefined;
-  }
-  if (intent.state === "ready") {
-    return count === threshold && broadcast === undefined;
-  }
-  if (intent.state === "stale") {
-    return count <= threshold && broadcast === undefined;
-  }
+  if (intent.state === "collecting") return count < threshold && broadcast === undefined;
+  if (intent.state === "ready") return count === threshold && broadcast === undefined;
+  if (intent.state === "stale") return count <= threshold && broadcast === undefined;
   return (
-    count === threshold &&
+    count <= threshold &&
     canonicalNonZeroFelt(broadcast) &&
     sameFelt(broadcast, intent.prepared.transactionHash)
   );
@@ -415,7 +415,7 @@ const validStateTransition = (
   const allowed: Readonly<Record<ArgentMultisigIntentState, readonly ArgentMultisigIntentState[]>> =
     {
       accepted: ["accepted"],
-      collecting: ["collecting", "ready", "stale"],
+      collecting: ["collecting", "ready", "stale", "submitted"],
       ready: ["accepted", "ready", "rejected", "stale", "submitted"],
       rejected: ["rejected"],
       stale: ["stale", "submitted"],
@@ -426,7 +426,8 @@ const validStateTransition = (
 
 /**
  * Allows only monotonic signature collection and lifecycle transitions while
- * keeping every reviewed/hash-bound field immutable.
+ * keeping every reviewed/hash-bound field immutable. `collecting` may become
+ * `submitted` when the broadcast hash is the prepared hash.
  */
 export const canReplaceArgentMultisigSigningIntent = (
   current: ArgentMultisigSigningIntent,
