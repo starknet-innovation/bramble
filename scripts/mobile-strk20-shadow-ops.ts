@@ -196,7 +196,6 @@ const loadPinned = () => {
   }))();
   return pinned;
 };
-
 type Harness = {
   readonly scopes?: readonly ShadowAccountScopeRef[];
   readonly tokens?: readonly (typeof STRK)[];
