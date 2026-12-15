@@ -150,7 +150,7 @@ struct MultisigStrk20ActionsView: View {
     }
 
     /// A co-owner's relay invite: the core's decoded title and lines (the extension's typed-data
-    /// review), then Sign or Share. Nothing draws when there are none.
+    /// review), then Sign or Share.
     private func inviteView(_ invite: Strk20RelayInviteReview, canWrite: Bool) -> some View {
         VStack(alignment: .leading, spacing: BrambleSpace.xs) {
             Text(invite.title).brambleText(BrambleTypeScale.body, weight: BrambleWeight.semibold)

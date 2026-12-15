@@ -84,7 +84,7 @@ internal fun strk20SignedLine(
  * so a lock cancels it, and reads the result as the extension's CallSet share does.
  */
 internal suspend fun MultisigStrk20Actions.publishShare(plan: (ULong) -> NostrPublishPlan): String {
-    val now = (System.currentTimeMillis() / MILLIS_PER_SECOND).toULong()
+    val now = nowSeconds()
     return coroutineScope {
         val job =
             async(Dispatchers.IO) {
@@ -104,7 +104,7 @@ internal suspend fun MultisigStrk20Actions.publishShare(plan: (ULong) -> NostrPu
 
 /**
  * A co-owner's relay invite: the core's decoded title and lines (the extension's typed-data review),
- * then Sign or Share. Nothing draws when there are none.
+ * then Sign or Share.
  */
 @Composable
 internal fun InviteCard(
