@@ -4,11 +4,15 @@ import kotlinx.coroutines.runBlocking
 import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
 import org.bramble.core.PrivacyReply
+import org.bramble.core.Strk20CallSetPreparationInterface
 import org.bramble.core.Strk20Progress
 import org.bramble.core.Strk20ProofException
 import org.bramble.core.Strk20ProofPurpose
+import org.bramble.core.Strk20ProofRefreshInterface
 import org.bramble.core.Strk20ProofSessionInterface
 import org.bramble.core.Strk20ProofStep
+import org.bramble.core.Strk20RelaySubmissionInterface
+import org.bramble.core.Strk20SpendStep
 import org.bramble.core.Strk20SponsoredShieldPlanInterface
 import org.bramble.core.Strk20SponsoredShieldReply
 import org.bramble.core.Strk20SponsoredShieldReview
@@ -45,6 +49,42 @@ class Strk20ProofDriverTest {
             "https://wallet.nodes.starknet.org/api/strk20/../rpc",
         ).forEach { assertFalse(it, strk20Allowed(it, gateway)) }
         assertFalse(strk20Allowed(gateway + "prover", null))
+    }
+
+    @Test
+    fun callSetEndsAtItsProof() {
+        val driver =
+            Strk20ProofDriver(
+                RpcEndpoint(NETWORK) { _, _, _ -> error("no RPC") },
+                NetworkId.MAINNET,
+                clock = { 1uL },
+                privacy = { _, _, _, _ -> error("no post") },
+                gateway = gateway,
+            )
+        val proved = StubCallSet(mutableListOf(Strk20ProofStep.Wait(0uL), Strk20ProofStep.CallSetProved("a:0x1", 7uL)))
+        assertTrue(runBlocking { driver.callSet(proved) } is Strk20ProofStep.CallSetProved)
+        assertFalse(proved.cancelled)
+        val refused = StubCallSet(mutableListOf(Strk20ProofStep.Wait(0uL)))
+        try {
+            runBlocking { driver.callSet(refused) }
+            fail("the core refused")
+        } catch (expected: Strk20ProofException) {
+            assertTrue("a refusal releases the preparation's claim", refused.cancelled)
+        }
+    }
+
+    /** A CallSet preparation answering [steps] in turn, then refusing. */
+    private class StubCallSet(
+        private val steps: MutableList<Strk20ProofStep>,
+    ) : Strk20CallSetPreparationInterface {
+        var cancelled = false
+
+        override fun advance(reply: PrivacyReply): Strk20ProofStep =
+            steps.removeFirstOrNull() ?: throw Strk20ProofException.Refused()
+
+        override fun cancel() {
+            cancelled = true
+        }
     }
 
     @Test
@@ -168,6 +208,57 @@ class Strk20ProofDriverTest {
         assertTrue(refused is Strk20ProofException)
         assertEquals(0, posts)
         assertTrue(plan.cancelled)
+    }
+
+    @Test
+    fun relayPostsOnceLateThrowUnknown() {
+        val execute = Strk20SpendStep.RelayExecute(1uL, gateway + "paymaster", BODY, 10uL, MAX_BYTES)
+        var posts = 0
+        val sent = StubSubmission(mutableListOf(execute, Strk20SpendStep.Submitted("0xabc")))
+        assertEquals(Strk20SpendStep.Submitted("0xabc"), runBlocking { sponsorDriver { posts += 1 }.submit(sent) })
+        assertEquals("the write is posted once", 1, posts)
+        // A refusal after the write was handed off may already be on chain.
+        val lost = StubSubmission(mutableListOf(execute))
+        assertEquals(Strk20SpendStep.OutcomeUnknown, runBlocking { sponsorDriver {}.submit(lost) })
+        // A refusal before it is the core's.
+        val refused = StubSubmission(mutableListOf(Strk20SpendStep.Proof(Strk20ProofStep.Wait(0uL))))
+        assertTrue(
+            runCatching { runBlocking { sponsorDriver {}.submit(refused) } }.exceptionOrNull() is Strk20ProofException,
+        )
+        // A single-signer spend the core says it settled is the core's refusal, posted or not.
+        val settled = StubSubmission(mutableListOf())
+        assertTrue(
+            runCatching { runBlocking { sponsorDriver {}.relay(execute, settled::advance) { false } } }
+                .exceptionOrNull() is Strk20ProofException,
+        )
+    }
+
+    @Test
+    fun refreshFreshUntilForgotten() {
+        assertTrue(
+            runBlocking { sponsorDriver {}.refresh(StubRefresh(mutableListOf(Strk20ProofStep.Wait(0uL)), null)) },
+        )
+        val expired = StubRefresh(mutableListOf(), Strk20ProofException.HeldProofExpired())
+        assertTrue(
+            runCatching { runBlocking { sponsorDriver {}.refresh(expired) } }.exceptionOrNull()
+                is Strk20ProofException.HeldProofExpired,
+        )
+    }
+
+    /** A relay submission answering [steps] in turn (after the start), then refusing. */
+    private class StubSubmission(
+        private val steps: MutableList<Strk20SpendStep>,
+    ) : Strk20RelaySubmissionInterface {
+        override fun advance(reply: PrivacyReply): Strk20SpendStep =
+            steps.removeFirstOrNull() ?: throw Strk20ProofException.Refused()
+    }
+
+    /** A proof refresh asking [steps] in turn, then ending fresh ([end] null) or with [end]. */
+    private class StubRefresh(
+        private val steps: MutableList<Strk20ProofStep>,
+        private val end: Strk20ProofException?,
+    ) : Strk20ProofRefreshInterface {
+        override fun advance(reply: PrivacyReply): Strk20ProofStep? = steps.removeFirstOrNull() ?: end?.let { throw it }
     }
 
     private fun sponsorDriver(posted: () -> Unit) =

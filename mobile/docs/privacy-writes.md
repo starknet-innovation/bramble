@@ -32,8 +32,8 @@ its default port, no credentials, query, fragment or `..`);
 the sponsor route is a sibling of the gateway directory, and neither body carries the viewing key.
 The answer goes back through `answer_sponsor_quote` with the wall-clock Unix ms, the only wall
 time the flow reads. Any failure, refusal or late answer is the core's self-paid route, decided
-before review. The terminal steps the apps have no screen for (`Held` and `CallSetProved`,
-multisig) end the session as `Strk20ProofError.Refused`.
+before review. The multisig terminal steps (`Held` and `CallSetProved`) end only
+`callSet`, the multisig driver ([multisig-privacy.md](multisig-privacy.md) §12); anywhere else they are `Strk20ProofError.Refused`.
 
 **DEBUG capability switch.** The core enforces the STRK20 capabilities at every write entry
 (wallet-core #361), so the apps gate on the app core's `strk20_capabilities()`, not the shipped
@@ -294,3 +294,7 @@ only), `ShadowSweepTests` (iOS, real core over `extension-strk20-shadow-ops.json
 unrecorded scope refused before any read, the review sentences, a sweep to its review, and the
 gate, holds-no-tracked-token and outside-the-scan refusals), `ShadowAccountsTest` and
 `ShadowSweepTest` (JVM: the gate, the lines and the review sentences against the fixture).
+
+## 12. Argent multisig privacy
+
+Moved to [multisig-privacy.md](multisig-privacy.md).

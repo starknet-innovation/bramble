@@ -48,6 +48,10 @@ import {
 import { renderStrk20Relay, STRK20_RELAY_PATH } from "../../scripts/mobile-strk20-relay";
 import { computeStrk20Shadow, STRK20_SHADOW_PATH } from "../../scripts/mobile-strk20-shadow";
 import {
+  renderStrk20ShadowOps,
+  STRK20_SHADOW_OPS_PATH,
+} from "../../scripts/mobile-strk20-shadow-ops";
+import {
   renderStrk20TypedRelay,
   STRK20_TYPED_RELAY_PATH,
 } from "../../scripts/mobile-strk20-typed-relay";
@@ -258,6 +262,15 @@ describe("mobile privacy parity", () => {
     async () => {
       const committed = JSON.parse(await readFile(STRK20_SHADOW_PATH, "utf8"));
       expect(committed).toEqual(await computeStrk20Shadow());
+    },
+    60_000,
+  );
+
+  // The Shadow accounts view's balance read and sweep (#443), through the background router.
+  test.skipIf(!existsSync(PRIVACY_SDK_BUNDLE))(
+    "the committed STRK20 shadow-account reads and sweeps are what the extension does today",
+    async () => {
+      expect(await readFile(STRK20_SHADOW_OPS_PATH, "utf8")).toBe(await renderStrk20ShadowOps());
     },
     60_000,
   );
