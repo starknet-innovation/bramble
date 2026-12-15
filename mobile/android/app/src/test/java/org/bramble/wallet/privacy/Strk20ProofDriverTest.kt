@@ -233,6 +233,12 @@ class Strk20ProofDriverTest {
         assertTrue(
             runCatching { runBlocking { sponsorDriver {}.submit(refused) } }.exceptionOrNull() is Strk20ProofException,
         )
+        // A single-signer spend the core says it settled is the core's refusal, posted or not.
+        val settled = StubSubmission(mutableListOf())
+        assertTrue(
+            runCatching { runBlocking { sponsorDriver {}.relay(execute, settled::advance) { false } } }
+                .exceptionOrNull() is Strk20ProofException,
+        )
     }
 
     @Test
