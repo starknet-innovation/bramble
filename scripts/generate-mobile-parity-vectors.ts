@@ -50,6 +50,10 @@ import { DAPP_PARITY_FIXTURE_PATH, renderDappParity } from "./mobile-parity-dapp
 import { FLAGS_PARITY_FIXTURE_PATH, renderFlagsParity } from "./mobile-parity-flags/index";
 import { GASLESS_PARITY_FIXTURE_PATH, renderGaslessParity } from "./mobile-parity-gasless";
 import {
+  GASLESS_CHARGED_PARITY_FIXTURE_PATH,
+  renderGaslessChargedParity,
+} from "./mobile-parity-gasless-charged";
+import {
   GATEWAY_REFUSAL_PARITY_FIXTURE_PATH,
   renderGatewayRefusalParity,
 } from "./mobile-parity-gateway-refusal";
@@ -262,6 +266,9 @@ console.log(`wrote ${SWAP_PARITY_FIXTURE_PATH}`);
 
 await writeFile(GASLESS_PARITY_FIXTURE_PATH, await renderGaslessParity());
 console.log(`wrote ${GASLESS_PARITY_FIXTURE_PATH}`);
+// What a confirmed gasless transaction actually charged (audit A21).
+await writeFile(GASLESS_CHARGED_PARITY_FIXTURE_PATH, await renderGaslessChargedParity());
+console.log(`wrote ${GASLESS_CHARGED_PARITY_FIXTURE_PATH}`);
 await writeFile(SPONSORED_DEPLOY_PARITY_FIXTURE_PATH, await renderSponsoredDeployParity());
 console.log(`wrote ${SPONSORED_DEPLOY_PARITY_FIXTURE_PATH}`);
 

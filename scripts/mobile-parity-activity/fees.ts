@@ -28,7 +28,7 @@ import {
 } from "./shared";
 
 /** A JSON-RPC reply without its envelope (`id`, `jsonrpc`). */
-type Reply = { readonly result: unknown } | { readonly error: unknown };
+export type Reply = { readonly result: unknown } | { readonly error: unknown };
 
 const receipt = (actualFee: unknown, execution = "SUCCEEDED"): Record<string, unknown> => ({
   actual_fee: actualFee,
@@ -70,7 +70,7 @@ const RECEIPT_REPLIES: readonly { readonly name: string; readonly reply: Reply }
 ];
 
 /** A provider whose node answers every receipt read with `reply`. */
-const cannedNode =
+export const cannedNode =
   (reply: Reply) =>
   (nodeUrl: string): RpcProvider =>
     createRpcProvider(nodeUrl, {
