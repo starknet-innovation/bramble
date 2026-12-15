@@ -98,7 +98,7 @@ internal fun AssetOrNetworkSheet(
 @Composable
 internal fun DappApprovalSheet(
     card: DappRequestSink.Card,
-    title: String,
+    title: String?,
     content: @Composable () -> Unit,
 ) {
     val skin = LocalSkin.current
@@ -122,7 +122,7 @@ internal fun DappApprovalSheet(
                 .padding(horizontal = BrambleSpace.xl, vertical = BrambleSpace.md),
             verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
         ) {
-            Eyebrow(title)
+            title?.let { Eyebrow(it) }
             DappAddress(card.origin)
             card.warnings.forEach { StatusLine(it, if (card.blocked) StatusTone.DANGER else StatusTone.MUTED) }
             content()

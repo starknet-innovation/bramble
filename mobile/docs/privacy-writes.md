@@ -233,10 +233,11 @@ disclosure); the host does not reorder it.
 Gating: a card that needs a write the build does not offer (the core's `strk20_capabilities()`,
 which `BrambleStrk20Writes` turns on in DEBUG) is still declined on arrival: activation needs `canRegister`, a
 private transaction `canSendPrivately`. Balances and the commitment are always shown. Ledger and
-multisig accounts are refused by the core as before. Two close-only notices use the extension's
-words: no anonymizer on this network (a commitment, or a shadow-account invoke, off mainnet) and
-the record limit (128 shadow scopes, the account has not recorded this site and label). Close
-answers the page with the user-rejected error (113), where the extension uses 114/163. Failure
+multisig accounts are refused by the core as before. The core (v0.20.0) holds a shadow request it
+can tell will fail on a close-only notice card (`DappCard.strk20Notice`) instead of its review:
+no anonymizer on this network (a commitment, or a shadow-account invoke, off mainnet) or the
+record limit (the vault would refuse the scope). The apps show the extension's line for it and
+Close; Close answers the page with the core's refusal (163, as the extension), expiry with 113. Failure
 shows "Couldn't prepare this private request."; an outcome no check can confirm shows the
 status-unknown line. Copy is generated from the extension's `strk20ReviewMessages` and
 privacy-blocker notices (`scripts/mobile-assets/dapp-copy.ts`).

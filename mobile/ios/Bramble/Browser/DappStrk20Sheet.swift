@@ -3,13 +3,11 @@ import SwiftUI
 
 /// A STRK20 site card (register, balance disclosure, shadow commitment, private invoke), as the
 /// extension's `approval-cards.ts` shows it, then the approved flow's fee review and outcome; twin
-/// of Android's `DappStrk20Sheet`. A request mobile can tell will not run shows the extension's
-/// close-only notice instead. Approve starts `DappStrk20Flow`; only a fee review's Confirm signs
-/// or relays a write.
+/// of Android's `DappStrk20Sheet`. Approve starts `DappStrk20Flow`; only a fee review's Confirm
+/// signs or relays a write.
 struct DappStrk20Sheet: View {
     @Environment(WalletStore.self) private var store
     @State private var armed = false
-    @State private var notice: Strk20Notice?
     let card: DappRequestSink.Card
     let bridge: BrowserBridge
     let leave: () -> Void
@@ -20,15 +18,9 @@ struct DappStrk20Sheet: View {
     var body: some View {
         if let copy = DappStrk20Cards.copy(card.kind, origin: card.origin) {
             DappApprovalSheet(card: card, title: copy.title) {
-                if let notice, !running {
-                    StatusLine(text: notice.line)
-                    PillButton(DappCopy.closeRequest, kind: .secondary) { bridge.deny(card) }
-                } else {
-                    review(copy)
-                }
+                review(copy)
             }
             .task(id: card.id) {
-                notice = running ? nil : bridge.sink.strk20Notice(card)
                 armed = await armDappApproval()
             }
         }
@@ -50,7 +42,7 @@ struct DappStrk20Sheet: View {
                 }
             }
         } else {
-            let poisoned = if case .strk20Invoke(_, _, _, _, true) = card.kind { true } else { false }
+            let poisoned = if case .strk20Invoke(_, _, _, _, true, _) = card.kind { true } else { false }
             if poisoned { StatusLine(text: DappCopy.signWontSend, tone: .danger) }
             HStack(spacing: BrambleSpace.sm) {
                 PillButton(DappCopy.signDeny, kind: .secondary) { bridge.deny(card) }
@@ -107,6 +99,21 @@ struct DappStrk20Sheet: View {
         VStack(alignment: .leading, spacing: BrambleSpace.xs) {
             StatusLine(text: label)
             Text(value).brambleText(BrambleTypeScale.mono, mono: true).textSelection(.enabled)
+        }
+    }
+}
+
+/// The core's close-only notice (`DappStrk20Cards.noticeLine`): one line and Close, which answers
+/// the site; twin of Android's `DappStrk20NoticeSheet`.
+struct DappStrk20NoticeSheet: View {
+    let card: DappRequestSink.Card
+    let kind: Strk20NoticeKind
+    let bridge: BrowserBridge
+
+    var body: some View {
+        DappApprovalSheet(card: card, title: nil) {
+            StatusLine(text: DappStrk20Cards.noticeLine(kind))
+            PillButton(DappCopy.closeRequest, kind: .secondary) { bridge.deny(card) }
         }
     }
 }

@@ -18,7 +18,7 @@ class UnshownCardTest {
     private val register = DappCard.Strk20Register("a", "0x1", NetworkId.MAINNET)
     private val balances = DappCard.Strk20Balances("a", "0x1", NetworkId.MAINNET, emptyList())
     private val shadow = DappCard.Strk20ShadowCommitment("a", "0x1", NetworkId.MAINNET, "Market", null, "0x2")
-    private val private = DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, listOf("Pool call"), false)
+    private val private = DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, listOf("Pool call"), false, null)
 
     private fun invoke(threshold: UInt?) =
         DappCard.Invoke("a", "0x1", NetworkId.MAINNET, emptyList(), emptyList(), threshold)

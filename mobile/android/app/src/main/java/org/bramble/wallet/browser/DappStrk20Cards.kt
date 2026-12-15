@@ -1,13 +1,21 @@
 package org.bramble.wallet.browser
 
 import org.bramble.core.DappCard
-import org.bramble.core.NetworkId
 import org.bramble.core.PrivacyCapabilities
-import org.bramble.core.Strk20ShadowScope
-import org.bramble.core.WalletCore
+import org.bramble.core.Strk20NoticeKind
 
 /**
- * What a STRK20 site card says (wallet-core v0.19.0), in the extension's words
+ * The line on the core's close-only notice for [kind] (the extension's `strk20UnavailableCard`): the
+ * core holds a shadow request it can tell will fail on this card, and Close answers the site.
+ */
+internal fun strk20NoticeLine(kind: Strk20NoticeKind): String =
+    when (kind) {
+        Strk20NoticeKind.NO_ANONYMIZER -> DappCopy.strk20ServicesUnavailableNotice
+        Strk20NoticeKind.RECORD_LIMIT -> DappCopy.strk20RecordLimitNotice
+    }
+
+/**
+ * What a STRK20 site card says (wallet-core v0.20.0), in the extension's words
  * (`approval-cards.ts`): [title], the approve [action], the [address] the core reviewed the
  * request for (the extension's approval context row), the summary [lines] (the core's reviewed
  * values, filled into the extension's `strk20Review.*` sentences, or for a private invoke the
@@ -21,23 +29,6 @@ internal data class Strk20CardCopy(
     val hint: String?,
     val constraints: String,
 )
-
-/** The extension's close-only STRK20 notices (`strk20-notice.ts`) mobile can tell before approval. */
-internal enum class Strk20Notice(
-    val line: String,
-) {
-    SERVICES_UNAVAILABLE(DappCopy.strk20ServicesUnavailableNotice),
-    RECORD_LIMIT(DappCopy.strk20RecordLimitNotice),
-}
-
-/**
- * `MAX_SHADOW_SCOPES` in wallet-core's `vault_rules.rs` (the extension's
- * `MAX_SHADOW_ACCOUNT_SCOPES`): the vault's shadow scope table holds at most this many records.
- */
-internal const val SHADOW_SCOPE_LIMIT = 128
-
-/** The core's text for a `shadow_account_invoke` action line (`private_invoke_transport.rs`). */
-private const val SHADOW_ACTION_PREFIX = "Shadow account "
 
 /** Whether [kind] is a STRK20 card. */
 internal fun isStrk20(kind: DappCard): Boolean =
@@ -60,42 +51,6 @@ internal fun strk20NeedsAbsentWrite(
         is DappCard.Strk20Register -> !writes.canRegister
         is DappCard.Strk20Invoke -> !writes.canSendPrivately
         else -> false
-    }
-
-/**
- * The close-only notice [kind] gets instead of its card, or null. Only mainnet has a shadow account
- * anonymizer (wallet-core `shadow.rs`, `active_anonymizer`), so a shadow request elsewhere is
- * "not set up"; a scope the card's account has not recorded for (origin, label) when the table is
- * full is the record limit. [scopes] lists every account's recorded scopes for its current pool,
- * by account id; null when they cannot be read.
- */
-internal fun strk20Notice(
-    kind: DappCard,
-    origin: String,
-    scopes: () -> Map<String, List<Strk20ShadowScope>>?,
-): Strk20Notice? =
-    when (kind) {
-        is DappCard.Strk20ShadowCommitment -> {
-            if (kind.network != NetworkId.MAINNET) {
-                Strk20Notice.SERVICES_UNAVAILABLE
-            } else {
-                // ponytail: counts the current pool's records only; an older pool's records make
-                // the core refuse after approval instead (a failed request, never a broken vault).
-                val recorded = scopes() ?: return null
-                val known = recorded[kind.accountId].orEmpty().any { it.origin == origin && it.label == kind.label }
-                Strk20Notice.RECORD_LIMIT.takeIf { !known && recorded.values.sumOf { it.size } >= SHADOW_SCOPE_LIMIT }
-            }
-        }
-
-        is DappCard.Strk20Invoke -> {
-            Strk20Notice.SERVICES_UNAVAILABLE.takeIf {
-                kind.network != NetworkId.MAINNET && kind.actions.any { it.startsWith(SHADOW_ACTION_PREFIX) }
-            }
-        }
-
-        else -> {
-            null
-        }
     }
 
 /** The copy [kind]'s card shows for a request from [origin]; null for a card that is not STRK20. */
@@ -151,7 +106,7 @@ internal fun strk20Copy(
 
         is DappCard.Strk20Invoke -> {
             // A shadow invoke says who can move what its calls leave behind (Sweep, in Settings).
-            val shadow = kind.actions.any { it.startsWith(SHADOW_ACTION_PREFIX) }
+            val shadow = kind.shadow != null
             Strk20CardCopy(
                 DappCopy.strk20InvokeTitle,
                 DappCopy.strk20Approve,
@@ -166,14 +121,4 @@ internal fun strk20Copy(
         else -> {
             null
         }
-    }
-
-/**
- * Every account's recorded shadow scopes for its current pool, by account id, for [strk20Notice];
- * null when the accounts cannot be read. An account with no private route has no records; the
- * core refuses whatever this misses.
- */
-internal fun shadowScopes(core: WalletCore): Map<String, List<Strk20ShadowScope>>? =
-    runCatching { core.allAccountRecords() }.getOrNull()?.associate { account ->
-        account.id to runCatching { core.strk20ShadowScopes(account.id) }.getOrDefault(emptyList())
     }
