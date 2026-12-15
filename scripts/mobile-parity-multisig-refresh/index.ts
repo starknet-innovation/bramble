@@ -9,7 +9,8 @@
  *   reverted (and a second refresh that does not look again), rejected with the nonce unchanged
  *   or moved, not found, a node error and an unreachable node for one of two, a short stale
  *   intent and a ready one still at the current nonce (the nonce is read; neither hash is
- *   looked up), and two in one refresh (see `./recover.ts`);
+ *   looked up), a short open intent whose nonce moved (accepted hash becomes submitted; one
+ *   not-found stays open), and two in one refresh (see `./recover.ts`);
  * - `signers`: `getArgentMultisigSignerPublicKeys`, the `SignerLinked` read, over pages with a
  *   Stark key, a webauthn signer, an outsider and a continuation, its refusals, and a re-pin
  *   after "Block not found" (see `./signers.ts`).

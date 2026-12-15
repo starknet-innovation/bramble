@@ -93,9 +93,8 @@ const staleSignedIntents = async (
 // What the stale versions of these calls say about sending them at this nonce:
 // "sent" when one is on chain, "maybe" when one at another nonce is not.
 // Too few signatures count too: co-signers can finish and send the hash from
-// their own copies. This resend check does not look that hash up — refresh
-// does, once the account nonce has moved — so until then another nonce is a
-// "maybe".
+// their own copies. This check reads that hash before it will offer a new
+// nonce, so one not-found is not the last word.
 const staleResend = async (
   deps: MultisigOpsDeps,
   accountId: string,

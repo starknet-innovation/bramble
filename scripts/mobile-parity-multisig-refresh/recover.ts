@@ -58,6 +58,7 @@ const intentsFor = async (setup: Setup) => {
     staleArgentMultisigIntent(await withSignatures(setup, intent, signers), "nonce");
   return {
     ready: await withSignatures(setup, toRecipient, [1, 2]),
+    shortOpen: await withSignatures(setup, toContact, [1]),
     shortStale: await stale(toContact, [1]),
     stale: await stale(toContact, [1, 2]),
     staleOther: await stale(toRecipient, [1, 2]),
@@ -125,6 +126,18 @@ const CASES: readonly Case[] = [
     name: "a short stale intent and a ready one at the current nonce are not status-looked-up",
     seeded: (i) => [i.shortStale, i.ready],
     statuses: (i) => ({ [hashOf(i.shortStale)]: ACCEPTED, [hashOf(i.ready)]: ACCEPTED }),
+  },
+  {
+    name: "a short open intent whose nonce moved and whose hash was accepted is submitted",
+    nonce: MOVED,
+    seeded: (i) => [i.shortOpen],
+    statuses: (i) => ({ [hashOf(i.shortOpen)]: ACCEPTED }),
+  },
+  {
+    name: "a short open intent whose nonce moved is not staled by one not-found",
+    nonce: MOVED,
+    seeded: (i) => [i.shortOpen],
+    statuses: () => ({}),
   },
   {
     name: "two stale signed intents in one refresh",

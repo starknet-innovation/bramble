@@ -122,6 +122,9 @@ describe("broadcast authority of a partially signed intent", () => {
       false,
     );
     expect(isArgentMultisigSigningIntent({ ...intent, state: "submitted" })).toBe(false);
+    expect(isArgentMultisigSigningIntent({ ...intent, notFoundCount: 1 })).toBe(true);
+    expect(isArgentMultisigSigningIntent({ ...intent, notFoundCount: 3 })).toBe(false);
+    expect(isArgentMultisigSigningIntent({ ...submitted, notFoundCount: 1 })).toBe(false);
     expect(
       isArgentMultisigSigningIntent({ ...submitted, signatures: [{ ...signature, r: "0x1" }] }),
     ).toBe(false);
@@ -156,5 +159,16 @@ describe("broadcast authority of a partially signed intent", () => {
         broadcastTransactionHash: "0x2",
       }),
     ).toBe("invalid");
+  });
+
+  test("counts not-found reads upward and drops the tally when the intent settles", async () => {
+    const intent = await preparedIntent();
+    const registry = memoryMultisigStore();
+    await registry.upsertMultisig(record);
+    expect(await registry.upsertIntent(intent)).toBe("stored");
+    expect(await registry.upsertIntent({ ...intent, notFoundCount: 1 })).toBe("stored");
+    expect(await registry.upsertIntent({ ...intent, notFoundCount: 2 })).toBe("stored");
+    expect(await registry.upsertIntent({ ...intent, notFoundCount: 1 })).toBe("conflict");
+    expect(await registry.upsertIntent(withBroadcast(intent, "submitted"))).toBe("stored");
   });
 });

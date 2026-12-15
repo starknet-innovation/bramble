@@ -13,7 +13,10 @@ import {
   staleArgentMultisigIntent,
 } from "@bramble/multisig/repository";
 import { locallyDerivedImportedIntent } from "../../../apps/extension/src/background/multisig/multisig-inputs";
-import { ARGENT_INTENT_RESEND_UNCONFIRMED } from "../../../apps/extension/src/background/multisig/multisig-stale-intents";
+import {
+  ARGENT_INTENT_ALREADY_SENT,
+  ARGENT_INTENT_RESEND_UNCONFIRMED,
+} from "../../../apps/extension/src/background/multisig/multisig-stale-intents";
 import {
   HARNESS_MULTISIG_ID,
   HARNESS_TARGET,
@@ -193,22 +196,31 @@ describe("refresh of an intent whose nonce was consumed", () => {
     expect(await t.harness.activity.list()).toEqual([]);
   });
 
-  test("a miss marks a partial copy stale and the same calls wait for confirmation", async () => {
+  test("one not-found stays open, and the third is stale until a sighting blocks a resend", async () => {
     const t = await setup();
     const mine = await t.collect([harnessAccountA.id]);
     t.chain.nonce = 8n;
     t.chain.sighting = "absent";
 
     await t.refresh();
-
+    expect(await t.stored(mine.id)).toMatchObject({ notFoundCount: 1, state: "collecting" });
+    await t.refresh();
+    expect(await t.stored(mine.id)).toMatchObject({ notFoundCount: 2, state: "collecting" });
+    await t.refresh();
     expect(await t.stored(mine.id)).toMatchObject({ staleReason: "nonce", state: "stale" });
-    expect(await t.stored(mine.id)).not.toHaveProperty("broadcastTransactionHash");
-    expect((await t.stored(mine.id))?.staleOutcome).toBeUndefined();
+    expect((await t.stored(mine.id))?.notFoundCount).toBeUndefined();
     expect(await t.harness.activity.list()).toEqual([]);
+
     await expect(t.prepare()).resolves.toEqual({ error: ARGENT_INTENT_RESEND_UNCONFIRMED });
+    t.chain.sighting = "accepted";
+    await expect(t.prepare()).resolves.toEqual({ error: ARGENT_INTENT_ALREADY_SENT });
+    expect(await t.stored(mine.id)).toMatchObject({
+      broadcastTransactionHash: mine.prepared.transactionHash,
+      state: "submitted",
+    });
   });
 
-  test("a partial rejection or revert is a nonce miss, not an execution", async () => {
+  test("a partial rejection or revert is settled, not left as an open nonce miss", async () => {
     for (const sighting of ["rejected", "reverted"] as const) {
       const t = await setup();
       const mine = await t.collect([harnessAccountA.id]);
@@ -217,10 +229,43 @@ describe("refresh of an intent whose nonce was consumed", () => {
 
       await t.refresh();
 
-      expect(await t.stored(mine.id)).toMatchObject({ staleReason: "nonce", state: "stale" });
-      expect((await t.stored(mine.id))?.staleOutcome).toBeUndefined();
-      expect(await t.harness.activity.list()).toEqual([]);
+      expect(await t.stored(mine.id)).toMatchObject({
+        staleOutcome: sighting,
+        staleReason: "nonce",
+        state: "stale",
+      });
+      const hashes = (await t.harness.activity.list()).map((entry) => entry.hash);
+      expect(hashes).toEqual(sighting === "reverted" ? [mine.prepared.transactionHash] : []);
     }
+  });
+
+  test("an accepted activity row is kept when the status read misses", async () => {
+    const t = await setup();
+    const mine = await t.collect([harnessAccountA.id]);
+    await t.harness.activity.record({
+      accountId: HARNESS_MULTISIG_ID,
+      hash: mine.prepared.transactionHash,
+      kind: "transfer",
+      networkId: "SN_MAIN",
+      summary: "Sent 0.02 STRK",
+    });
+    await t.harness.activity.updateStatuses(
+      { [mine.prepared.transactionHash]: { status: "accepted" } },
+      { accountId: HARNESS_MULTISIG_ID, networkId: "SN_MAIN" },
+    );
+    t.chain.nonce = 8n;
+    t.chain.sighting = "absent";
+
+    await t.refresh();
+
+    expect((await t.stored(mine.id))?.state).toBe("accepted");
+    expect(await t.harness.activity.list()).toEqual([
+      expect.objectContaining({
+        hash: mine.prepared.transactionHash,
+        status: "accepted",
+        summary: "Sent 0.02 STRK",
+      }),
+    ]);
   });
 
   test("a recorded config reason survives a consumed nonce until the hash is seen", async () => {
@@ -244,7 +289,7 @@ describe("refresh of an intent whose nonce was consumed", () => {
     expect((await t.stored(intent.id))?.staleReason).toBeUndefined();
   });
 
-  test("a fee reason becomes nonce once that nonce is consumed and the hash is absent", async () => {
+  test("a fee reason is not rewritten by one not-found", async () => {
     const t = await setup();
     const intent = await t.collect([harnessAccountA.id]);
     expect(
@@ -255,7 +300,7 @@ describe("refresh of an intent whose nonce was consumed", () => {
 
     await t.refresh();
 
-    expect(await t.stored(intent.id)).toMatchObject({ staleReason: "nonce", state: "stale" });
+    expect(await t.stored(intent.id)).toMatchObject({ staleReason: "fee", state: "stale" });
   });
 
   test("a later sighting of a partial stale hash records it submitted", async () => {
@@ -264,7 +309,7 @@ describe("refresh of an intent whose nonce was consumed", () => {
     t.chain.nonce = 8n;
     t.chain.sighting = "absent";
     await t.refresh();
-    expect((await t.stored(mine.id))?.state).toBe("stale");
+    expect(await t.stored(mine.id)).toMatchObject({ notFoundCount: 1, state: "collecting" });
 
     t.chain.sighting = "accepted";
     await t.refresh();
@@ -346,10 +391,12 @@ describe("refresh of an intent whose nonce was consumed", () => {
     const imported = locallyDerivedImportedIntent({
       ...mine,
       broadcastTransactionHash: mine.prepared.transactionHash,
+      notFoundCount: 1,
       state: "submitted",
     });
     expect(imported.state).toBe("collecting");
     expect(imported.broadcastTransactionHash).toBeUndefined();
+    expect(imported.notFoundCount).toBeUndefined();
     expect(imported.signatures).toEqual(mine.signatures);
   });
 });

@@ -8,7 +8,11 @@ import { verificationContext } from "@bramble/transactions/verify";
 import { canonicalFelt, STARKNET_NETWORKS, sameFelt } from "@bramble/wallet-model/networks";
 import { allowanceOwner, recordApproveAllowances } from "../portfolio/allowance-recording";
 import { networkRpcUrls } from "../runtime/runtime-state";
-import { paidCounterparty, recordSubmittedActivity } from "../transactions/activity-recording";
+import {
+  paidCounterparty,
+  recordSubmittedActivity,
+  recordSubmittedActivityIfAbsent,
+} from "../transactions/activity-recording";
 import { type MultisigOpsDeps, multisigRpc } from "./multisig-deps";
 import { normalizedArgentMultisigCalls } from "./multisig-inputs";
 
@@ -184,8 +188,9 @@ export const observeSignedHash = async (
 
 /**
  * Journals a hash this wallet observed rather than broadcast: pool maturity,
- * allowances, then the activity line. Recording the same hash again replaces
- * that line. Pool, allowance, and activity failures stay inside those writers.
+ * allowances, then an activity line only when the log has none for that hash.
+ * An existing row — including an accepted chain-history transfer — is left
+ * as it is. A failed activity read writes nothing and does not throw.
  */
 export const journalObservedSubmission = async (
   deps: MultisigOpsDeps,
@@ -202,12 +207,14 @@ export const journalObservedSubmission = async (
     store: deps.allowanceStore,
     transactionHash: intent.prepared.transactionHash,
   });
-  await recordSubmittedIntentActivity(
-    deps,
-    intent,
-    observed.record.networkId,
-    intent.prepared.transactionHash,
-  );
+  await recordSubmittedActivityIfAbsent(deps.activity, {
+    accountId: intent.accountId,
+    ...paidCounterparty(normalizedArgentMultisigCalls(intent.prepared.calls)),
+    hash: intent.prepared.transactionHash,
+    kind: "invoke",
+    networkId: observed.record.networkId,
+    summary: intent.summary,
+  }).catch(() => false);
 };
 
 /**
@@ -233,9 +240,14 @@ export const journalCoOwnerPoolWrites = async (
       const observed = await observeSignedHash(deps, intent);
       if (observed.kind !== "found" || observed.fate === "rejected") continue;
       // A full local set keeps the previous tolerance for an unclassified
-      // answer. A short set is settled only from a real sighting: that record
-      // no longer carries threshold signatures of its own.
-      if (intent.signatures.length !== intent.configSnapshot.threshold && !observed.seen) continue;
+      // answer. A short set is recorded only from a seen acceptance: a pending
+      // or reverted answer must not freeze it as submitted.
+      if (
+        intent.signatures.length !== intent.configSnapshot.threshold &&
+        (!observed.seen || observed.fate !== "accepted")
+      ) {
+        continue;
+      }
       await journalObservedSubmission(deps, intent, observed);
       await deps.multisigStore.upsertIntent({
         ...intent,
@@ -293,9 +305,9 @@ export const recoverStaleArgentIntent = async (
   deps: MultisigOpsDeps,
   intent: ArgentMultisigSigningIntent,
 ): Promise<ArgentSubmitResolution> => {
-  if (intent.state !== "stale" || intent.signatures.length !== intent.configSnapshot.threshold) {
-    return { kind: "absent" };
-  }
+  // A short set is read too. One not-found must not be the last word before a
+  // new nonce is offered for the same calls.
+  if (intent.state !== "stale") return { kind: "absent" };
   // Settled: a reverted version spent its nonce and can never run again.
   if (intent.staleOutcome === "reverted") return { kind: "reverted" };
   const observed = await observeSignedHash(deps, intent);

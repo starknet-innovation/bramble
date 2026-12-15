@@ -74,8 +74,8 @@ export type ArgentMultisigConfigSnapshot = {
 };
 
 /**
- * Lifecycle of one frozen hash. Broadcast states may hold fewer than
- * `threshold` signatures when a co-signer completed that same hash elsewhere.
+ * Lifecycle of one frozen hash. A broadcast state may hold fewer than
+ * `threshold` signatures when a co-signer finished that hash elsewhere.
  */
 export type ArgentMultisigIntentState =
   | "accepted"
@@ -101,6 +101,8 @@ export type ArgentMultisigSigningIntent = {
   readonly staleOutcome?: ArgentMultisigStaleOutcome;
   /** Why it went stale; read only while `state` is `stale`. Absent on older records. */
   readonly staleReason?: ArgentMultisigStaleReason;
+  /** Local not-found tally while still open. The shared package omits it. */
+  readonly notFoundCount?: number;
   readonly state: ArgentMultisigIntentState;
   readonly summary: string;
 };
@@ -331,11 +333,11 @@ const accountScopeMatchesPrepared = (
   );
 };
 
-// `collecting` is short of the threshold and `ready` holds it; neither carries
-// a broadcast hash. A broadcast state binds the exact prepared hash, not a
-// full local signature set: a co-signer can finish that hash elsewhere.
-// Every signature that is present still has to verify. Callers record a
-// broadcast state only after observing that hash on chain.
+// Open states carry no broadcast hash. A broadcast state binds the prepared
+// hash, and every signature still present has to verify.
+const isOpenMissCount = (value: unknown): boolean =>
+  typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 2;
+
 const hasStateConsistentAuthority = (intent: ArgentMultisigSigningIntent): boolean => {
   const count = intent.signatures.length;
   const threshold = intent.configSnapshot.threshold;
@@ -366,11 +368,15 @@ export const isArgentMultisigSigningIntent = (
       "id",
       "prepared",
       "signatures",
+      "notFoundCount",
       "staleOutcome",
       "staleReason",
       "state",
       "summary",
     ]) ||
+    (value["notFoundCount"] !== undefined &&
+      ((value["state"] !== "collecting" && value["state"] !== "ready") ||
+        !isOpenMissCount(value["notFoundCount"]))) ||
     (value["staleReason"] !== undefined && !isArgentMultisigStaleReason(value["staleReason"])) ||
     (value["staleOutcome"] !== undefined &&
       (value["state"] !== "stale" || !isArgentMultisigStaleOutcome(value["staleOutcome"]))) ||
@@ -443,7 +449,8 @@ export const canReplaceArgentMultisigSigningIntent = (
   current.signatures.every((signature) =>
     next.signatures.some((candidate) => sameSignature(signature, candidate)),
   ) &&
-  validStateTransition(current.state, next.state);
+  validStateTransition(current.state, next.state) &&
+  (next.state !== current.state || (next.notFoundCount ?? 0) >= (current.notFoundCount ?? 0));
 
 /**
  * Strictly validates one durable operation claim and its deterministic id.
