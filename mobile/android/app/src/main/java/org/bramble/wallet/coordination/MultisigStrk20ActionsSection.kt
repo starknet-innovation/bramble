@@ -58,40 +58,49 @@ internal fun MultisigStrk20ActionsSection(
 ) {
     val capabilities = PrivacyWrites.capabilities
     var depositing by remember { mutableStateOf(false) }
-    val idle = model.busy == null
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
         val entries = strk20Entries(reading, capabilities, model.cards)
-        if (entries.isNotEmpty()) {
-            Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
-                entries.forEach { entry ->
-                    if (entry == Strk20Busy.Register) {
-                        PillButton(
-                            MultisigSetupCopy.strk20Register,
-                            Modifier.weight(1f),
-                            PillKind.SECONDARY,
-                            busy =
-                                model.busy == entry,
-                            enabled = idle,
-                        ) {
-                            scope.launch { model.register() }
-                        }
-                    } else {
-                        PillButton(
-                            MultisigSetupCopy.strk20Deposit,
-                            Modifier.weight(1f),
-                            PillKind.SECONDARY,
-                            enabled = idle,
-                        ) {
-                            depositing = true
-                        }
-                    }
-                }
-            }
-        }
-        if (depositing) DepositForm(model, tokens, scope)
+        Entries(model, entries, scope) { depositing = true }
+        // The form goes with its entry, so a listed deposit cannot be sent a second time.
+        if (depositing && Strk20Busy.Deposit in entries) DepositForm(model, tokens, scope)
         val canWrite = capabilities.canRegister || capabilities.canShield
         model.cards.forEach { card -> Card(model, card, address, canWrite, scope) }
         StatusLine(model.result, if (model.failed) StatusTone.DANGER else StatusTone.MUTED)
+    }
+}
+
+/** The action row: Register runs at once, Deposit opens its form ([deposit]). */
+@Composable
+private fun Entries(
+    model: MultisigStrk20Actions,
+    entries: List<Strk20Busy>,
+    scope: CoroutineScope,
+    deposit: () -> Unit,
+) {
+    if (entries.isEmpty()) return
+    val idle = model.busy == null
+    Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
+        entries.forEach { entry ->
+            if (entry == Strk20Busy.Register) {
+                PillButton(
+                    MultisigSetupCopy.strk20Register,
+                    Modifier.weight(1f),
+                    PillKind.SECONDARY,
+                    busy = model.busy == entry,
+                    enabled = idle,
+                ) {
+                    scope.launch { model.register() }
+                }
+            } else {
+                PillButton(
+                    MultisigSetupCopy.strk20Deposit,
+                    Modifier.weight(1f),
+                    PillKind.SECONDARY,
+                    enabled = idle,
+                    onClick = deposit,
+                )
+            }
+        }
     }
 }
 

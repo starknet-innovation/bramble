@@ -19,9 +19,11 @@ struct MultisigStrk20ActionsView: View {
 
     var body: some View {
         let capabilities = PrivacyWrites.capabilities
+        let entries = MultisigStrk20Actions.entries(reading, capabilities: capabilities, cards: model.cards)
         VStack(alignment: .leading, spacing: BrambleSpace.md) {
-            entries(MultisigStrk20Actions.entries(reading, capabilities: capabilities, cards: model.cards))
-            if depositing { depositForm }
+            self.entries(entries)
+            // The form goes with its entry, so a listed deposit cannot be sent a second time.
+            if depositing, entries.contains(.deposit) { depositForm }
             ForEach(model.cards, id: \.id) { card in
                 cardView(card, canWrite: capabilities.canRegister || capabilities.canShield)
             }
