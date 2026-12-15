@@ -9,7 +9,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -21,6 +23,8 @@ import org.bramble.core.PrivacyReading
 import org.bramble.core.Strk20CallSetKind
 import org.bramble.core.Strk20CallSetOffer
 import org.bramble.core.Strk20CallSetReview
+import org.bramble.core.Strk20SpendKind
+import org.bramble.core.Strk20SpendReview
 import org.bramble.core.TokenConfig
 import org.bramble.core.formatTokenAmount
 import org.bramble.wallet.design.BrambleField
@@ -40,13 +44,18 @@ import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.privacy.PrivacyCopy
 import org.bramble.wallet.privacy.PrivacyWrites
+import org.bramble.wallet.privacy.SpendReviewCard
+import org.bramble.wallet.send.SendCopy
 
 /**
  * The private-balance section's actions while the key is held (`multisig-strk20-key-view.ts`), twin
- * of the iOS `MultisigStrk20ActionsView`: Register or Deposit, Deposit's form (token, amount,
- * Continue), the CallSet cards with Sign, Share or Continue, and the last action's line. [model]
- * decides; this only draws.
+ * of the iOS `MultisigStrk20ActionsView`: Register, or Deposit, Transfer and Withdraw; their form
+ * (token, amount, a recipient for a send or an unshield); a send's or unshield's review before it is
+ * signed; the CallSet cards with Sign, Share, Continue, Send and Refresh; co-owners' relay invites
+ * with Sign and Share; "Unlock anyway" after an unknown relay outcome; and the last action's line.
+ * [model] decides; this only draws.
  */
 @Composable
 internal fun MultisigStrk20ActionsSection(
@@ -57,70 +66,97 @@ internal fun MultisigStrk20ActionsSection(
     scope: CoroutineScope,
 ) {
     val capabilities = PrivacyWrites.capabilities
-    var depositing by remember { mutableStateOf(false) }
+    var form by remember { mutableStateOf<Strk20CallSetKind?>(null) }
+    // A review left open when the screen goes is closed, as the iOS model's cancel closes it.
+    DisposableEffect(model) { onDispose { model.discardSpend() } }
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
-        val entries = strk20Entries(reading, capabilities, model.cards)
-        Entries(model, entries, scope) { depositing = true }
-        // The form goes with its entry, so a listed deposit cannot be sent a second time.
-        if (depositing && Strk20Busy.Deposit in entries) DepositForm(model, tokens, scope)
-        val canWrite = capabilities.canRegister || capabilities.canShield
-        model.cards.forEach { card -> Card(model, card, address, canWrite, scope) }
+        Entries(model, strk20Entries(reading, capabilities, model.cards), scope) { kind ->
+            model.discardSpend()
+            form = kind
+        }
+        val draft = model.spend
+        val opened = form
+        if (draft != null) {
+            SpendReview(model, draft.first, address, scope)
+        } else if (opened != null && model.cards.all { it.submitted || it.kind != opened }) {
+            // The form goes with its entry, so a listed CallSet cannot be sent a second time.
+            // Keyed by kind, so a newly opened form starts empty (an unshield on this multisig).
+            key(opened) { ActionForm(model, opened, tokens, address, scope) }
+        }
+        model.cards.forEach { card ->
+            Card(model, card, address, strk20Writes(card, capabilities, model.network), scope)
+        }
+        model.invites.forEach { InviteCard(model, it, strk20InvitesWrite(capabilities), scope) }
         StatusLine(model.result, if (model.failed) StatusTone.DANGER else StatusTone.MUTED)
+        if (model.unlockOffered) Unlock(model, scope)
     }
 }
 
-/** The action row: Register runs at once, Deposit opens its form ([deposit]). */
+/** The action row: Register runs at once; Deposit, Transfer and Withdraw open their form ([open]). */
 @Composable
 private fun Entries(
     model: MultisigStrk20Actions,
     entries: List<Strk20Busy>,
     scope: CoroutineScope,
-    deposit: () -> Unit,
+    open: (Strk20CallSetKind) -> Unit,
 ) {
     if (entries.isEmpty()) return
-    val idle = model.busy == null
     Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
         entries.forEach { entry ->
-            if (entry == Strk20Busy.Register) {
-                PillButton(
-                    MultisigSetupCopy.strk20Register,
-                    Modifier.weight(1f),
-                    PillKind.SECONDARY,
-                    busy = model.busy == entry,
-                    enabled = idle,
-                ) {
-                    scope.launch { model.register() }
+            val (label, kind) =
+                when (entry) {
+                    Strk20Busy.Register -> MultisigSetupCopy.strk20Register to null
+                    Strk20Busy.Transfer -> MultisigSetupCopy.strk20Transfer to Strk20CallSetKind.TRANSFER
+                    Strk20Busy.Withdraw -> MultisigSetupCopy.strk20Withdraw to Strk20CallSetKind.WITHDRAW
+                    else -> MultisigSetupCopy.strk20Deposit to Strk20CallSetKind.DEPOSIT
                 }
-            } else {
-                PillButton(
-                    MultisigSetupCopy.strk20Deposit,
-                    Modifier.weight(1f),
-                    PillKind.SECONDARY,
-                    enabled = idle,
-                    onClick = deposit,
-                )
+            PillButton(
+                label,
+                Modifier.weight(1f),
+                PillKind.SECONDARY,
+                busy = entry == Strk20Busy.Register && model.busy == entry,
+                enabled = model.busy == null,
+            ) {
+                if (kind == null) scope.launch { model.register() } else open(kind)
             }
         }
     }
 }
 
+/** A send's or unshield's frozen review, the single-signer card with Sign for its confirm. */
 @Composable
-private fun DepositForm(
+private fun SpendReview(
     model: MultisigStrk20Actions,
+    review: Strk20SpendReview,
+    address: String,
+    scope: CoroutineScope,
+) = SpendReviewCard(
+    review,
+    address,
+    review.kind == Strk20SpendKind.UNSHIELD && MultisigStrk20CardText.same(review.recipient, address),
+    edit = model::discardSpend,
+    confirmLabel = MultisigSetupCopy.reviewStrk20Sign,
+) { if (model.busy == null) scope.launch { model.confirmSpend() } }
+
+/**
+ * The extension's form: a tracked token, the amount in token units, a recipient for a send or an
+ * unshield, then Continue (a deposit) or Review (a send or an unshield, reviewed first).
+ */
+@Composable
+private fun ActionForm(
+    model: MultisigStrk20Actions,
+    kind: Strk20CallSetKind,
     tokens: List<TokenConfig>,
+    address: String,
     scope: CoroutineScope,
 ) {
+    var recipient by remember { mutableStateOf(if (kind == Strk20CallSetKind.WITHDRAW) address else "") }
     var tokenId by remember { mutableStateOf<String?>(null) }
     var amount by remember { mutableStateOf("") }
     val selected = tokenId ?: tokens.firstOrNull()?.id
     val token = tokens.firstOrNull { it.id == selected }
-    Eyebrow(MultisigSetupCopy.strk20Token)
-    MenuGroup {
-        tokens.forEachIndexed { index, each ->
-            if (index > 0) MenuDivider()
-            MenuRow(null, each.symbol, selected = each.id == selected) { tokenId = each.id }
-        }
-    }
+    val deposit = kind == Strk20CallSetKind.DEPOSIT
+    TokenMenu(tokens, selected) { tokenId = it }
     BrambleField(
         MultisigSetupCopy.proposeAmount,
         "0",
@@ -128,17 +164,68 @@ private fun DepositForm(
         { amount = it.replace(',', '.') },
         kind = SecretKind.AMOUNT,
     )
+    if (!deposit) BrambleField(MultisigSetupCopy.proposeTo, "0x…", recipient, { recipient = it })
+    val filled = token != null && amount.isNotBlank() && (deposit || recipient.isNotBlank())
     PillButton(
-        MultisigSetupCopy.strk20Continue,
+        formAction(kind),
         kind = PillKind.SECONDARY,
-        busy = model.busy == Strk20Busy.Deposit,
-        enabled = model.busy == null && token != null && amount.isNotBlank(),
+        busy = model.busy in setOf(Strk20Busy.Deposit, Strk20Busy.Transfer, Strk20Busy.Withdraw),
+        enabled = model.busy == null && filled,
     ) {
-        token?.let { scope.launch { model.deposit(it.address, amount) } }
+        token?.let {
+            scope.launch {
+                if (deposit) model.deposit(it.address, amount) else model.review(kind, it.address, amount, recipient)
+            }
+        }
     }
 }
 
-/** One CallSet as the extension's card shows it; a relayed send's Send is not offered here. */
+/** The form's tracked tokens, [selected] ticked. */
+@Composable
+private fun TokenMenu(
+    tokens: List<TokenConfig>,
+    selected: String?,
+    pick: (String) -> Unit,
+) {
+    Eyebrow(MultisigSetupCopy.strk20Token)
+    MenuGroup {
+        tokens.forEachIndexed { index, each ->
+            if (index > 0) MenuDivider()
+            MenuRow(null, each.symbol, selected = each.id == selected) { pick(each.id) }
+        }
+    }
+}
+
+/** The form's control: Continue for a deposit, else the single-signer Review of its kind. */
+private fun formAction(kind: Strk20CallSetKind): String =
+    when (kind) {
+        Strk20CallSetKind.DEPOSIT -> MultisigSetupCopy.strk20Continue
+        Strk20CallSetKind.WITHDRAW -> PrivacyCopy.unshieldReview
+        else -> SendCopy.reviewLabel
+    }
+
+/** "Unlock anyway" after an unknown relay outcome: the extension's risk, then the control. */
+@Composable
+private fun Unlock(
+    model: MultisigStrk20Actions,
+    scope: CoroutineScope,
+) {
+    val skin = LocalSkin.current
+    Text(
+        PrivacyCopy.unlockRiskTitle,
+        color = skin.text,
+        style = textStyle(BrambleTypeScale.body, BrambleWeight.bold),
+    )
+    Caption(PrivacyCopy.unlockRisk)
+    PillButton(
+        PrivacyCopy.unlockConfirm,
+        kind = PillKind.DANGER,
+        busy = model.busy == Strk20Busy.Unlock,
+        enabled = model.busy == null,
+    ) { scope.launch { model.unlockAnyway() } }
+}
+
+/** One CallSet as the extension's card shows it: the facts the digest covers (a relay's fee included). */
 @Composable
 private fun Card(
     model: MultisigStrk20Actions,
@@ -156,12 +243,14 @@ private fun Card(
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.xs),
     ) {
         Text(
-            MultisigStrk20CardText.TITLE,
+            MultisigStrk20CardText.title(card),
             color = skin.text,
             style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold),
         )
         MultisigStrk20CardText.lines(card, model.network, address).forEach { Caption(it) }
-        if (canWrite) CardControl(model, card, scope)
+        // A co-owner signs only what the card shows; without its action line there is nothing to read.
+        val reviewed = MultisigStrk20CardText.action(card, model.network, address) != null
+        if (canWrite) CardControl(model, card, reviewed, scope)
     }
 }
 
@@ -169,68 +258,116 @@ private fun Card(
 private fun CardControl(
     model: MultisigStrk20Actions,
     card: Strk20CallSetReview,
+    reviewed: Boolean,
     scope: CoroutineScope,
 ) {
     val busy = model.busy == Strk20Busy.Card(card.id)
     val enabled = model.busy == null
-    when {
-        strk20Continues(card, model.proposed) -> {
-            PillButton(
-                MultisigSetupCopy.strk20Continue,
-                kind = PillKind.SECONDARY,
-                busy = busy,
-                enabled = enabled,
-            ) {
-                scope.launch { model.resume(card) }
+    Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
+        val control: Triple<String, BrambleIconName?, suspend () -> Unit>? =
+            when {
+                strk20Continues(card, model.proposed) -> {
+                    Triple(MultisigSetupCopy.strk20Continue, null) { model.resume(card) }
+                }
+
+                card.offer == Strk20CallSetOffer.SIGN && reviewed -> {
+                    Triple(MultisigSetupCopy.reviewStrk20Sign, null) { model.sign(card) }
+                }
+
+                card.offer == Strk20CallSetOffer.SHARE -> {
+                    Triple(MultisigSetupCopy.strk20Share, BrambleIconName.SEND) { model.share(card) }
+                }
+
+                card.offer == Strk20CallSetOffer.SEND && !card.submitted -> {
+                    Triple(MultisigSetupCopy.homeSend, BrambleIconName.SEND) { model.send(card) }
+                }
+
+                else -> {
+                    null
+                }
+            }
+        control?.let { (label, icon, act) ->
+            PillButton(label, Modifier.weight(1f), PillKind.SECONDARY, icon, busy, enabled) {
+                scope.launch { act() }
             }
         }
-
-        card.offer == Strk20CallSetOffer.SIGN -> {
+        if (card.refresh && !card.submitted) {
             PillButton(
-                MultisigSetupCopy.reviewStrk20Sign,
-                kind = PillKind.SECONDARY,
-                busy = busy,
+                MultisigSetupCopy.strk20Refresh,
+                Modifier.weight(1f),
+                PillKind.GHOST,
+                BrambleIconName.REFRESH,
                 enabled = enabled,
             ) {
-                scope.launch { model.sign(card) }
+                scope.launch { model.refresh(card) }
             }
         }
-
-        card.offer == Strk20CallSetOffer.SHARE -> {
-            PillButton(
-                MultisigSetupCopy.strk20Share,
-                kind = PillKind.SECONDARY,
-                icon = BrambleIconName.SEND,
-                busy = busy,
-                enabled = enabled,
-            ) {
-                scope.launch { model.share(card) }
-            }
-        }
-
-        else -> {}
     }
 }
 
 /**
  * A CallSet card's words: the extension's `reviewMultisigStrk20Calls` (`privacy/multisig/call-review.ts`,
- * `review-scope.ts`), decoded by the core from what the digest covers, never a sender's label.
+ * `review-scope.ts`), decoded by the core from what the digest covers, never a sender's label; a
+ * proved relay before Send reads as the extension's `reviewMultisigStrk20Relay`.
  */
 internal object MultisigStrk20CardText {
-    const val TITLE = MultisigSetupCopy.reviewStrk20Title
     private const val FELT_DIGITS = 64
+    private const val VALUE = "value"
+    private const val RECIPIENT = "recipient"
+
+    /** "Privacy pool · compile_actions", or "· apply_actions" for a proved relay (offer Send). */
+    fun title(card: Strk20CallSetReview): String =
+        if (card.offer == Strk20CallSetOffer.SEND) {
+            MultisigSetupCopy.reviewStrk20RelayTitle
+        } else {
+            MultisigSetupCopy.reviewStrk20Title
+        }
 
     /**
-     * The generated `reviewStrk20*` lines with their placeholders filled; the action line is absent
-     * when its token or recipient does not decode, as the extension refuses it.
+     * A relayed send or unshield's fee as the card shows it: the fee withdrawal the CallSet also signs
+     * ("Withdraw 6 STRK to 0x…", as the extension decodes it from the calls), or "Relay fee 6 STRK" on
+     * a proved relay. Null without fee facts or for a token this network does not bundle.
      */
+    fun fee(
+        card: Strk20CallSetReview,
+        network: NetworkInfo,
+    ): String? {
+        val value = amount(card.feeAmount, card.feeTokenAddress, network)
+        val recipient = card.feeRecipient
+        if (value == null || recipient == null) return null
+        // The relay line has no recipient placeholder, so filling one is a no-op there.
+        val template =
+            if (card.offer == Strk20CallSetOffer.SEND) {
+                MultisigSetupCopy.reviewStrk20RelayFee
+            } else {
+                MultisigSetupCopy.reviewStrk20Withdraw
+            }
+        return IntentCardText.fill(template, VALUE to value, RECIPIENT to padded(recipient))
+    }
+
+    /** The generated `reviewStrk20*` lines filled in: account, network, [action], then a relay's [fee]. */
     fun lines(
         card: Strk20CallSetReview,
         network: NetworkInfo,
         address: String,
-    ): List<String> {
-        val value = amount(card, network)
-        val toSelf = card.recipient?.let { same(it, address) }
+    ): List<String> =
+        listOfNotNull(
+            IntentCardText.fill(MultisigSetupCopy.reviewStrk20Account, "account" to padded(address)),
+            IntentCardText.fill(MultisigSetupCopy.reviewStrk20Network, "network" to network.name),
+            action(card, network, address),
+            fee(card, network)?.takeIf { strk20Relayed(card.kind) },
+        )
+
+    /** The action line; null when its token or recipient does not decode, as the extension refuses it. */
+    fun action(
+        card: Strk20CallSetReview,
+        network: NetworkInfo,
+        address: String,
+    ): String? {
+        val value = amount(card.amount, card.tokenAddress, network)
+        // The proved relay's review names any send's recipient (`reviewMultisigStrk20Relay`).
+        val relayedSend = card.kind == Strk20CallSetKind.TRANSFER && card.offer == Strk20CallSetOffer.SEND
+        val toSelf = card.recipient?.let { same(it, address) && !relayedSend }
         val template =
             when (card.kind) {
                 Strk20CallSetKind.REGISTER -> {
@@ -253,21 +390,15 @@ internal object MultisigStrk20CardText {
                     }
                 }
             }
-        val action =
-            template
-                ?.takeIf { card.kind == Strk20CallSetKind.REGISTER || value != null }
-                ?.let {
-                    IntentCardText.fill(
-                        it,
-                        "value" to value.orEmpty(),
-                        "recipient" to card.recipient?.let(::padded).orEmpty(),
-                    )
-                }
-        return listOfNotNull(
-            IntentCardText.fill(MultisigSetupCopy.reviewStrk20Account, "account" to padded(address)),
-            IntentCardText.fill(MultisigSetupCopy.reviewStrk20Network, "network" to network.name),
-            action,
-        )
+        return template
+            ?.takeIf { card.kind == Strk20CallSetKind.REGISTER || value != null }
+            ?.let {
+                IntentCardText.fill(
+                    it,
+                    VALUE to value.orEmpty(),
+                    RECIPIENT to card.recipient?.let(::padded).orEmpty(),
+                )
+            }
     }
 
     private fun pick(
@@ -278,14 +409,15 @@ internal object MultisigStrk20CardText {
 
     /** `1.5 STRK` in the token's own decimals; null for a token this network does not bundle. */
     private fun amount(
-        card: Strk20CallSetReview,
+        raw: String?,
+        address: String?,
         network: NetworkInfo,
     ): String? {
-        val token = network.tokens.firstOrNull { token -> card.tokenAddress?.let { same(token.address, it) } == true }
+        val token = network.tokens.firstOrNull { token -> address?.let { same(token.address, it) } == true }
         val text =
             token?.let { known ->
-                card.amount?.let { raw ->
-                    runCatching { formatTokenAmount(raw, known.decimals, known.decimals) }.getOrNull()
+                raw?.let { units ->
+                    runCatching { formatTokenAmount(units, known.decimals, known.decimals) }.getOrNull()
                 }
             }
         return text?.let { "$it ${token.symbol}" }
@@ -294,7 +426,7 @@ internal object MultisigStrk20CardText {
     /** `addressText`: the felt at its full 64-digit width. */
     fun padded(felt: String): String = "0x" + felt.lowercase().removePrefix("0x").padStart(FELT_DIGITS, '0')
 
-    private fun same(
+    fun same(
         lhs: String,
         rhs: String,
     ) = padded(lhs) == padded(rhs)

@@ -16,8 +16,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * A shared account's private actions, twin of the iOS `MultisigStrk20ActionsTests` rules: the action
- * row, when a card offers Continue, a card's lines and the share result. The core calls themselves
+ * A shared account's private actions, twin of the iOS `MultisigStrk20ActionsTests` and
+ * `MultisigStrk20SpendTests` rules: the action row (Transfer and Withdraw included), when a card
+ * offers Continue, a card's controls gated on the relay fee being shown, a card's lines and title,
+ * token units, and the share result. The fee line's amount is formatted by the native core, so its
+ * text is pinned on iOS. The core calls themselves
  * (register to the held CallSet, its share, a co-owner's sign, Continue to the prover) are covered on
  * iOS and in wallet-core, which load the native core.
  */
@@ -26,6 +29,17 @@ class MultisigStrk20ActionsTest {
         PrivacyCapabilities(canRegister = true, canShield = true, canSendPrivately = false, canUnshield = false)
     private val none =
         PrivacyCapabilities(canRegister = false, canShield = false, canSendPrivately = false, canUnshield = false)
+
+    /** Mainnet with no bundled tokens, so no amount is formatted (that needs the native core). */
+    private val mainnet =
+        NetworkInfo(
+            NetworkId.MAINNET,
+            "0x534e5f4d41494e",
+            "https://voyager.online",
+            "Mainnet",
+            emptyList(),
+            emptyList(),
+        )
     private val card =
         Strk20CallSetReview(
             "SN_MAIN:0x123:0x1",
@@ -46,6 +60,37 @@ class MultisigStrk20ActionsTest {
             Strk20CallSetOffer.SHARE,
             false,
         )
+
+    @Test
+    fun controlFollowsItsKind() {
+        val writes = { kind: Strk20CallSetKind, capabilities: PrivacyCapabilities ->
+            strk20Writes(card.copy(kind = kind), capabilities, mainnet)
+        }
+        val registerOnly = all.copy(canShield = false)
+        assertTrue(writes(Strk20CallSetKind.REGISTER, registerOnly))
+        assertFalse(writes(Strk20CallSetKind.DEPOSIT, registerOnly))
+        assertTrue(writes(Strk20CallSetKind.DEPOSIT, all.copy(canRegister = false)))
+        val every = all.copy(canSendPrivately = true, canUnshield = true)
+        // A relayed send or unshield also signs a fee withdrawal; without it on the card, no control.
+        assertFalse(writes(Strk20CallSetKind.TRANSFER, every))
+        assertFalse(writes(Strk20CallSetKind.WITHDRAW, every))
+        val unbundledFee =
+            card.copy(
+                kind = Strk20CallSetKind.TRANSFER,
+                feeTokenAddress = "0x5ec0e7",
+                feeAmount = "6",
+                feeRecipient = "0x789",
+            )
+        assertFalse("a fee this network cannot name is not shown", strk20Writes(unbundledFee, every, mainnet))
+        assertFalse(writes(Strk20CallSetKind.REGISTER, none))
+    }
+
+    @Test
+    fun coOwnerNeverContinues() {
+        val received = card.copy(preparedHere = false, signed = 2u, offer = Strk20CallSetOffer.SHARE)
+        assertFalse("only the wallet holding the request proves it", strk20Continues(received))
+        assertTrue(strk20Continues(received.copy(preparedHere = true)))
+    }
 
     @Test
     fun entriesFollowTheReading() {
@@ -86,23 +131,14 @@ class MultisigStrk20ActionsTest {
         assertFalse("its intent is live", strk20Continues(proved, setOf(Strk20CallSetKind.REGISTER)))
         assertFalse("already submitted", strk20Continues(ready.copy(submitted = true)))
         assertFalse("only the wallet holding the request proves it", strk20Continues(ready.copy(preparedHere = false)))
-        assertFalse(
-            "a relayed send is not continued here",
-            strk20Continues(ready.copy(kind = Strk20CallSetKind.TRANSFER)),
-        )
+        val relay = ready.copy(kind = Strk20CallSetKind.TRANSFER)
+        assertTrue("a relayed send proves", strk20Continues(relay))
+        assertFalse("proved: its card offers Send, never a proposal", strk20Continues(relay.copy(proofReady = true)))
     }
 
     @Test
     fun cardLinesAreTheExtensions() {
-        val network =
-            NetworkInfo(
-                NetworkId.MAINNET,
-                "0x534e5f4d41494e",
-                "https://voyager.online",
-                "Mainnet",
-                emptyList(),
-                emptyList(),
-            )
+        val network = mainnet
         assertEquals(
             listOf(
                 "Account 0x" + "0".repeat(61) + "123",
@@ -111,6 +147,32 @@ class MultisigStrk20ActionsTest {
             ),
             MultisigStrk20CardText.lines(card, network, "0x123"),
         )
+        // A deposit of a token this network does not bundle has no action line, so it is not signed.
+        val unknown = card.copy(kind = Strk20CallSetKind.DEPOSIT, tokenAddress = "0x99", amount = "1")
+        assertEquals(null, MultisigStrk20CardText.action(unknown, network, "0x123"))
+        assertEquals(2, MultisigStrk20CardText.lines(unknown, network, "0x123").size)
+    }
+
+    @Test
+    fun relayCardsTitle() {
+        assertEquals("Privacy pool · compile_actions", MultisigStrk20CardText.title(card))
+        assertEquals(
+            "Privacy pool · apply_actions",
+            MultisigStrk20CardText.title(card.copy(kind = Strk20CallSetKind.WITHDRAW, offer = Strk20CallSetOffer.SEND)),
+        )
+    }
+
+    @Test
+    fun registeredOffersSpendEntries() {
+        val registered = PrivacyReading.Settled(PrivacyRegistration.REGISTERED)
+        val every = all.copy(canSendPrivately = true, canUnshield = true)
+        assertEquals(
+            listOf(Strk20Busy.Deposit, Strk20Busy.Transfer, Strk20Busy.Withdraw),
+            strk20Entries(registered, every),
+        )
+        val open = card.copy(kind = Strk20CallSetKind.TRANSFER)
+        assertEquals(listOf(Strk20Busy.Deposit, Strk20Busy.Withdraw), strk20Entries(registered, every, listOf(open)))
+        assertEquals(listOf(Strk20Busy.Transfer), strk20Entries(registered, none.copy(canSendPrivately = true)))
     }
 
     @Test
