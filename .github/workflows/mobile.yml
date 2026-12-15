@@ -265,7 +265,7 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" "platforms;android-36" "build-tools;35.0.0" "ndk;$ANDROID_NDK_VERSION"
+            "platform-tools" "platforms;android-37.0" "build-tools;36.0.0" "ndk;$ANDROID_NDK_VERSION"
       # The built core (native libraries and Kotlin bindings); see the iOS job's cache.
       - id: core-cache
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -319,7 +319,7 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
-  # The instrumented suite (flows, security, core bridge) on an API 36 x86_64 emulator. Linux,
+  # The instrumented suite (flows, security, core bridge) on an API 37 x86_64 emulator. Linux,
   # because hosted macOS runners cannot hardware-accelerate an Android emulator; the core comes
   # prebuilt from the android job. The send, deploy, token, accounts, multisig and portfolio tests
   # answer from the offline FixtureNode, which refuses every write; the onboarding and Home tests
@@ -364,8 +364,8 @@ jobs:
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platform-tools" "platforms;android-36" "build-tools;35.0.0" "emulator" \
-            "system-images;android-36;google_apis;x86_64"
+            "platform-tools" "platforms;android-37.0" "build-tools;36.0.0" "emulator" \
+            "system-images;android-37.0;google_apis;x86_64"
       # One AVD directory for avdmanager and the emulator: newer cmdline-tools can otherwise write
       # the AVD under the XDG config home, where the emulator never looks. Every wait is bounded,
       # and the emulator's own log is printed here, so a boot failure is visible in the step.
@@ -376,7 +376,7 @@ jobs:
           mkdir -p "$ANDROID_AVD_HOME"
           echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
           echo no | "$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager" create avd --force \
-            -n ci -k "system-images;android-36;google_apis;x86_64" -d pixel_6
+            -n ci -k "system-images;android-37.0;google_apis;x86_64" -d pixel_6
           "$ANDROID_HOME/emulator/emulator" -list-avds
           "$ANDROID_HOME/emulator/emulator" -avd ci -no-window -no-audio -no-snapshot -no-metrics \
             -no-boot-anim -gpu swiftshader_indirect > "$RUNNER_TEMP/emulator.log" 2>&1 &

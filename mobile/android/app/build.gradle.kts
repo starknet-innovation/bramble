@@ -1,6 +1,5 @@
 plugins {
     id("com.android.application")
-    id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
@@ -125,12 +124,12 @@ val buildCore by tasks.registering(Exec::class) {
 
 android {
     namespace = "org.bramble.wallet"
-    compileSdk = 36
+    compileSdk = 37
 
     defaultConfig {
         applicationId = "org.bramble.wallet"
         minSdk = 28
-        targetSdk = 36
+        targetSdk = 37
         versionCode = 1
         versionName = "0.1.0"
         ndk { abiFilters += listOf("arm64-v8a", "x86_64") }
@@ -151,10 +150,11 @@ android {
         }
     }
 
-    sourceSets["main"].java.srcDir("build/generated/uniffi")
-    sourceSets["main"].res.srcDir(brambleRes)
-    sourceSets["main"].assets.srcDir(brambleAssets)
-    sourceSets["androidTest"].assets.srcDir(brambleTestAssets)
+    // Paths, not Providers: AGP 9 refuses Providers here. preBuild runs the copy tasks first.
+    sourceSets["main"].kotlin.directories += "build/generated/uniffi"
+    sourceSets["main"].res.directories += brambleRes.get().asFile.path
+    sourceSets["main"].assets.directories += brambleAssets.get().asFile.path
+    sourceSets["androidTest"].assets.directories += brambleTestAssets.get().asFile.path
 
     testOptions {
         execution = "ANDROIDX_TEST_ORCHESTRATOR"
@@ -165,7 +165,6 @@ android {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
     }
-    kotlinOptions { jvmTarget = "17" }
     // BuildConfig.DEBUG gates the test-only transport hooks (WalletStore.rpc and friends).
     buildFeatures {
         compose = true
@@ -197,9 +196,9 @@ dependencies {
     androidTestImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
-    androidTestImplementation("androidx.test:runner:1.6.2")
+    androidTestImplementation("androidx.test:runner:1.7.0")
     androidTestImplementation("androidx.test.ext:junit:1.2.1")
-    androidTestImplementation("androidx.test.espresso:espresso-core:3.6.1")
+    androidTestImplementation("androidx.test.espresso:espresso-core:3.7.0")
     androidTestUtil("androidx.test:orchestrator:1.5.1")
 
     // Nostr relay WebSockets for multisig coordination: API 28 has no platform WebSocket client.

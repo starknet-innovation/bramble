@@ -58,7 +58,7 @@ only the jobs a change's mobile inputs need: `cargo fmt --check`, clippy
 (`-D warnings`) and `cargo test --locked` on Linux; `bun run mobile:lint` on macOS; the iOS core
 build, XcodeGen, `BrambleTests` on a simulator and SwiftLint's analyzer rules on macOS; and the
 Android core build plus `./gradlew :app:testDebugUnitTest`, then `android-device`, which runs the
-instrumented suite on an API 36 x86_64 emulator on Linux with the core the `android` job built. The
+instrumented suite on an API 37 x86_64 emulator on Linux with the core the `android` job built. The
 iOS UI tests (`BrambleUITests`) stay local. `mobile-checks` is the required status: it passes when
 every job passed or was skipped as out of scope.
 
@@ -121,10 +121,10 @@ activity log, so delete the result bundle after a run with a real phrase.
 
 ## Android
 
-Needs JDK 17, Android SDK platform 36 with an API 36 emulator image, NDK r27+, the
+Needs JDK 17, Android SDK platform 37.0 with an API 37 emulator image, NDK r27+, the
 `aarch64-linux-android` / `x86_64-linux-android` Rust targets, and
 `cargo install cargo-ndk --version 4.1.2 --locked`. The Gradle wrapper is committed and pinned
-(Gradle 8.11.1, distribution SHA-256 checked); do not regenerate it.
+(Gradle 9.3.1, distribution SHA-256 checked); do not regenerate it.
 
 ```bash
 ANDROID_NDK_HOME=… mobile/scripts/build-core-android.sh debug
