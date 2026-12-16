@@ -283,9 +283,20 @@ sweep; after it the run outlives the screen, the settle poll and a balance refre
 relay's hash, and an outcome no check can confirm shows the status-unknown line with View activity
 (the journal stays active until it settles, or "Unlock private transactions" › "Unlock anyway").
 Refusals use `FriendlyError` (the extension's shadow strings: no record, other anonymizer, holds no
-tracked token, batch rule, preparation failed). B1's private-invoke card now carries the
-extension's `strk20Review.shadow.control` line under a shadow invoke. Mainnet only, as the core
-refuses another network, a Ledger or a multisig account.
+tracked token, batch rule, preparation failed). Mainnet only, as the core refuses another
+network, a Ledger or a multisig account.
+
+**B1's private-invoke card under a shadow invoke** (wallet-core #364's `Strk20ShadowInvokeReview`,
+built in Rust from the validated request, never site text): after the core's action lines it adds
+the extension's `shadowInvokeSummaries` sentences, generated as `strk20Shadow*`: "Runs {count}
+call(s) through your shadow account #{nonce} for {origin}", the anonymizer, one settlement line per
+recipient (own: "Settles … back into private notes"; anyone else: "Settles … into a private note
+for 0x…", plus "This shadow account's whole … balance goes to 0x…" under `collect: all`; none:
+"Nothing settles back into private notes"), then the control line. An untracked token reads as its
+short address, as the extension's `addressLabel`. Departure: the extension shows these sentences
+in place of the shadow invoke's own label; mobile keeps the core's action line, which lists the
+calls. Tests: `DappStrk20Tests` (iOS) and `DappStrk20CardsTest` (JVM), over wallet-core's own
+notice-test batch.
 
 Tests: `ShadowAccountsTests` (iOS: the row's gate, the nonce and other-anonymizer lines, a
 commitment approved through a real core over the offline privacy fixture, listed for its account

@@ -109,6 +109,22 @@ suspend fun MultisigStrk20Actions.refresh(card: Strk20CallSetReview) =
         }
     }
 
+/**
+ * "Discard": this device's copy of a CallSet the relay has not accepted and whose proposed intent is
+ * not [live], as the core allows (`discardMultisigStrk20Callset`). A co-owner's copies are untouched.
+ */
+internal fun strk20Discards(
+    card: Strk20CallSetReview,
+    live: Set<String> = emptySet(),
+): Boolean = !card.submitted && card.proposedIntentId !in live
+
+/** A card's Discard: forgets this device's copy of the CallSet, its held request and proof. */
+suspend fun MultisigStrk20Actions.discard(card: Strk20CallSetReview) =
+    run(Strk20Busy.Card(card.id)) {
+        work { core.discardMultisigStrk20Callset(multisigId, card.id) }
+        MultisigSetupCopy.strk20Discarded
+    }
+
 /** "Unlock anyway", after the person read that the earlier write could still land. */
 suspend fun MultisigStrk20Actions.unlockAnyway() =
     run(Strk20Busy.Unlock) {

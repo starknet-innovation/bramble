@@ -248,8 +248,11 @@ private fun Card(
             style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold),
         )
         MultisigStrk20CardText.lines(card, model.network, address).forEach { Caption(it) }
-        // A co-owner signs only what the card shows; without its action line there is nothing to read.
-        val reviewed = MultisigStrk20CardText.action(card, model.network, address) != null
+        // A co-owner signs only what the card shows; without its action and change lines there is
+        // nothing to read.
+        val reviewed =
+            MultisigStrk20CardText.action(card, model.network, address) != null &&
+                null !in MultisigStrk20CardText.change(card, model.network)
         if (canWrite) CardControl(model, card, reviewed, scope)
     }
 }
@@ -266,7 +269,7 @@ private fun CardControl(
     Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
         val control: Triple<String, BrambleIconName?, suspend () -> Unit>? =
             when {
-                strk20Continues(card, model.proposed) -> {
+                strk20Continues(card, model.live) -> {
                     Triple(MultisigSetupCopy.strk20Continue, null) { model.resume(card) }
                 }
 
@@ -291,7 +294,8 @@ private fun CardControl(
                 scope.launch { act() }
             }
         }
-        if (card.refresh && !card.submitted) {
+        // ponytail: Refresh only for a relay; an account proof's expiry (wallet-core #366) has no line yet.
+        if (card.refresh && !card.submitted && strk20Relayed(card.kind)) {
             PillButton(
                 MultisigSetupCopy.strk20Refresh,
                 Modifier.weight(1f),
@@ -301,6 +305,14 @@ private fun CardControl(
             ) {
                 scope.launch { model.refresh(card) }
             }
+        }
+        if (strk20Discards(card, model.live)) {
+            PillButton(
+                MultisigSetupCopy.strk20Discard,
+                Modifier.weight(1f),
+                PillKind.GHOST,
+                enabled = enabled,
+            ) { scope.launch { model.discard(card) } }
         }
     }
 }
@@ -345,7 +357,10 @@ internal object MultisigStrk20CardText {
         return IntentCardText.fill(template, VALUE to value, RECIPIENT to padded(recipient))
     }
 
-    /** The generated `reviewStrk20*` lines filled in: account, network, [action], then a relay's [fee]. */
+    /**
+     * The generated `reviewStrk20*` lines filled in: account, network, [action], its [change], then a
+     * relay's [fee].
+     */
     fun lines(
         card: Strk20CallSetReview,
         network: NetworkInfo,
@@ -355,8 +370,22 @@ internal object MultisigStrk20CardText {
             IntentCardText.fill(MultisigSetupCopy.reviewStrk20Account, "account" to padded(address)),
             IntentCardText.fill(MultisigSetupCopy.reviewStrk20Network, "network" to network.name),
             action(card, network, address),
-            fee(card, network)?.takeIf { strk20Relayed(card.kind) },
-        )
+        ) +
+            (change(card, network) + fee(card, network)?.takeIf { strk20Relayed(card.kind) }).filterNotNull()
+
+    /**
+     * One "Keep {value} in this multisig" per note the CallSet returns to the multisig, in the core's
+     * order; null for one that does not decode (a token this network does not bundle).
+     */
+    fun change(
+        card: Strk20CallSetReview,
+        network: NetworkInfo,
+    ): List<String?> =
+        card.change.map { note ->
+            amount(note.amount, note.tokenAddress, network)?.let {
+                IntentCardText.fill(MultisigSetupCopy.reviewStrk20Keep, VALUE to it)
+            }
+        }
 
     /** The action line; null when its token or recipient does not decode, as the extension refuses it. */
     fun action(

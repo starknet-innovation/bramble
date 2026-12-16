@@ -244,6 +244,15 @@ const callSetReviewCopy = (): Readonly<Record<string, string>> => {
   ]);
 };
 
+/**
+ * A CallSet card's Discard (wallet-core's `discard_multisig_strk20_callset`): mobile-only, the
+ * extension has no such action, so it is written once here.
+ */
+const MULTISIG_MOBILE_ONLY = {
+  strk20Discard: "Discard",
+  strk20Discarded: "Discarded.",
+} as const;
+
 /** The create flow's English strings (participants, approval, fund, deploy), a shared
  * account's sync result, and its private-balance section, keyed by name. */
 const multisigSetupCopy = (): Readonly<Record<string, string>> =>
@@ -261,7 +270,8 @@ const multisigSetupCopy = (): Readonly<Record<string, string>> =>
           (SETUP_SINGLES as readonly string[]).includes(key),
       )
       .map(([key, value]) => [setupName(key), value])
-      .concat(Object.entries(callSetReviewCopy())),
+      .concat(Object.entries(callSetReviewCopy()))
+      .concat(Object.entries(MULTISIG_MOBILE_ONLY)),
   );
 
 /** `MultisigSetupCopy.generated.swift`. */

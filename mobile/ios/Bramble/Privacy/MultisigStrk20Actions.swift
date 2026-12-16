@@ -39,9 +39,9 @@ final class MultisigStrk20Actions {
     private(set) var cards: [Strk20CallSetReview] = []
     /// Co-owners' relay invites (`multisigStrk20RelayInvites`, `MultisigStrk20Actions+Invites.swift`).
     private(set) var invites: [Strk20RelayInviteReview] = []
-    /// The kinds with a live proof-bearing intent stored here (`proposedKinds`), so a proved
-    /// request is not proposed twice.
-    private(set) var proposed: Set<Strk20CallSetKind> = []
+    /// The ids of this multisig's live intents (`liveIntents`): a card whose `proposedIntentId` is
+    /// among them is not proposed again or discarded.
+    private(set) var live: Set<String> = []
     private(set) var busy: Busy?
     /// The last action's line: what it did, or a refusal (`failed`).
     private(set) var result: String?
@@ -95,8 +95,8 @@ final class MultisigStrk20Actions {
     /// The extension's action row while the key is held: Register before the multisig is registered
     /// (`canRegister`); once it is, Deposit (`canShield`), Transfer (`canSendPrivately`) and Withdraw
     /// (`canUnshield`); nothing while the reading is unsettled, and no entry while an unsubmitted
-    /// request of its kind is listed (the core has no way to discard one, and a second would race
-    /// it for the same nonce or notes).
+    /// request of its kind is listed (a second would race it for the same nonce or notes; the card's
+    /// Discard frees the entry).
     static func entries(
         _ reading: PrivacyReading,
         capabilities: PrivacyCapabilities,
@@ -121,11 +121,22 @@ final class MultisigStrk20Actions {
     }
 
     /// "Continue" on a card: this wallet's own request, signed to its threshold and not submitted.
-    /// A register or deposit proves, or once proved proposes again unless an intent of its kind is
-    /// still live; a relayed send or unshield only proves (once proved, its card offers Send).
-    static func continues(_ card: Strk20CallSetReview, proposed: Set<Strk20CallSetKind> = []) -> Bool {
+    /// A register or deposit proves, or once proved proposes again unless the intent it was proposed
+    /// as is still live; a relayed send or unshield only proves (once proved, its card offers Send).
+    static func continues(_ card: Strk20CallSetReview, live: Set<String> = []) -> Bool {
         guard card.preparedHere, !card.submitted, card.signed >= card.threshold else { return false }
-        return relayed(card.kind) ? !card.proofReady : !(card.proofReady && proposed.contains(card.kind))
+        return relayed(card.kind) ? !card.proofReady : !(card.proofReady && proposedLive(card, live: live))
+    }
+
+    /// "Discard": this device's copy of a CallSet the relay has not accepted and whose proposed
+    /// intent is not live, as the core allows (`discardMultisigStrk20Callset`). A co-owner's copies
+    /// are untouched.
+    static func discards(_ card: Strk20CallSetReview, live: Set<String> = []) -> Bool {
+        !card.submitted && !proposedLive(card, live: live)
+    }
+
+    private static func proposedLive(_ card: Strk20CallSetReview, live: Set<String>) -> Bool {
+        card.proposedIntentId.map(live.contains) ?? false
     }
 
     /// A private send or unshield: relayed with a fee, never proposed as an intent.
@@ -151,13 +162,10 @@ final class MultisigStrk20Actions {
         }
     }
 
-    /// The kinds of `intents` that are live proof-bearing intents: neither stale nor rejected.
-    static func proposedKinds(_ intents: [MultisigIntent]) -> Set<Strk20CallSetKind> {
-        // ponytail: matched on the core's summaries (`propose.rs`); a CallSet id on the intent would be exact.
-        let kinds: [String: Strk20CallSetKind] = [
-            "Register the multisig viewing key": .register, "Shield into the multisig": .deposit
-        ]
-        return Set(intents.filter { ![.stale, .rejected].contains($0.state) }.compactMap { kinds[$0.summary] })
+    /// The ids of `intents` that are live: neither stale nor rejected (the core refuses to propose a
+    /// CallSet again, or discard it, while the intent it became is one of these).
+    static func liveIntents(_ intents: [MultisigIntent]) -> Set<String> {
+        Set(intents.filter { ![.stale, .rejected].contains($0.state) }.map(\.id))
     }
 
     func loadCards() async {
@@ -167,7 +175,7 @@ final class MultisigStrk20Actions {
             try walletCore.multisigStrk20Callsets(multisigId: id, read: read)
         }) ?? []
         await loadInvites(read)
-        proposed = Self.proposedKinds((try? await MultisigStrk20Key.detached {
+        live = Self.liveIntents((try? await MultisigStrk20Key.detached {
             try walletCore.multisigIntents(multisigId: id)
         }) ?? [])
     }
@@ -243,6 +251,17 @@ final class MultisigStrk20Actions {
     /// "You signed. Waiting for co-owners." below the threshold, else "You signed."
     static func signedLine(_ signed: UInt32, threshold: UInt32) -> String {
         signed < threshold ? MultisigSetupCopy.strk20SignedWaiting : MultisigSetupCopy.strk20Signed
+    }
+
+    /// A card's Discard: forgets this device's copy of the CallSet, its held request and proof.
+    func discard(_ card: Strk20CallSetReview) {
+        run(.card(card.id)) { model in
+            let walletCore = model.core, multisig = model.multisigId, id = card.id
+            try await MultisigStrk20Key.detached {
+                try walletCore.discardMultisigStrk20Callset(multisigId: multisig, callsetId: id)
+            }
+            return MultisigSetupCopy.strk20Discarded
+        }
     }
 
     /// A card's Continue: proves the signed request and freezes its intent, or, once proved,

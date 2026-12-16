@@ -153,6 +153,8 @@ enum MultisigSetupCopy {
     static let strk20Continue = "Continue"
     static let strk20CreateKey = "Create key"
     static let strk20Deposit = "Deposit"
+    static let strk20Discard = "Discard"
+    static let strk20Discarded = "Discarded."
     static let strk20DropKey = "Drop key"
     static let strk20DropPrompt = "This wallet forgets the viewing key. Co-owners who have it still can. Press again to drop it."
     static let strk20Forgot = "This wallet forgot the viewing key."
