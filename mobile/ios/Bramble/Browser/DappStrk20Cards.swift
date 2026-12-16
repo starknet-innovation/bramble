@@ -1,6 +1,6 @@
 import BrambleCore
 
-/// What a STRK20 site card says (wallet-core v0.19.0), in the extension's words
+/// What a STRK20 site card says (wallet-core v0.20.0), in the extension's words
 /// (`approval-cards.ts`), twin of Android's `DappStrk20Cards.kt`: the title, the approve action,
 /// the summary lines (the core's reviewed values filled into the extension's `strk20Review.*`
 /// sentences, or for a private invoke the core's exact action lines), the consequence hint and the
@@ -15,28 +15,18 @@ struct Strk20CardCopy: Equatable {
     let constraints: String
 }
 
-/// The extension's close-only STRK20 notices (`strk20-notice.ts`) mobile can tell before approval.
-enum Strk20Notice: Equatable {
-    case servicesUnavailable, recordLimit
-
-    var line: String {
-        switch self {
-        case .servicesUnavailable:
+enum DappStrk20Cards {
+    /// The line on the core's close-only notice for `kind` (the extension's `strk20UnavailableCard`):
+    /// the core holds a shadow request it can tell will fail on this card, and Close answers the site.
+    static func noticeLine(_ kind: Strk20NoticeKind) -> String {
+        switch kind {
+        case .noAnonymizer:
             DappCopy.strk20ServicesUnavailableNotice
 
         case .recordLimit:
             DappCopy.strk20RecordLimitNotice
         }
     }
-}
-
-enum DappStrk20Cards {
-    /// `MAX_SHADOW_SCOPES` in wallet-core's `vault_rules.rs` (the extension's
-    /// `MAX_SHADOW_ACCOUNT_SCOPES`): the vault's shadow scope table holds at most this many records.
-    static let shadowScopeLimit = 128
-
-    /// The core's text for a `shadow_account_invoke` action line (`private_invoke_transport.rs`).
-    private static let shadowActionPrefix = "Shadow account "
 
     /// The network a STRK20 card was reviewed on; nil for any other card.
     static func network(_ kind: DappCard) -> NetworkId? {
@@ -50,7 +40,7 @@ enum DappStrk20Cards {
         case let .strk20ShadowCommitment(_, _, network, _, _, _):
             network
 
-        case let .strk20Invoke(_, _, network, _, _):
+        case let .strk20Invoke(_, _, network, _, _, _):
             network
 
         default:
@@ -71,36 +61,6 @@ enum DappStrk20Cards {
 
         default:
             false
-        }
-    }
-
-    /// The close-only notice `kind` gets instead of its card, or nil. Only mainnet has a shadow
-    /// account anonymizer (wallet-core `shadow.rs`, `active_anonymizer`), so a shadow request
-    /// elsewhere is "not set up"; a scope the card's account has not recorded for (origin, label)
-    /// when the table is full is the record limit. `scopes` lists every account's recorded scopes
-    /// for its current pool, by account id; empty when they cannot be read, which leaves the
-    /// decision to the core.
-    static func notice(
-        _ kind: DappCard,
-        origin: String,
-        scopes: () -> [String: [Strk20ShadowScope]]
-    ) -> Strk20Notice? {
-        switch kind {
-        case let .strk20ShadowCommitment(accountId, _, network, label, _, _):
-            if network != .mainnet { return .servicesUnavailable }
-            // ponytail: counts the current pool's records only; an older pool's records make the
-            // core refuse after approval instead (a failed request, never a broken vault).
-            let recorded = scopes()
-            let known = (recorded[accountId] ?? []).contains { $0.origin == origin && $0.label == label }
-            let total = recorded.values.reduce(0) { $0 + $1.count }
-            return !known && total >= shadowScopeLimit ? .recordLimit : nil
-
-        case let .strk20Invoke(_, _, network, actions, _):
-            return network != .mainnet && actions.contains { $0.hasPrefix(shadowActionPrefix) }
-                ? .servicesUnavailable : nil
-
-        default:
-            return nil
         }
     }
 
@@ -155,12 +115,14 @@ enum DappStrk20Cards {
                 constraints: DappCopy.strk20DisclosureConstraints
             )
 
-        case let .strk20Invoke(_, address, _, actions, _):
+        case let .strk20Invoke(_, address, _, actions, _, shadow):
+            // A shadow invoke says who can move what its calls leave behind (Sweep, in Settings).
+            let control = shadow == nil ? [] : [DappCopy.strk20ShadowControl]
             return Strk20CardCopy(
                 title: DappCopy.strk20InvokeTitle,
                 action: DappCopy.strk20Approve,
                 address: address,
-                lines: actions.isEmpty ? [DappCopy.strk20Outcome] : actions,
+                lines: (actions.isEmpty ? [DappCopy.strk20Outcome] : actions) + control,
                 hint: nil,
                 constraints: DappCopy.strk20Constraints
             )

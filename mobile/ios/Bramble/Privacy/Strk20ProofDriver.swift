@@ -180,6 +180,61 @@ actor Strk20ProofDriver {
         }
     }
 
+    /// Relays a shadow account sweep (`Strk20ShadowSweep`) from `first` until it needs the person
+    /// (`review`) or ends, under `spend`'s terms: the shadow read and the private-balance read on
+    /// `endpoint`, relay bodies only inside the gateway, `relayExecute` posted once in a task
+    /// cancellation cannot reach. A throw cancels the sweep; one that abandons a dispatched write
+    /// is `outcomeUnknown`, never a refusal.
+    func sweep(_ sweep: Strk20ShadowSweepProtocol, from first: Strk20ShadowSweepStep) async throws
+        -> Strk20ShadowSweepStep {
+        var step = first
+        do {
+            while true {
+                let reply: PrivacyReply
+                switch step {
+                case .review, .submitted, .outcomeUnknown, .failed:
+                    return step
+
+                case let .shadowRead(requests, delayMs):
+                    try Task.checkCancellation()
+                    let replies = try await ShadowBalances.send(requests, delayMs: delayMs, endpoint: endpoint)
+                    step = try sweep.answerShadowRead(responses: replies)
+                    continue
+
+                case let .balanceRead(read, deadlineMs):
+                    try Task.checkCancellation()
+                    reply = try await answer(read, deadline: deadlineMs)
+
+                case let .prepare(proof):
+                    try Task.checkCancellation()
+                    guard let next = try await answer(proof) else { throw Strk20ProofError.Refused }
+                    reply = next
+
+                case let .relayQuote(request):
+                    try Task.checkCancellation()
+                    reply = await relay(request)
+
+                case let .relayExecute(request):
+                    reply = await Task { await self.relay(request) }.value
+                }
+                step = try sweep.advance(reply: reply)
+            }
+        } catch {
+            if sweep.cancel() { return .outcomeUnknown }
+            throw error
+        }
+    }
+
+    private func relay(_ request: Strk20RelayRequest) async -> PrivacyReply {
+        await post(
+            id: request.id,
+            url: request.url,
+            body: request.body,
+            deadline: request.deadlineMs,
+            maxBytes: request.maxResponseBytes
+        )
+    }
+
     /// Relays a confirmed sponsored shield from `first` (`plan.advance(.confirm)`) until it ends
     /// (`submitted`, `outcomeUnknown`). Checks run on `endpoint`; `execute` is posted once to the
     /// sponsor and never retried, in its own task so cancellation cannot abort it, and its reply

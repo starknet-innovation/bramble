@@ -14,6 +14,7 @@ import org.bramble.core.Strk20ProofStep
 import org.bramble.core.WalletCore
 import org.bramble.core.supportedNetworks
 import org.bramble.wallet.privacy.PrivacyCopy
+import org.bramble.wallet.privacy.PrivacyWrites
 import org.bramble.wallet.privacy.Strk20ProofDriver
 import org.bramble.wallet.privacy.strk20Message
 import org.bramble.wallet.security.DeviceClock
@@ -44,6 +45,8 @@ class Strk20ProofDriverTest {
         core.importWallet(PublicWallet.PASSPHRASE, PublicWallet.PHRASE)
         val first = RecoverySelection(AccountFamily.OPEN_ZEPPELIN, 0u, null)
         core.restoreRecoveredAccounts(NetworkId.MAINNET, listOf(first))
+        // v0.20.0 gates registration on the capabilities, which a release core ships off.
+        PrivacyWrites.apply(core, force = true)
         return core to requireNotNull(core.ensureNetworkAccount(NetworkId.MAINNET)).id
     }
 

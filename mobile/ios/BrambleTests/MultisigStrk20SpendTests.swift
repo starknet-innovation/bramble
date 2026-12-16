@@ -32,7 +32,9 @@ final class MultisigStrk20SpendTests: XCTestCase {
             feeRecipient: "0x789",
             submitted: false,
             offer: offer,
-            refresh: offer == .send
+            refresh: offer == .send,
+            proposedIntentId: nil,
+            change: []
         )
     }
 

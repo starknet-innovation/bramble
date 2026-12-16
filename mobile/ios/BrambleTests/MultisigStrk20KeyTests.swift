@@ -230,6 +230,10 @@ struct MultisigStrk20Setup {
                 nostrPublicKey: try coOwnerCore.nostrPublicKey()
             )
         }
+        // wallet-core v0.20.0 gates every multisig STRK20 write on the capabilities, shipped off.
+        for each in [walletCore, coOwnerCore] {
+            try each.debugSetPrivacyCapabilities(capabilities: PrivacyWrites.all)
+        }
         let read = try await ChainReads.authority(of: Self.multisigAddress, on: try mainnet(), via: authority)
         let record = try walletCore.addMultisig(read: read, signers: nil)
         let theirs = try await ChainReads.authority(of: Self.multisigAddress, on: try mainnet(), via: authority)

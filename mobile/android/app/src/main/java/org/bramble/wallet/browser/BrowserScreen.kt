@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 import org.bramble.core.DappCard
 import org.bramble.core.DappCard.Strk20Balances
 import org.bramble.core.DappCard.Strk20Invoke
+import org.bramble.core.DappCard.Strk20Notice
 import org.bramble.core.DappCard.Strk20Register
 import org.bramble.core.DappCard.Strk20ShadowCommitment
 import org.bramble.core.NetworkId
@@ -178,7 +179,7 @@ private fun CardSheet(
             DappInvokeSheet(store, bridge, card, card.kind, back)
         }
 
-        is Strk20Register, is Strk20Balances, is Strk20ShadowCommitment, is Strk20Invoke -> {
+        is Strk20Register, is Strk20Balances, is Strk20ShadowCommitment, is Strk20Invoke, is Strk20Notice -> {
             DappStrk20Sheet(store, bridge, card, back)
         }
     }

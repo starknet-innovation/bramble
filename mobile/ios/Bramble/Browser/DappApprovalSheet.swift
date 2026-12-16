@@ -54,13 +54,13 @@ struct DappAssetOrNetworkSheet: View {
 struct DappApprovalSheet<Content: View>: View {
     @Environment(\.skin) private var skin
     let card: DappRequestSink.Card
-    let title: String
+    let title: String?
     @ViewBuilder let content: () -> Content
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: BrambleMetrics.Section.gap) {
-                Eyebrow(text: title)
+                if let title { Eyebrow(text: title) }
                 Text(card.origin)
                     .brambleText(BrambleTypeScale.mono, weight: BrambleWeight.semibold, mono: true)
                     .accessibilityAddTraits(.isHeader)

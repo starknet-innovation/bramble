@@ -2,19 +2,18 @@ package org.bramble.wallet.browser
 
 import org.bramble.core.DappCard
 import org.bramble.core.NetworkId
-import org.bramble.core.Strk20ShadowScope
+import org.bramble.core.Strk20CollectPolicy
+import org.bramble.core.Strk20NoticeKind
+import org.bramble.core.Strk20ShadowInvokeReview
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Test
 
-/** The STRK20 site cards' copy and close-only notices, in the extension's words. */
+/** The STRK20 site cards' copy and the core's close-only notices, in the extension's words. */
 class DappStrk20CardsTest {
     private val origin = "https://app.example.com"
 
     private fun shadow(network: NetworkId = NetworkId.MAINNET) =
         DappCard.Strk20ShadowCommitment("acct", "0x1", network, "Market", "0x7", "0xabc")
-
-    private fun scope(label: String) = Strk20ShadowScope(origin, label, "0xabc", true, emptyList())
 
     @Test
     fun balancesNameApprovedTokens() {
@@ -53,41 +52,29 @@ class DappStrk20CardsTest {
     @Test
     fun invokeShowsExactActions() {
         val line = "Shadow account Market, nonce 0x1, collect all. Calls: 0x47.swap([])"
-        val copy = strk20Copy(DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, listOf(line), false), origin)!!
-        assertEquals(listOf(line), copy.lines)
-        assertEquals(DappCopy.strk20Constraints, copy.constraints)
-    }
-
-    @Test
-    fun shadowOffMainnetNotSetUp() {
-        assertEquals(Strk20Notice.SERVICES_UNAVAILABLE, strk20Notice(shadow(NetworkId.SEPOLIA), origin) { emptyMap() })
-        val invoke = DappCard.Strk20Invoke("a", "0x1", NetworkId.SEPOLIA, listOf("Shadow account M, nonce 0x1"), false)
-        assertEquals(Strk20Notice.SERVICES_UNAVAILABLE, strk20Notice(invoke, origin) { emptyMap() })
-        val pool =
-            DappCard.Strk20Invoke(
-                "a",
-                "0x1",
-                NetworkId.SEPOLIA,
-                listOf("Pool call to 0x1 with calldata []"),
-                false,
+        val facts =
+            Strk20ShadowInvokeReview(
+                origin,
+                "Market",
+                1UL,
+                "0xabc",
+                emptyList(),
+                Strk20CollectPolicy.All,
+                emptyList(),
             )
-        assertNull(strk20Notice(pool, origin) { emptyMap() })
-        assertNull(strk20Notice(shadow(), origin) { emptyMap() })
+        val card = DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, listOf(line), false, facts)
+        val copy = strk20Copy(card, origin)!!
+        assertEquals(listOf(line, DappCopy.strk20ShadowControl), copy.lines)
+        val bare = DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, emptyList(), false, facts)
+        assertEquals(listOf(DappCopy.strk20Outcome, DappCopy.strk20ShadowControl), strk20Copy(bare, origin)!!.lines)
+        assertEquals(DappCopy.strk20Constraints, copy.constraints)
+        val pool = DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, listOf("Pool call"), false, null)
+        assertEquals("no control line without a shadow invoke", listOf("Pool call"), strk20Copy(pool, origin)!!.lines)
     }
 
     @Test
-    fun fullTableRefusesNewScope() {
-        val full = List(SHADOW_SCOPE_LIMIT) { scope("s$it") }
-        assertEquals(Strk20Notice.RECORD_LIMIT, strk20Notice(shadow(), origin) { mapOf("acct" to full) })
-        // Spread over accounts, it is still full.
-        assertEquals(
-            Strk20Notice.RECORD_LIMIT,
-            strk20Notice(shadow(), origin) { mapOf("acct" to full.take(1), "other" to full.drop(1)) },
-        )
-        // A scope this account already recorded adds no record.
-        assertNull(strk20Notice(shadow(), origin) { mapOf("acct" to full.drop(1) + scope("Market")) })
-        assertNull(strk20Notice(shadow(), origin) { mapOf("acct" to full.drop(1)) })
-        // Unreadable records leave the decision to the core.
-        assertNull(strk20Notice(shadow(), origin) { null })
+    fun noticeLinesAreTheExtensions() {
+        assertEquals(DappCopy.strk20ServicesUnavailableNotice, strk20NoticeLine(Strk20NoticeKind.NO_ANONYMIZER))
+        assertEquals(DappCopy.strk20RecordLimitNotice, strk20NoticeLine(Strk20NoticeKind.RECORD_LIMIT))
     }
 }

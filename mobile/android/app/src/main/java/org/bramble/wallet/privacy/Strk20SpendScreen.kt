@@ -174,7 +174,7 @@ private fun SpendForm(
 
 /** A wait: spinner, title, then [footer]. */
 @Composable
-private fun SpendBusy(
+internal fun SpendBusy(
     title: String,
     footer: @Composable () -> Unit,
 ) {
