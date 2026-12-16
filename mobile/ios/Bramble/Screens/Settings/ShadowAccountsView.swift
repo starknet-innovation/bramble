@@ -156,10 +156,13 @@ struct ShadowAccountsView: View {
     }
 
     private func check(_ scope: Strk20ShadowScope, key: String) {
+        let account = store.activeRecord?.id
         checking.insert(key)
         Task {
-            checks[key] = await store.checkShadowBalances(scope)
+            let outcome = await store.checkShadowBalances(scope)
             checking.remove(key)
+            // A switch mid-read cleared `checks`: this read belongs to the other account.
+            if store.activeRecord?.id == account { checks[key] = outcome }
         }
     }
 

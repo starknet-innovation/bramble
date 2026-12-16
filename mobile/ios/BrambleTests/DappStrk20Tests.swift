@@ -82,6 +82,11 @@ final class DappStrk20Tests: XCTestCase {
             DappCopy.strk20ShadowControl
         ])
         XCTAssertTrue(DappCopy.strk20ShadowControl.contains("Sweep in Settings"))
+        XCTAssertEqual(
+            try lines([], shadow: facts),
+            [DappCopy.strk20Outcome] + DappStrk20Cards.shadowLines(facts),
+            "the shadow facts stay when the core lists no action, as on Android"
+        )
         XCTAssertEqual(try lines(["Pool call"]), ["Pool call"], "no control line without a shadow invoke")
     }
 

@@ -120,7 +120,7 @@ enum DappStrk20Cards {
                 title: DappCopy.strk20InvokeTitle,
                 action: DappCopy.strk20Approve,
                 address: address,
-                lines: actions.isEmpty ? [DappCopy.strk20Outcome] : actions + (shadow.map(shadowLines) ?? []),
+                lines: (actions.isEmpty ? [DappCopy.strk20Outcome] : actions) + (shadow.map(shadowLines) ?? []),
                 hint: nil,
                 constraints: DappCopy.strk20Constraints
             )
