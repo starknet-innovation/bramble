@@ -40,7 +40,6 @@ import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.TaskList
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.portfolio.tokensChanged
-import org.bramble.wallet.refreshBalances
 import org.bramble.wallet.send.RpcEndpoint
 import org.bramble.wallet.strkFunded
 
@@ -179,11 +178,7 @@ fun WalletStore.makeActivation(): Strk20Activation? {
         },
         reading = privacy.state,
         track = { plans += it },
-        registered = {
-            // Start the poll first: a screen that leaves cancels this callback at its next suspension.
-            settlePrivacy { privacyRegistered }
-            refreshPrivacy()
-        },
+        registered = { privateWriteLanded(account.id, balances = false) { privacyRegistered } },
     )
 }
 
@@ -236,12 +231,7 @@ fun WalletStore.makeShield(tokenAddress: String?): Strk20Shield? {
             )
         },
         track = { shieldPlans += it },
-        shielded = {
-            // Start the poll first: a screen that leaves cancels this callback at its next suspension.
-            settlePrivacy()
-            refreshPrivacy()
-            refreshBalances()
-        },
+        shielded = { privateWriteLanded(account.id) },
     )
 }
 

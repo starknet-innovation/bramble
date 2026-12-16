@@ -8,6 +8,7 @@ import kotlinx.coroutines.withContext
 import org.bramble.core.PrivacyReading
 import org.bramble.core.PrivacyRegistration
 import org.bramble.wallet.WalletStore
+import org.bramble.wallet.refreshBalances
 
 private const val SETTLE_TICK_MS = 3_000L
 private const val SETTLE_WINDOW_MS = 120_000L
@@ -55,6 +56,24 @@ private suspend fun WalletStore.settleLoop(
         if (activeRecord?.id != accountId || refreshedAndSettled(settled)) break
         due = privacySettleDue(++index, start, SystemClock.elapsedRealtime())
     }
+}
+
+/**
+ * A private write of [accountId] was accepted: the settle poll, a re-read and, with [balances], the
+ * public balances, only while it is still the active account, twin of the iOS
+ * `WalletStore.privateWriteLanded`. A write that lands after an account switch (a confirmed spend
+ * outlives its screen) leaves the new account alone.
+ */
+suspend fun WalletStore.privateWriteLanded(
+    accountId: String,
+    balances: Boolean = true,
+    settled: (WalletStore.() -> Boolean)? = null,
+) {
+    if (activeRecord?.id != accountId) return
+    // Start the poll first: a screen that leaves cancels this callback at its next suspension.
+    settlePrivacy(settled)
+    refreshPrivacy()
+    if (balances) refreshBalances()
 }
 
 /** Whether the last read says this account is registered (ends an activation's settle). */
