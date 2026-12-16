@@ -2,8 +2,9 @@
  * Trunk-based development invariants (DEVELOPMENT.md): `main` is the only
  * long-lived branch, every scheduled suite tests `main` at an immutable commit,
  * the heavy self-hosted pipeline never runs fork code, the PR guards are
- * advisory, and a release tag ships only if its commit is on `main`. Each case
- * mutates one control in the real workflow and expects the policy to name it.
+ * advisory while the PR checklist blocks, and a release tag ships only if its
+ * commit is on `main`. Each case mutates one control in the real workflow and
+ * expects the policy to name it.
  */
 import { describe, expect, test } from "bun:test";
 import { readWorkflowSources } from "../../scripts/workflow-inventory";
@@ -227,11 +228,69 @@ const cases = [
     failure: "release-validation must run the E2E suite on every push to main",
   },
   {
-    name: "rejects dropping the local E2E advisory",
-    workflow: "ci.yml",
-    search: 'if (!/- \\[x\\] `bun run test:e2e` passes/i.test(pr.body || "")) {',
-    replacement: "if (false) {",
-    failure: "pr-guards must warn when a pull request does not report a local E2E run",
+    name: "rejects a PR checklist that ignores body edits",
+    workflow: "pr-checklist.yml",
+    search: "types: [opened, edited, synchronize, reopened]\n",
+    replacement: "types: [opened, synchronize, reopened]\n",
+    failure: "pr-checklist must re-run when the PR body is edited",
+  },
+  {
+    name: "rejects a PR checklist that can skip",
+    workflow: "pr-checklist.yml",
+    search: "  pr-checklist:\n    runs-on: ubuntu-latest\n",
+    replacement:
+      "  pr-checklist:\n    if: github.event.action != 'edited'\n    runs-on: ubuntu-latest\n",
+    failure: "pr-checklist is a required gate and must never report a skip",
+  },
+  {
+    name: "rejects a PR checklist that only warns",
+    workflow: "pr-checklist.yml",
+    search: "if (open.length > 0) {\n              core.setFailed(\n",
+    replacement: "if (open.length > 0) {\n              core.warning(\n",
+    failure: "pr-checklist must fail a PR whose Checks section is incomplete",
+  },
+  {
+    name: "rejects a PR checklist job with token scopes",
+    workflow: "pr-checklist.yml",
+    search: "    permissions: {}\n",
+    replacement: "    permissions:\n      pull-requests: write\n",
+    failure: "pr-checklist must hold no token scopes",
+  },
+  {
+    name: "rejects a PR checklist on a self-hosted runner",
+    workflow: "pr-checklist.yml",
+    search: "  pr-checklist:\n    runs-on: ubuntu-latest\n",
+    replacement: "  pr-checklist:\n    runs-on: self-hosted\n",
+    failure: "pr-checklist must run on a hosted runner",
+  },
+  {
+    name: "rejects a self-hosted sibling job in the PR checklist workflow",
+    workflow: "pr-checklist.yml",
+    search: "jobs:\n",
+    replacement: "jobs:\n  other:\n    runs-on: self-hosted\n    steps: []\n",
+    failure: "pr-checklist.yml must run every job on a hosted runner",
+  },
+  {
+    name: "rejects a PR checklist on a privileged trigger",
+    workflow: "pr-checklist.yml",
+    search: "on:\n  pull_request:\n",
+    replacement: "on:\n  pull_request_target:\n",
+    failure: "pr-checklist must run on the pull_request trigger",
+  },
+  {
+    name: "rejects a PR checklist that adds a workflow_run trigger",
+    workflow: "pr-checklist.yml",
+    search: "on:\n  pull_request:\n",
+    replacement: "on:\n  workflow_run:\n    workflows: [CI]\n  pull_request:\n",
+    failure:
+      "pr-checklist must never use workflow_run:; it would run with the base repository's privileges",
+  },
+  {
+    name: "rejects a PR checklist that fails Dependabot PRs",
+    workflow: "pr-checklist.yml",
+    search: 'context.payload.pull_request.user.login === "dependabot[bot]"',
+    replacement: 'context.payload.pull_request.user.login === "nobody"',
+    failure: "pr-checklist must pass Dependabot PRs, whose bodies have no Checks section",
   },
   {
     name: "rejects a pr-guards that lets a pull request merge over a red main",
