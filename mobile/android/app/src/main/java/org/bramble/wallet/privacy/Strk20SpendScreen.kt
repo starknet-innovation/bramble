@@ -33,7 +33,6 @@ import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.textStyle
-import org.bramble.wallet.refreshBalances
 import org.bramble.wallet.send.CopyableMessage
 import org.bramble.wallet.send.Outcome
 import org.bramble.wallet.send.RpcEndpoint
@@ -327,12 +326,7 @@ fun WalletStore.makeSpend(tokenAddress: String): Strk20Spend? {
                 { SystemClock.elapsedRealtime().toULong() },
             )
         },
-        spent = {
-            // Start the poll first: a screen that leaves cancels this callback at its next suspension.
-            settlePrivacy()
-            refreshPrivacy()
-            refreshBalances()
-        },
+        spent = { privateWriteLanded(account.id) },
     )
 }
 
