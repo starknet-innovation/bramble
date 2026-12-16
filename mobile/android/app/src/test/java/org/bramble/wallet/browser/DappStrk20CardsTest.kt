@@ -65,6 +65,8 @@ class DappStrk20CardsTest {
         val card = DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, listOf(line), false, facts)
         val copy = strk20Copy(card, origin)!!
         assertEquals(listOf(line, DappCopy.strk20ShadowControl), copy.lines)
+        val bare = DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, emptyList(), false, facts)
+        assertEquals(listOf(DappCopy.strk20Outcome, DappCopy.strk20ShadowControl), strk20Copy(bare, origin)!!.lines)
         assertEquals(DappCopy.strk20Constraints, copy.constraints)
         val pool = DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, listOf("Pool call"), false, null)
         assertEquals("no control line without a shadow invoke", listOf("Pool call"), strk20Copy(pool, origin)!!.lines)

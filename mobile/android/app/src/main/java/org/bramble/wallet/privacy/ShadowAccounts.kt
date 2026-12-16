@@ -1,5 +1,6 @@
 package org.bramble.wallet.privacy
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -104,6 +105,8 @@ fun ShadowAccountsScreen(
     }
     sweeping?.let { sweep ->
         DisposableEffect(sweep) { onDispose { sweep.close() } }
+        // System back leaves the sweep for the list, as its header's back does, not the whole flow.
+        BackHandler { sweeping = null }
         ShadowSweepScreen(store, sweep, viewActivity = showActivity, leave = { sweeping = null })
         return
     }
