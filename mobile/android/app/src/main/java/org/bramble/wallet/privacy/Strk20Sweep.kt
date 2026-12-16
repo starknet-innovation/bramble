@@ -13,6 +13,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bramble.core.CoreException
+import org.bramble.core.PrivacyReply
 import org.bramble.core.RpcRequest
 import org.bramble.core.RpcResponse
 import org.bramble.core.SendFailure
@@ -20,6 +21,7 @@ import org.bramble.core.SendFailureCode
 import org.bramble.core.StepReply
 import org.bramble.core.Strk20InvokeFee
 import org.bramble.core.Strk20ProofException
+import org.bramble.core.Strk20RelayRequest
 import org.bramble.core.Strk20ShadowAccountEntry
 import org.bramble.core.Strk20ShadowBalanceReadInterface
 import org.bramble.core.Strk20ShadowBalanceStep
@@ -388,28 +390,12 @@ suspend fun Strk20ProofDriver.sweep(
 
                         is Strk20ShadowSweepStep.RelayQuote -> {
                             kotlin.coroutines.coroutineContext.ensureActive()
-                            val request = current.request
-                            post(
-                                request.id,
-                                request.url,
-                                request.body,
-                                request.deadlineMs,
-                                request.maxResponseBytes,
-                            )
+                            post(current.request)
                         }
 
                         is Strk20ShadowSweepStep.RelayExecute -> {
                             // Handed off: never abandoned on cancel, so the core gets its reply.
-                            val request = current.request
-                            withContext(NonCancellable) {
-                                post(
-                                    request.id,
-                                    request.url,
-                                    request.body,
-                                    request.deadlineMs,
-                                    request.maxResponseBytes,
-                                )
-                            }
+                            withContext(NonCancellable) { post(current.request) }
                         }
                     }
                 step = withContext(Dispatchers.Default + NonCancellable) { sweep.advance(reply) }
@@ -418,6 +404,9 @@ suspend fun Strk20ProofDriver.sweep(
     if (sweep.cancel() && failure !is CancellationException) return Strk20ShadowSweepStep.OutcomeUnknown
     throw checkNotNull(failure)
 }
+
+private suspend fun Strk20ProofDriver.post(request: Strk20RelayRequest): PrivacyReply =
+    post(request.id, request.url, request.body, request.deadlineMs, request.maxResponseBytes)
 
 // ponytail: sent one after another; the extension sends a batch (at most 4) together. Race them if
 // the scan ever feels slow.

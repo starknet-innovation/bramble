@@ -136,8 +136,9 @@ struct ShadowAccountsView: View {
             checks = [:]
             records = store.shadowScopes()
         }
-        // A sweep may have moved what a read listed: drop every read, as Android's rows do.
-        .sheet(item: $sweeping, onDismiss: dropChecks) { sweep in
+        // A sweep may have moved what a read listed and recorded a scan-window nonce: drop every
+        // read and re-read the records, as Android does.
+        .sheet(item: $sweeping, onDismiss: reload) { sweep in
             ShadowSweepView(model: sweep) {
                 sweeping = nil
                 store.tab = .activity
@@ -149,8 +150,9 @@ struct ShadowAccountsView: View {
         }
     }
 
-    private func dropChecks() {
+    private func reload() {
         checks = [:]
+        records = store.shadowScopes()
     }
 
     private func check(_ scope: Strk20ShadowScope, key: String) {
@@ -188,7 +190,6 @@ struct ShadowAccountsView: View {
                 PillButton(DappCopy.shadowAccountsCheck, kind: .secondary, busy: checking.contains(key), small: true) {
                     check(scope, key: key)
                 }
-                .disabled(checking.contains(key))
                 if let outcome = checks[key] {
                     let canSweep = PrivacyWrites.capabilities.canSendPrivately
                     ShadowBalancesList(outcome: outcome, canSweep: canSweep) { nonce in

@@ -97,7 +97,8 @@ fun ShadowAccountsScreen(
     // after a recreation, but its receipt is not shown again. Hold it on the store if that matters.
     var sweeping by remember { mutableStateOf<Strk20Sweep?>(null) }
     val showActivity = LocalShowActivity.current
-    LaunchedEffect(accountId) {
+    // Re-read when a sweep closes: its review records a scan-window nonce in the vault.
+    LaunchedEffect(accountId, sweeping == null) {
         scopes = withContext(Dispatchers.Default) { store.shadowScopes() }
         loaded = true
     }

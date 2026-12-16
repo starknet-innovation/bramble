@@ -54,10 +54,8 @@ internal fun ShadowBalancesList(
     }
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
         listed.accounts.forEach { account -> ShadowAccountRow(account, canSweep) { sweep(account.nonce) } }
-        ShadowBalances
-            .unlisted(
-                listed,
-            )?.let { Text(it, color = skin.muted, style = textStyle(BrambleTypeScale.label)) }
+        val unlisted = ShadowBalances.unlisted(listed)
+        if (unlisted != null) Text(unlisted, color = skin.muted, style = textStyle(BrambleTypeScale.label))
     }
 }
 
