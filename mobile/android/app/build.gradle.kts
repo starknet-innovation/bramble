@@ -69,9 +69,11 @@ val coreScript: File = rootDir.resolve("../scripts/build-core-android.sh")
 // A release build when Gradle was asked for a release task, else debug (also for IDE sync).
 val coreProfile = if (gradle.startParameter.taskNames.any { it.contains("Release") }) "release" else "debug"
 // The script's default ABIs unless BRAMBLE_ANDROID_ABIS (or -Pbramble.coreAbis) narrows them.
-val coreAbis = providers.gradleProperty("bramble.coreAbis")
-    .orElse(providers.environmentVariable("BRAMBLE_ANDROID_ABIS"))
-    .orElse("arm64-v8a x86_64")
+val coreAbis =
+    providers
+        .gradleProperty("bramble.coreAbis")
+        .orElse(providers.environmentVariable("BRAMBLE_ANDROID_ABIS"))
+        .orElse("arm64-v8a x86_64")
 
 val buildCore by tasks.registering(Exec::class) {
     description = "Builds the Rust core and its Kotlin bindings (mobile/scripts/build-core-android.sh)."
@@ -82,7 +84,7 @@ val buildCore by tasks.registering(Exec::class) {
     inputs.files(
         fileTree(coreDir.resolve("src")),
         coreDir.resolve("Cargo.toml"),
-        coreDir.resolve("Cargo.lock")
+        coreDir.resolve("Cargo.lock"),
     )
     inputs.file(coreScript)
     inputs.property("profile", coreProfile)
@@ -99,21 +101,32 @@ val buildCore by tasks.registering(Exec::class) {
         // - NDK directory (ANDROID_NDK_HOME when set, else the newest NDK installed in the SDK)
         // - Android ABIs to be built
         // - Cargo path
-        val ndkRoot = androidComponents.sdkComponents.sdkDirectory.get().dir("ndk").asFile
+        val ndkRoot =
+            androidComponents.sdkComponents.sdkDirectory
+                .get()
+                .dir("ndk")
+                .asFile
         // The version comes from each NDK's source.properties (Pkg.Revision), not its folder name: a
         // folder reads "30.0.14904198" while its revision is "30.0.14904198-beta1". Only stable
         // "major.minor.build" revisions count, compared as numbers.
         val stableRevision = Regex("""^Pkg\.Revision\s*=\s*(\d+)\.(\d+)\.(\d+)\s*$""", RegexOption.MULTILINE)
-        val newestStable = ndkRoot.listFiles { file -> file.isDirectory }.orEmpty()
-            .mapNotNull { dir ->
-                val properties = dir.resolve("source.properties").takeIf { it.isFile } ?: return@mapNotNull null
-                val match = stableRevision.find(properties.readText()) ?: return@mapNotNull null
-                dir to match.groupValues.drop(1).map(String::toLong)
-            }
-            .maxWithOrNull { (_, a), (_, b) -> a.zip(b).map { (x, y) -> x.compareTo(y) }.firstOrNull { it != 0 } ?: 0 }
-            ?.first
+        val newestStable =
+            ndkRoot
+                .listFiles { file -> file.isDirectory }
+                .orEmpty()
+                .mapNotNull { dir ->
+                    dir
+                        .resolve("source.properties")
+                        .takeIf { it.isFile }
+                        ?.let { stableRevision.find(it.readText()) }
+                        ?.let { match -> dir to match.groupValues.drop(1).map(String::toLong) }
+                }.maxWithOrNull { (_, a), (_, b) ->
+                    a.zip(b).map { (x, y) -> x.compareTo(y) }.firstOrNull { it != 0 } ?: 0
+                }?.first
         val ndk = System.getenv("ANDROID_NDK_HOME")?.takeIf { it.isNotBlank() }?.let(::File) ?: newestStable
-        checkNotNull(ndk) { "no stable NDK: set ANDROID_NDK_HOME or install one with the SDK manager (looked in $ndkRoot)" }
+        checkNotNull(ndk) {
+            "no stable NDK: set ANDROID_NDK_HOME or install one with the SDK manager (looked in $ndkRoot)"
+        }
         check(ndk.isDirectory) { "missing NDK $ndk (from ANDROID_NDK_HOME)" }
         logger.info("buildCore: NDK $ndk")
         environment("ANDROID_NDK_HOME", ndk.path)
