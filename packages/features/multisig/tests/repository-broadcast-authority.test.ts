@@ -11,6 +11,7 @@ import {
   argentMultisigIntentId,
   isArgentMultisigSigningIntent,
   memoryMultisigStore,
+  staleArgentMultisigIntent,
 } from "@bramble/multisig/repository";
 import {
   ARGENT_MULTISIG_CONTRACT,
@@ -170,5 +171,19 @@ describe("broadcast authority of a partially signed intent", () => {
     expect(await registry.upsertIntent({ ...intent, notFoundCount: 2 })).toBe("stored");
     expect(await registry.upsertIntent({ ...intent, notFoundCount: 1 })).toBe("conflict");
     expect(await registry.upsertIntent(withBroadcast(intent, "submitted"))).toBe("stored");
+  });
+
+  test("a stale mark drops a not-found tally so the intent can be stored", async () => {
+    const intent = await preparedIntent();
+    const open = { ...intent, notFoundCount: 1 };
+    const registry = memoryMultisigStore();
+    await registry.upsertMultisig(record);
+    expect(await registry.upsertIntent(open)).toBe("stored");
+
+    const stale = staleArgentMultisigIntent(open, "config");
+    expect(stale.notFoundCount).toBeUndefined();
+    expect(stale).toMatchObject({ staleReason: "config", state: "stale" });
+    expect(isArgentMultisigSigningIntent({ ...stale, notFoundCount: 1 })).toBe(false);
+    expect(await registry.upsertIntent(stale)).toBe("stored");
   });
 });
