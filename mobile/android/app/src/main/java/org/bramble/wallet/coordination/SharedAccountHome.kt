@@ -127,7 +127,6 @@ internal fun SharedAccountHomeScreen(
                 strk20,
                 store.networkInfo,
                 record.address,
-                store.portfolio.tracked.map { it.token },
                 scope,
             )
         } else {

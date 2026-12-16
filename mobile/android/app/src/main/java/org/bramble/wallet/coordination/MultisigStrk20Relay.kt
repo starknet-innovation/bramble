@@ -121,10 +121,7 @@ suspend fun MultisigStrk20Actions.unlockAnyway() =
 
 /** The card's own terms reviewed again: its token, amount and recipient, freshly quoted. */
 private suspend fun MultisigStrk20Actions.reviewAgain(card: Strk20CallSetReview) {
-    val token =
-        network.tokens.firstOrNull { known ->
-            card.tokenAddress?.let { MultisigStrk20CardText.same(known.address, it) } == true
-        }
+    val token = MultisigStrk20CardText.token(card.tokenAddress, tokens)
     val raw = card.amount
     val recipient = card.recipient
     if (token == null || raw == null || recipient == null) throw Strk20ProofException.Refused()

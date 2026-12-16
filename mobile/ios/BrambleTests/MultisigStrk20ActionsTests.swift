@@ -24,7 +24,6 @@ final class MultisigStrk20ActionsTests: XCTestCase {
     }
 
     func testACardsControlFollowsItsKindsCapability() throws {
-        let network = try mainnet()
         func writes(_ kind: Strk20CallSetKind, _ capabilities: PrivacyCapabilities, fee: Bool = true) throws -> Bool {
             var card = try review(kind: kind)
             if fee {
@@ -32,7 +31,7 @@ final class MultisigStrk20ActionsTests: XCTestCase {
                 card.feeAmount = "6000000000000000000"
                 card.feeRecipient = "0x789"
             }
-            return MultisigStrk20Actions.writes(card, capabilities: capabilities, network: network)
+            return MultisigStrk20Actions.writes(card, capabilities: capabilities, tokens: mainnetTracked())
         }
         let registerOnly = PrivacyCapabilities(
             canRegister: true, canShield: false, canSendPrivately: true, canUnshield: true
@@ -95,9 +94,9 @@ final class MultisigStrk20ActionsTests: XCTestCase {
     }
 
     func testCardLinesAreTheExtensionsReview() throws {
-        let network = try mainnet()
+        let network = try mainnet(), tokens = mainnetTracked()
         let card = try review(kind: .deposit)
-        XCTAssertEqual(MultisigStrk20CardText.lines(card, network: network, address: "0x123"), [
+        XCTAssertEqual(MultisigStrk20CardText.lines(card, network: network, tokens: tokens, address: "0x123"), [
             "Account 0x" + String(repeating: "0", count: 61) + "123",
             "Network \(network.name)",
             "Deposit 1.5 STRK"
@@ -106,19 +105,19 @@ final class MultisigStrk20ActionsTests: XCTestCase {
         moved.kind = .transfer
         moved.recipient = "0x123"
         XCTAssertEqual(
-            MultisigStrk20CardText.lines(moved, network: network, address: "0x123").last,
+            MultisigStrk20CardText.lines(moved, network: network, tokens: tokens, address: "0x123").last,
             "Keep 1.5 STRK in this multisig"
         )
         moved.kind = .withdraw
         moved.recipient = "0xb0b"
         XCTAssertEqual(
-            MultisigStrk20CardText.lines(moved, network: network, address: "0x123").last,
+            MultisigStrk20CardText.lines(moved, network: network, tokens: tokens, address: "0x123").last,
             "Withdraw 1.5 STRK to 0x" + String(repeating: "0", count: 61) + "b0b"
         )
         var register = card
         register.kind = .register
         XCTAssertEqual(
-            MultisigStrk20CardText.lines(register, network: network, address: "0x123").last,
+            MultisigStrk20CardText.lines(register, network: network, tokens: tokens, address: "0x123").last,
             "Register this multisig's private balance"
         )
         XCTAssertFalse(MultisigStrk20Actions.continues(card), "one signature short of two")
@@ -252,6 +251,26 @@ final class MultisigStrk20ActionsTests: XCTestCase {
         XCTAssertEqual(own.cards, [])
     }
 
+    /// The extension's review scope is the tracked tokens: a custom one the form offers is one its
+    /// card names, and an untracked one leaves the card without its action line.
+    func testACustomTrackedTokenIsOfferedAndNamedOnItsCard() async throws {
+        let preferences = TokenPreferences(persisted: nil)
+        _ = try preferences.add(token: TokenConfig(
+            id: "", network: .mainnet, address: "0x5ec0e7", symbol: "CSTM", name: "Custom", decimals: 6
+        ))
+        let setup = try await MultisigStrk20Setup.make()
+        let own = try strk20Actions(setup) { preferences }
+        let custom = try XCTUnwrap(
+            own.tokens.first { MultisigStrk20CardText.same($0.address, "0x5ec0e7") }, "the deposit form offers it"
+        )
+        var card = try review(kind: .deposit)
+        card.tokenAddress = custom.address
+        card.amount = "1500000"
+        let lines = MultisigStrk20CardText.lines(card, network: try mainnet(), tokens: own.tokens, address: "0x123")
+        XCTAssertEqual(lines.last, "Deposit 1.5 CSTM")
+        XCTAssertNil(MultisigStrk20CardText.action(card, tokens: mainnetTracked(), address: "0x123"))
+    }
+
     func testDepositOfAnUnbundledTokenIsRefused() async throws {
         let setup = try await MultisigStrk20Setup.make()
         _ = try await strk20ShareKey(setup)
@@ -326,7 +345,8 @@ func strk20Actions(
     core: WalletCore? = nil,
     signer: String? = nil,
     relays: RelayTransport = StubRelayTransport(events: []),
-    privacy: PrivacyTransport & RpcTransport = CountingPrivacy()
+    privacy: PrivacyTransport & RpcTransport = CountingPrivacy(),
+    preferences: @escaping () -> TokenPreferences = { TokenPreferences(persisted: nil) }
 ) throws -> MultisigStrk20Actions {
     let account = signer ?? setup.ownSigner
     return MultisigStrk20Actions(
@@ -337,6 +357,7 @@ func strk20Actions(
         relays: relays,
         privacy: (privacy, privacy),
         signers: { [account] },
+        preferences: { preferences() },
         publishing: { _ in
             // Untracked: no store to lock.
         }
