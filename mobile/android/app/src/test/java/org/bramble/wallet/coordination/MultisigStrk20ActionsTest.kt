@@ -9,6 +9,7 @@ import org.bramble.core.PrivacyRegistration
 import org.bramble.core.Strk20CallSetKind
 import org.bramble.core.Strk20CallSetOffer
 import org.bramble.core.Strk20CallSetReview
+import org.bramble.core.TokenConfig
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
@@ -64,7 +65,7 @@ class MultisigStrk20ActionsTest {
     @Test
     fun controlFollowsItsKind() {
         val writes = { kind: Strk20CallSetKind, capabilities: PrivacyCapabilities ->
-            strk20Writes(card.copy(kind = kind), capabilities, mainnet)
+            strk20Writes(card.copy(kind = kind), capabilities, emptyList())
         }
         val registerOnly = all.copy(canShield = false)
         assertTrue(writes(Strk20CallSetKind.REGISTER, registerOnly))
@@ -81,7 +82,7 @@ class MultisigStrk20ActionsTest {
                 feeAmount = "6",
                 feeRecipient = "0x789",
             )
-        assertFalse("a fee this network cannot name is not shown", strk20Writes(unbundledFee, every, mainnet))
+        assertFalse("a fee this network cannot name is not shown", strk20Writes(unbundledFee, every, emptyList()))
         assertFalse(writes(Strk20CallSetKind.REGISTER, none))
     }
 
@@ -145,12 +146,26 @@ class MultisigStrk20ActionsTest {
                 "Network Mainnet",
                 "Register this multisig's private balance",
             ),
-            MultisigStrk20CardText.lines(card, network, "0x123"),
+            MultisigStrk20CardText.lines(card, network, emptyList(), "0x123"),
         )
-        // A deposit of a token this network does not bundle has no action line, so it is not signed.
+        // A deposit of a token the wallet does not track has no action line, so it is not signed.
         val unknown = card.copy(kind = Strk20CallSetKind.DEPOSIT, tokenAddress = "0x99", amount = "1")
-        assertEquals(null, MultisigStrk20CardText.action(unknown, network, "0x123"))
-        assertEquals(2, MultisigStrk20CardText.lines(unknown, network, "0x123").size)
+        assertEquals(null, MultisigStrk20CardText.action(unknown, emptyList(), "0x123"))
+        assertEquals(2, MultisigStrk20CardText.lines(unknown, network, emptyList(), "0x123").size)
+    }
+
+    /**
+     * The extension's review scope is the tracked tokens (`multisigStrk20ReviewScope`): a custom
+     * token the deposit form offers is the one a card's amount and its review again are read in,
+     * matched at any felt width. Its formatted line needs the native core, so iOS pins the text.
+     */
+    @Test
+    fun customTrackedTokenNamesCard() {
+        val custom = TokenConfig("SN_MAIN:0x5ec0e7", NetworkId.MAINNET, "0x5ec0e7", "CSTM", "Custom", 6u)
+        val tracked = listOf(custom)
+        assertEquals(custom, MultisigStrk20CardText.token(MultisigStrk20CardText.padded("0x5EC0E7"), tracked))
+        assertEquals(null, MultisigStrk20CardText.token("0x5ec0e7", emptyList()))
+        assertEquals(null, MultisigStrk20CardText.token(null, tracked))
     }
 
     @Test

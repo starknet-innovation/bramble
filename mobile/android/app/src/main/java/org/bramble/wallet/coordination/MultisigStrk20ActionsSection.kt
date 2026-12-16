@@ -62,10 +62,10 @@ internal fun MultisigStrk20ActionsSection(
     model: MultisigStrk20Actions,
     reading: PrivacyReading,
     address: String,
-    tokens: List<TokenConfig>,
     scope: CoroutineScope,
 ) {
     val capabilities = PrivacyWrites.capabilities
+    val tokens = model.tokens
     var form by remember { mutableStateOf<Strk20CallSetKind?>(null) }
     // A review left open when the screen goes is closed, as the iOS model's cancel closes it.
     DisposableEffect(model) { onDispose { model.discardSpend() } }
@@ -84,7 +84,7 @@ internal fun MultisigStrk20ActionsSection(
             key(opened) { ActionForm(model, opened, tokens, address, scope) }
         }
         model.cards.forEach { card ->
-            Card(model, card, address, strk20Writes(card, capabilities, model.network), scope)
+            Card(model, card, address, tokens, scope)
         }
         model.invites.forEach { InviteCard(model, it, strk20InvitesWrite(capabilities), scope) }
         StatusLine(model.result, if (model.failed) StatusTone.DANGER else StatusTone.MUTED)
@@ -231,7 +231,7 @@ private fun Card(
     model: MultisigStrk20Actions,
     card: Strk20CallSetReview,
     address: String,
-    canWrite: Boolean,
+    tokens: List<TokenConfig>,
     scope: CoroutineScope,
 ) {
     val skin = LocalSkin.current
@@ -247,10 +247,10 @@ private fun Card(
             color = skin.text,
             style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold),
         )
-        MultisigStrk20CardText.lines(card, model.network, address).forEach { Caption(it) }
+        MultisigStrk20CardText.lines(card, model.network, tokens, address).forEach { Caption(it) }
         // A co-owner signs only what the card shows; without its action line there is nothing to read.
-        val reviewed = MultisigStrk20CardText.action(card, model.network, address) != null
-        if (canWrite) CardControl(model, card, reviewed, scope)
+        val reviewed = MultisigStrk20CardText.action(card, tokens, address) != null
+        if (strk20Writes(card, PrivacyWrites.capabilities, tokens)) CardControl(model, card, reviewed, scope)
     }
 }
 
@@ -326,13 +326,13 @@ internal object MultisigStrk20CardText {
     /**
      * A relayed send or unshield's fee as the card shows it: the fee withdrawal the CallSet also signs
      * ("Withdraw 6 STRK to 0x…", as the extension decodes it from the calls), or "Relay fee 6 STRK" on
-     * a proved relay. Null without fee facts or for a token this network does not bundle.
+     * a proved relay. Null without fee facts or for a token [tokens] does not track.
      */
     fun fee(
         card: Strk20CallSetReview,
-        network: NetworkInfo,
+        tokens: List<TokenConfig>,
     ): String? {
-        val value = amount(card.feeAmount, card.feeTokenAddress, network)
+        val value = amount(card.feeAmount, card.feeTokenAddress, tokens)
         val recipient = card.feeRecipient
         if (value == null || recipient == null) return null
         // The relay line has no recipient placeholder, so filling one is a no-op there.
@@ -349,22 +349,23 @@ internal object MultisigStrk20CardText {
     fun lines(
         card: Strk20CallSetReview,
         network: NetworkInfo,
+        tokens: List<TokenConfig>,
         address: String,
     ): List<String> =
         listOfNotNull(
             IntentCardText.fill(MultisigSetupCopy.reviewStrk20Account, "account" to padded(address)),
             IntentCardText.fill(MultisigSetupCopy.reviewStrk20Network, "network" to network.name),
-            action(card, network, address),
-            fee(card, network)?.takeIf { strk20Relayed(card.kind) },
+            action(card, tokens, address),
+            fee(card, tokens)?.takeIf { strk20Relayed(card.kind) },
         )
 
     /** The action line; null when its token or recipient does not decode, as the extension refuses it. */
     fun action(
         card: Strk20CallSetReview,
-        network: NetworkInfo,
+        tokens: List<TokenConfig>,
         address: String,
     ): String? {
-        val value = amount(card.amount, card.tokenAddress, network)
+        val value = amount(card.amount, card.tokenAddress, tokens)
         // The proved relay's review names any send's recipient (`reviewMultisigStrk20Relay`).
         val relayedSend = card.kind == Strk20CallSetKind.TRANSFER && card.offer == Strk20CallSetOffer.SEND
         val toSelf = card.recipient?.let { same(it, address) && !relayedSend }
@@ -407,13 +408,13 @@ internal object MultisigStrk20CardText {
         there: String,
     ) = if (toSelf) here else there
 
-    /** `1.5 STRK` in the token's own decimals; null for a token this network does not bundle. */
+    /** `1.5 STRK` in the token's own decimals; null for a token [tokens] does not track. */
     private fun amount(
         raw: String?,
         address: String?,
-        network: NetworkInfo,
+        tokens: List<TokenConfig>,
     ): String? {
-        val token = network.tokens.firstOrNull { token -> address?.let { same(token.address, it) } == true }
+        val token = token(address, tokens)
         val text =
             token?.let { known ->
                 raw?.let { units ->
@@ -422,6 +423,12 @@ internal object MultisigStrk20CardText {
             }
         return text?.let { "$it ${token.symbol}" }
     }
+
+    /** The tracked token at [address]: what a card's amount and its review again are read in. */
+    fun token(
+        address: String?,
+        tokens: List<TokenConfig>,
+    ): TokenConfig? = address?.let { tokens.firstOrNull { token -> same(token.address, it) } }
 
     /** `addressText`: the felt at its full 64-digit width. */
     fun padded(felt: String): String = "0x" + felt.lowercase().removePrefix("0x").padStart(FELT_DIGITS, '0')

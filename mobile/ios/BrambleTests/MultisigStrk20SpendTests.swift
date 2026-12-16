@@ -54,7 +54,7 @@ final class MultisigStrk20SpendTests: XCTestCase {
         let pad = { (digits: String) in "0x" + String(repeating: "0", count: 64 - digits.count) + digits }
         let head = ["Account \(pad("123"))", "Network \(network.name)"]
         let lines = { (card: Strk20CallSetReview) in
-            MultisigStrk20CardText.lines(card, network: network, address: "0x123")
+            MultisigStrk20CardText.lines(card, network: network, tokens: mainnetTracked(), address: "0x123")
         }
         // Collecting: the calls' fee withdrawal, as `reviewMultisigStrk20Calls` decodes it.
         let collecting = try card(.transfer)
@@ -70,11 +70,11 @@ final class MultisigStrk20SpendTests: XCTestCase {
         // A fee in a token this network does not bundle is not shown, so nothing is offered.
         var unknown = collecting
         unknown.feeTokenAddress = "0x5ec0e7"
-        XCTAssertNil(MultisigStrk20CardText.fee(unknown, network: network))
+        XCTAssertNil(MultisigStrk20CardText.fee(unknown, tokens: mainnetTracked()))
         XCTAssertEqual(lines(unknown).count, 3)
         let all = PrivacyCapabilities(canRegister: true, canShield: true, canSendPrivately: true, canUnshield: true)
-        XCTAssertFalse(MultisigStrk20Actions.writes(unknown, capabilities: all, network: network))
-        XCTAssertTrue(MultisigStrk20Actions.writes(collecting, capabilities: all, network: network))
+        XCTAssertFalse(MultisigStrk20Actions.writes(unknown, capabilities: all, tokens: mainnetTracked()))
+        XCTAssertTrue(MultisigStrk20Actions.writes(collecting, capabilities: all, tokens: mainnetTracked()))
     }
 
     func testARelayContinuesOnlyToItsProof() throws {

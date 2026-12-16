@@ -22,6 +22,7 @@ import org.bramble.core.Strk20RelayInviteReview
 import org.bramble.core.Strk20SpendException
 import org.bramble.core.Strk20SpendReview
 import org.bramble.core.Strk20SpendSession
+import org.bramble.core.TokenConfig
 import org.bramble.core.TokenPreferences
 import org.bramble.core.redactEndpoints
 import org.bramble.wallet.errors.friendlyError
@@ -124,13 +125,13 @@ internal fun strk20Relayed(kind: Strk20CallSetKind): Boolean =
 internal fun strk20Writes(
     card: Strk20CallSetReview,
     capabilities: PrivacyCapabilities,
-    network: NetworkInfo,
+    tokens: List<TokenConfig>,
 ): Boolean =
     when (card.kind) {
         Strk20CallSetKind.REGISTER -> capabilities.canRegister
         Strk20CallSetKind.DEPOSIT -> capabilities.canShield
-        Strk20CallSetKind.TRANSFER -> capabilities.canSendPrivately && MultisigStrk20CardText.fee(card, network) != null
-        Strk20CallSetKind.WITHDRAW -> capabilities.canUnshield && MultisigStrk20CardText.fee(card, network) != null
+        Strk20CallSetKind.TRANSFER -> capabilities.canSendPrivately && MultisigStrk20CardText.fee(card, tokens) != null
+        Strk20CallSetKind.WITHDRAW -> capabilities.canUnshield && MultisigStrk20CardText.fee(card, tokens) != null
     }
 
 // ponytail: matched on the core's summaries (`propose.rs`); a CallSet id on the intent would be exact.
@@ -173,6 +174,13 @@ class MultisigStrk20Actions(
     internal val signers: () -> List<String>,
     internal val preferences: () -> TokenPreferences = { TokenPreferences(null) },
 ) {
+    /**
+     * The wallet's tracked tokens on this network, as the extension's review scope
+     * (`multisigStrk20ReviewScope`): the form's choices, the cards' amounts and a card's review
+     * again, so a custom token a deposit offers is one its card can name.
+     */
+    val tokens: List<TokenConfig> get() = preferences().tracked(network.network).map { it.token }
+
     /** The CallSet cards, refreshed after each action and on load. */
     var cards by mutableStateOf(emptyList<Strk20CallSetReview>())
         private set
