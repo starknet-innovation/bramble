@@ -69,8 +69,8 @@ sealed interface Strk20Busy {
  * The extension's action row while the key is held: Register before the multisig is registered
  * (`canRegister`); once it is, Deposit (`canShield`), Transfer (`canSendPrivately`) and Withdraw
  * (`canUnshield`); nothing while the reading is unsettled, and no entry while an unsubmitted
- * request of its kind is listed in [cards] (the core has no way to discard one, and a second would
- * race it for the same nonce or notes).
+ * request of its kind is listed in [cards] (a second would race it for the same nonce or notes; the
+ * card's Discard frees the entry).
  */
 internal fun strk20Entries(
     reading: PrivacyReading,
@@ -101,15 +101,15 @@ internal fun strk20Entries(
 
 /**
  * "Continue" on a card: this wallet's own request, signed to its threshold and not submitted. A
- * register or deposit proves, or once proved proposes again unless an intent of its kind is still
- * live ([proposed]); a relayed send or unshield only proves (once proved, its card offers Send).
+ * register or deposit proves, or once proved proposes again unless the intent it was proposed as is
+ * still [live]; a relayed send or unshield only proves (once proved, its card offers Send).
  */
 internal fun strk20Continues(
     card: Strk20CallSetReview,
-    proposed: Set<Strk20CallSetKind> = emptySet(),
+    live: Set<String> = emptySet(),
 ): Boolean {
     if (!card.preparedHere || card.submitted || card.signed < card.threshold) return false
-    return if (strk20Relayed(card.kind)) !card.proofReady else !(card.proofReady && card.kind in proposed)
+    return if (strk20Relayed(card.kind)) !card.proofReady else !(card.proofReady && card.proposedIntentId in live)
 }
 
 /** A private send or unshield: relayed with a fee, never proposed as an intent. */
@@ -134,18 +134,14 @@ internal fun strk20Writes(
         Strk20CallSetKind.WITHDRAW -> capabilities.canUnshield && MultisigStrk20CardText.fee(card, tokens) != null
     }
 
-// ponytail: matched on the core's summaries (`propose.rs`); a CallSet id on the intent would be exact.
-private val ACCOUNT_INTENT_KINDS =
-    mapOf(
-        "Register the multisig viewing key" to Strk20CallSetKind.REGISTER,
-        "Shield into the multisig" to Strk20CallSetKind.DEPOSIT,
-    )
-
-/** The kinds of [intents] that are live proof-bearing intents: neither stale nor rejected. */
-internal fun strk20ProposedKinds(intents: List<MultisigIntent>): Set<Strk20CallSetKind> =
+/**
+ * The ids of [intents] that are live: neither stale nor rejected (the core refuses to propose a
+ * CallSet again, or discard it, while the intent it became is one of these).
+ */
+internal fun strk20LiveIntents(intents: List<MultisigIntent>): Set<String> =
     intents
         .filterNot { it.state == IntentState.STALE || it.state == IntentState.REJECTED }
-        .mapNotNull { ACCOUNT_INTENT_KINDS[it.summary] }
+        .map { it.id }
         .toSet()
 
 /** The extension's CallSet share result: everyone reached, or how many of them. */
@@ -189,8 +185,8 @@ class MultisigStrk20Actions(
     var invites by mutableStateOf(emptyList<Strk20RelayInviteReview>())
         internal set
 
-    /** The kinds with a live proof-bearing intent stored here, so a proved request is not proposed twice. */
-    var proposed by mutableStateOf(emptySet<Strk20CallSetKind>())
+    /** This multisig's live intent ids: a card proposed as one of them is not proposed again or discarded. */
+    var live by mutableStateOf(emptySet<String>())
         private set
 
     /** The action in flight. */
@@ -223,8 +219,8 @@ class MultisigStrk20Actions(
         val read = runCatching { multisigStrk20Authority(coordination, network, multisigId) }.getOrNull() ?: return
         cards = runCatching { work { core.multisigStrk20Callsets(multisigId, read) } }.getOrDefault(emptyList())
         loadInvites(read)
-        proposed =
-            strk20ProposedKinds(runCatching { work { core.multisigIntents(multisigId) } }.getOrDefault(emptyList()))
+        live =
+            strk20LiveIntents(runCatching { work { core.multisigIntents(multisigId) } }.getOrDefault(emptyList()))
     }
 
     /** Register: the held registration CallSet, signed here (proved at once when that meets the threshold). */

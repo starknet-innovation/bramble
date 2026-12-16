@@ -153,6 +153,8 @@ object MultisigSetupCopy {
     const val strk20Continue = "Continue"
     const val strk20CreateKey = "Create key"
     const val strk20Deposit = "Deposit"
+    const val strk20Discard = "Discard"
+    const val strk20Discarded = "Discarded."
     const val strk20DropKey = "Drop key"
     const val strk20DropPrompt = "This wallet forgets the viewing key. Co-owners who have it still can. Press again to drop it."
     const val strk20Forgot = "This wallet forgot the viewing key."

@@ -2,7 +2,12 @@ package org.bramble.wallet.browser
 
 import org.bramble.core.DappCard
 import org.bramble.core.PrivacyCapabilities
+import org.bramble.core.Strk20CollectPolicy
 import org.bramble.core.Strk20NoticeKind
+import org.bramble.core.Strk20ShadowInvokeReview
+import org.bramble.wallet.ui.shortAddress
+
+private const val COUNT = "{count}"
 
 /**
  * The line on the core's close-only notice for [kind] (the extension's `strk20UnavailableCard`): the
@@ -75,8 +80,8 @@ internal fun strk20Copy(
             val summary =
                 when (count) {
                     0 -> DappCopy.strk20BalancesAll
-                    1 -> DappCopy.strk20BalancesOne.replace("{count}", "1")
-                    else -> DappCopy.strk20BalancesMany.replace("{count}", count.toString())
+                    1 -> DappCopy.strk20BalancesOne.replace(COUNT, "1")
+                    else -> DappCopy.strk20BalancesMany.replace(COUNT, count.toString())
                 }
             Strk20CardCopy(
                 DappCopy.strk20BalancesTitle,
@@ -105,14 +110,12 @@ internal fun strk20Copy(
         }
 
         is DappCard.Strk20Invoke -> {
-            // A shadow invoke says who can move what its calls leave behind (Sweep, in Settings).
-            val shadow = kind.shadow != null
             Strk20CardCopy(
                 DappCopy.strk20InvokeTitle,
                 DappCopy.strk20Approve,
                 kind.address,
                 kind.actions.ifEmpty { listOf(DappCopy.strk20Outcome) } +
-                    listOfNotNull(DappCopy.strk20ShadowControl.takeIf { shadow }),
+                    kind.shadow?.let { strk20ShadowLines(it) }.orEmpty(),
                 null,
                 DappCopy.strk20Constraints,
             )
@@ -122,3 +125,44 @@ internal fun strk20Copy(
             null
         }
     }
+
+/**
+ * A shadow invoke's facts in the extension's `shadowInvokeSummaries` words, from the core's structured
+ * review (never site text): what runs through which shadow account for whom, the anonymizer, what
+ * settles and for whom (under `all`, that another recipient takes the whole balance), and who can
+ * move what the calls leave behind (Sweep, in Settings). [short] is the core's `addressLabel`; JVM
+ * tests, which have no native core, pass their own.
+ */
+internal fun strk20ShadowLines(
+    review: Strk20ShadowInvokeReview,
+    short: (String) -> String = ::shortAddress,
+): List<String> {
+    val count = review.calls.size
+    val runs =
+        (if (count == 1) DappCopy.strk20ShadowRunsOne else DappCopy.strk20ShadowRunsMany)
+            .replace(COUNT, "$count")
+            .replace("{nonce}", "${review.nonce}")
+            .replace("{origin}", review.origin)
+    val settles =
+        review.settlements.ifEmpty { null }?.flatMap { settlement ->
+            val tokens = settlement.tokens.joinToString(", ") { it.symbol ?: short(it.address) }
+            val to = { template: String ->
+                template.replace("{tokens}", tokens).replace("{recipient}", short(settlement.recipient))
+            }
+            when {
+                settlement.own -> {
+                    listOf(DappCopy.strk20ShadowSettles.replace("{tokens}", tokens))
+                }
+
+                review.collect is Strk20CollectPolicy.All -> {
+                    listOf(to(DappCopy.strk20ShadowSettlesTo), to(DappCopy.strk20ShadowCollectsAllTo))
+                }
+
+                else -> {
+                    listOf(to(DappCopy.strk20ShadowSettlesTo))
+                }
+            }
+        } ?: listOf(DappCopy.strk20ShadowSettlesNothing)
+    val anonymizer = DappCopy.strk20ShadowAnonymizer.replace("{address}", review.anonymizer)
+    return listOf(runs, anonymizer) + settles + DappCopy.strk20ShadowControl
+}

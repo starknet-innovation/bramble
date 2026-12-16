@@ -6,6 +6,7 @@ import org.bramble.core.NetworkInfo
 import org.bramble.core.PrivacyCapabilities
 import org.bramble.core.PrivacyReading
 import org.bramble.core.PrivacyRegistration
+import org.bramble.core.Strk20CallSetChange
 import org.bramble.core.Strk20CallSetKind
 import org.bramble.core.Strk20CallSetOffer
 import org.bramble.core.Strk20CallSetReview
@@ -131,7 +132,9 @@ class MultisigStrk20ActionsTest {
         assertTrue(strk20Continues(ready))
         val proved = ready.copy(proofReady = true)
         assertTrue("proved, not proposed: propose again", strk20Continues(proved))
-        assertFalse("its intent is live", strk20Continues(proved, setOf(Strk20CallSetKind.REGISTER)))
+        val linked = proved.copy(proposedIntentId = "i1")
+        assertFalse("its intent is live", strk20Continues(linked, setOf("i1")))
+        assertTrue("its intent went stale: propose again", strk20Continues(linked, setOf("i2")))
         assertFalse("already submitted", strk20Continues(ready.copy(submitted = true)))
         assertFalse("only the wallet holding the request proves it", strk20Continues(ready.copy(preparedHere = false)))
         val relay = ready.copy(kind = Strk20CallSetKind.TRANSFER)
@@ -168,6 +171,23 @@ class MultisigStrk20ActionsTest {
         assertEquals(custom, MultisigStrk20CardText.token(MultisigStrk20CardText.padded("0x5EC0E7"), tracked))
         assertEquals(null, MultisigStrk20CardText.token("0x5ec0e7", emptyList()))
         assertEquals(null, MultisigStrk20CardText.token(null, tracked))
+    }
+
+    @Test
+    fun discardUntilSubmittedOrLive() {
+        assertTrue(strk20Discards(card))
+        val linked = card.copy(proposedIntentId = "i1")
+        assertFalse("its intent is live", strk20Discards(linked, setOf("i1")))
+        assertTrue("its intent went stale", strk20Discards(linked, setOf("i2")))
+        assertFalse("the relay accepted it", strk20Discards(card.copy(submitted = true)))
+        assertEquals(emptySet<String>(), strk20LiveIntents(emptyList()))
+    }
+
+    @Test
+    fun undecodedChangeIsNull() {
+        assertEquals(emptyList<String>(), MultisigStrk20CardText.change(card, emptyList()))
+        val unknown = card.copy(change = listOf(Strk20CallSetChange("0x99", "1")))
+        assertEquals(listOf(null), MultisigStrk20CardText.change(unknown, emptyList()))
     }
 
     @Test

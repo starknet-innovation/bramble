@@ -64,8 +64,34 @@ final class MultisigStrk20ActionsTests: XCTestCase {
         XCTAssertEqual(entries(.settled(registration: .registered), all, [card]), [])
     }
 
-    func testProposedKindsAreTheLiveAccountIntents() {
-        XCTAssertEqual(MultisigStrk20Actions.proposedKinds([]), [])
+    func testLiveIntentsAreTheLiveIds() {
+        XCTAssertEqual(MultisigStrk20Actions.liveIntents([]), [])
+    }
+
+    func testDiscardIsOfferedUntilSubmittedOrProposedLive() throws {
+        var card = try review(kind: .deposit)
+        XCTAssertTrue(MultisigStrk20Actions.discards(card))
+        card.proposedIntentId = "i1"
+        XCTAssertFalse(MultisigStrk20Actions.discards(card, live: ["i1"]), "its intent is live")
+        XCTAssertTrue(MultisigStrk20Actions.discards(card, live: ["i2"]), "its intent went stale")
+        card.proposedIntentId = nil
+        card.submitted = true
+        XCTAssertFalse(MultisigStrk20Actions.discards(card), "the relay accepted it")
+    }
+
+    func testChangeLinesKeepEachNoteBeforeTheFee() throws {
+        let network = try mainnet(), tracked = mainnetTracked()
+        let strk = try XCTUnwrap(network.tokens.first { $0.symbol == "STRK" })
+        var card = try review(kind: .transfer)
+        card.recipient = "0xb0b"
+        card.change = [Strk20CallSetChange(tokenAddress: strk.address, amount: "53000000000000000000")]
+        XCTAssertEqual(MultisigStrk20CardText.change(card, tokens: tracked), ["Keep 53 STRK in this multisig"])
+        XCTAssertEqual(
+            MultisigStrk20CardText.lines(card, network: network, tokens: tracked, address: "0x123").last,
+            "Keep 53 STRK in this multisig"
+        )
+        card.change.append(Strk20CallSetChange(tokenAddress: "0x777", amount: "1"))
+        XCTAssertEqual(MultisigStrk20CardText.change(card, tokens: tracked).last, .some(nil), "an untracked token")
     }
 
     private func review(kind: Strk20CallSetKind) throws -> Strk20CallSetReview {
@@ -126,7 +152,10 @@ final class MultisigStrk20ActionsTests: XCTestCase {
         XCTAssertTrue(MultisigStrk20Actions.continues(ready))
         ready.proofReady = true
         XCTAssertTrue(MultisigStrk20Actions.continues(ready), "proved, not proposed: propose again")
-        XCTAssertFalse(MultisigStrk20Actions.continues(ready, proposed: [.deposit]), "its intent is live")
+        ready.proposedIntentId = "i1"
+        XCTAssertFalse(MultisigStrk20Actions.continues(ready, live: ["i1"]), "its intent is live")
+        XCTAssertTrue(MultisigStrk20Actions.continues(ready, live: ["i2"]), "its intent went stale: propose again")
+        ready.proposedIntentId = nil
         ready.submitted = true
         XCTAssertFalse(MultisigStrk20Actions.continues(ready), "already submitted")
         ready.submitted = false
@@ -223,7 +252,7 @@ final class MultisigStrk20ActionsTests: XCTestCase {
         // and Register stays hidden beside the open request.
         let proved = try XCTUnwrap(own.cards.first)
         XCTAssertTrue(proved.proofReady, "the core kept the proof")
-        XCTAssertTrue(MultisigStrk20Actions.continues(proved, proposed: own.proposed))
+        XCTAssertTrue(MultisigStrk20Actions.continues(proved, live: own.live))
         let all = PrivacyCapabilities(canRegister: true, canShield: true, canSendPrivately: false, canUnshield: false)
         XCTAssertEqual(
             MultisigStrk20Actions.entries(.settled(registration: .unregistered), capabilities: all, cards: own.cards),
@@ -233,6 +262,17 @@ final class MultisigStrk20ActionsTests: XCTestCase {
         await own.task?.value
         XCTAssertEqual(privacy.proverPosts, 1, "propose again reuses the held proof")
         XCTAssertEqual(own.result, MultisigSetupCopy.strk20PrepareFailed)
+
+        // Discard forgets it here, and Register is offered again.
+        XCTAssertTrue(MultisigStrk20Actions.discards(proved, live: own.live))
+        own.discard(proved)
+        await own.task?.value
+        XCTAssertEqual(own.result, MultisigSetupCopy.strk20Discarded)
+        XCTAssertEqual(own.cards.map(\.id), [])
+        XCTAssertEqual(
+            MultisigStrk20Actions.entries(.settled(registration: .unregistered), capabilities: all, cards: own.cards),
+            [.register]
+        )
     }
 
     func testRegisterWithTheOnlyCopyOfTheKeyIsRefused() async throws {
