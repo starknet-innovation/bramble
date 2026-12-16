@@ -176,7 +176,7 @@ tasks.named("preBuild") { dependsOn(buildCore, copyOnboardingLandscape, copyProv
 
 dependencies {
     // UniFFI's Kotlin runtime calls the Rust core through JNA.
-    implementation("net.java.dev.jna:jna:5.16.0@aar")
+    implementation("net.java.dev.jna:jna:5.19.1@aar")
     implementation(platform("androidx.compose:compose-bom:2024.12.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
