@@ -25,12 +25,14 @@ type FoundObservation = Extract<ObservedSubmission, { readonly kind: "found" }>;
 
 // Open intents, and stale ones still short of the threshold with no settled
 // outcome. A later sighting can still record those. A revert or rejection
-// already carries an outcome, so it is not read again.
+// already carries an outcome, so it is not read again, except a rejection
+// recorded while the nonce was unused: the nonce has moved since, so a
+// co-signer's own version is possible and that claim must become `rejected`.
 const awaitsConsumedNonce = (intent: ArgentMultisigSigningIntent): boolean =>
   intent.state === "collecting" ||
   intent.state === "ready" ||
   (intent.state === "stale" &&
-    intent.staleOutcome === undefined &&
+    (intent.staleOutcome === undefined || intent.staleOutcome === "rejected-nonce-unused") &&
     intent.signatures.length < intent.configSnapshot.threshold);
 
 const nonceMovedPast = (chainNonce: bigint, intent: ArgentMultisigSigningIntent): boolean => {

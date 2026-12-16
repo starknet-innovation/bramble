@@ -303,6 +303,27 @@ describe("refresh of an intent whose nonce was consumed", () => {
     expect(await t.stored(intent.id)).toMatchObject({ staleReason: "fee", state: "stale" });
   });
 
+  test("a partial rejection recorded at an unused nonce becomes rejected once it moves", async () => {
+    const t = await setup();
+    const intent = await t.collect([harnessAccountA.id]);
+    expect(
+      await t.harness.multisigStore.upsertIntent({
+        ...staleArgentMultisigIntent(intent, "fee"),
+        staleOutcome: "rejected-nonce-unused",
+      }),
+    ).toBe("stored");
+    t.chain.nonce = 8n;
+    t.chain.sighting = "rejected";
+
+    await t.refresh();
+
+    expect(await t.stored(intent.id)).toMatchObject({
+      staleOutcome: "rejected",
+      staleReason: "nonce",
+      state: "stale",
+    });
+  });
+
   test("a later sighting of a partial stale hash records it submitted", async () => {
     const t = await setup();
     const mine = await t.collect([harnessAccountA.id]);

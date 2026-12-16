@@ -17,25 +17,23 @@ import { type MultisigOpsDeps, multisigRpc } from "./multisig-deps";
 import { normalizedArgentMultisigCalls } from "./multisig-inputs";
 
 /**
- * Journals a broadcast Argent intent. A single-call payment records its payee
- * as the counterparty so the recipient joins the paid-recipient trust set like
- * an ERC20 send's (audit #163); the call set was already reviewed against the
- * poisoning rule before it could be signed.
+ * The activity line for a broadcast Argent intent. A single-call payment
+ * records its payee as the counterparty so the recipient joins the
+ * paid-recipient trust set like an ERC20 send's (audit #163); the call set was
+ * already reviewed against the poisoning rule before it could be signed.
  */
-const recordSubmittedIntentActivity = (
-  deps: Pick<MultisigOpsDeps, "activity">,
+const intentActivity = (
   intent: ArgentMultisigSigningIntent,
   networkId: ArgentMultisigRecord["networkId"],
   transactionHash: string,
-): Promise<void> =>
-  recordSubmittedActivity(deps.activity, {
-    accountId: intent.accountId,
-    ...paidCounterparty(normalizedArgentMultisigCalls(intent.prepared.calls)),
-    hash: transactionHash,
-    kind: "invoke",
-    networkId,
-    summary: intent.summary,
-  });
+) => ({
+  accountId: intent.accountId,
+  ...paidCounterparty(normalizedArgentMultisigCalls(intent.prepared.calls)),
+  hash: transactionHash,
+  kind: "invoke" as const,
+  networkId,
+  summary: intent.summary,
+});
 
 /**
  * Files a broadcast, or possibly broadcast, intent under `transactionHash`: its
@@ -63,7 +61,10 @@ export const recordBroadcastIntent = async (
       }),
     )
     .catch(() => {});
-  await recordSubmittedIntentActivity(deps, intent, record.networkId, transactionHash);
+  await recordSubmittedActivity(
+    deps.activity,
+    intentActivity(intent, record.networkId, transactionHash),
+  );
 };
 
 // Records `intent` in the multisig's maturity journal when it carries a proof.
@@ -207,14 +208,10 @@ export const journalObservedSubmission = async (
     store: deps.allowanceStore,
     transactionHash: intent.prepared.transactionHash,
   });
-  await recordSubmittedActivityIfAbsent(deps.activity, {
-    accountId: intent.accountId,
-    ...paidCounterparty(normalizedArgentMultisigCalls(intent.prepared.calls)),
-    hash: intent.prepared.transactionHash,
-    kind: "invoke",
-    networkId: observed.record.networkId,
-    summary: intent.summary,
-  }).catch(() => false);
+  await recordSubmittedActivityIfAbsent(
+    deps.activity,
+    intentActivity(intent, observed.record.networkId, intent.prepared.transactionHash),
+  ).catch(() => false);
 };
 
 /**
@@ -329,8 +326,8 @@ export const recoverStaleArgentIntent = async (
     broadcastTransactionHash: intent.prepared.transactionHash,
     state: "submitted",
   };
-  // Journal first: recording a hash replaces any entry with the same hash, so
-  // a retry after a failed state write repeats it harmlessly, while the other
+  // Journal first: an existing entry for the hash is kept, so a retry after a
+  // failed state write repeats it harmlessly, while the other
   // order could leave a `submitted` intent with no activity to settle it.
   await journalObservedSubmission(deps, intent, observed);
   if ((await deps.multisigStore.upsertIntent(submitted).catch(() => "invalid")) !== "stored") {
