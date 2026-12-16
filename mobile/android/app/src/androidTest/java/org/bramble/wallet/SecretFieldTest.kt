@@ -46,16 +46,23 @@ class SecretFieldTest {
     ): SecretEditText =
         SecretEditText(InstrumentationRegistry.getInstrumentation().targetContext).apply { configure(kind, action) }
 
-    private fun editorInfo(edit: SecretEditText): EditorInfo = EditorInfo().also { edit.onCreateInputConnection(it) }
-
     /**
-     * The input type the field declares. Android 17's TextView adds
+     * What [edit] hands the IME. Android 17's TextView adds
      * TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED to every editor, number fields too, whatever
      * the app sets: an accessibility hint that reports a picked conversion candidate. It turns no
-     * suggestions on, so it alone is ignored; any other added flag still fails the exact match.
+     * suggestions on, so by default ([ignoreSuggestionSelected]) it alone is cleared from
+     * `inputType`; any other added flag still fails the exact matches.
      */
-    private fun declaredType(info: EditorInfo): Int =
-        info.inputType and InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED.inv()
+    private fun editorInfo(
+        edit: SecretEditText,
+        ignoreSuggestionSelected: Boolean = true,
+    ): EditorInfo =
+        EditorInfo().also { info ->
+            edit.onCreateInputConnection(info)
+            if (ignoreSuggestionSelected) {
+                info.inputType = info.inputType and InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED.inv()
+            }
+        }
 
     @Test
     fun releaseWipesWithoutAnEdit() {
@@ -92,11 +99,11 @@ class SecretFieldTest {
     fun passphraseMaskedNoSuggestions() =
         onMain {
             val info = editorInfo(field(SecretKind.PASSPHRASE))
-            assertEquals(SecretInput.PASSPHRASE_TYPE, declaredType(info))
+            assertEquals(SecretInput.PASSPHRASE_TYPE, info.inputType)
             assertEquals(
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD or
                     InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                declaredType(info),
+                info.inputType,
             )
             assertEquals(InputType.TYPE_CLASS_TEXT, info.inputType and EditorInfo.TYPE_MASK_CLASS)
             assertTrue(info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
@@ -107,11 +114,11 @@ class SecretFieldTest {
     fun wordFieldReadableNoSuggestions() =
         onMain {
             val info = editorInfo(field(SecretKind.WORD, EditorInfo.IME_ACTION_NEXT))
-            assertEquals(SecretInput.WORD_TYPE, declaredType(info))
+            assertEquals(SecretInput.WORD_TYPE, info.inputType)
             assertEquals(
                 InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD or
                     InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS,
-                declaredType(info),
+                info.inputType,
             )
             assertEquals(InputType.TYPE_CLASS_TEXT, info.inputType and EditorInfo.TYPE_MASK_CLASS)
             assertTrue(info.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
@@ -122,10 +129,10 @@ class SecretFieldTest {
     fun sendFieldsNeverSuggestOrLearn() =
         onMain {
             val address = editorInfo(field(SecretKind.ADDRESS, EditorInfo.IME_ACTION_GO))
-            assertEquals(SecretInput.WORD_TYPE, declaredType(address))
+            assertEquals(SecretInput.WORD_TYPE, address.inputType)
             assertTrue(address.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
             val amount = editorInfo(field(SecretKind.AMOUNT))
-            assertEquals(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, declaredType(amount))
+            assertEquals(InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_FLAG_DECIMAL, amount.inputType)
             assertTrue(amount.imeOptions and EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING != 0)
         }
 
