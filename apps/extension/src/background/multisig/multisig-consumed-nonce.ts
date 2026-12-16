@@ -41,11 +41,6 @@ const nonceMovedPast = (chainNonce: bigint, intent: ArgentMultisigSigningIntent)
   }
 };
 
-const withoutMisses = (intent: ArgentMultisigSigningIntent): ArgentMultisigSigningIntent => {
-  const { notFoundCount: _misses, ...rest } = intent;
-  return rest;
-};
-
 // `config` stays: the signer set changed, which a nonce note must not erase.
 // An existing `nonce` is already the answer. `fee` and `proof` yield, because
 // neither is still the reason once the nonce has moved.
@@ -60,7 +55,7 @@ const markNonceConsumed = async (
     return;
   }
   await deps.multisigStore
-    .upsertIntent(staleArgentMultisigIntent(withoutMisses(intent), "nonce"))
+    .upsertIntent(staleArgentMultisigIntent(intent, "nonce"))
     .catch(() => "invalid" as const);
 };
 
@@ -102,7 +97,7 @@ const recordExecutedIntent = async (
   intent: ArgentMultisigSigningIntent,
   observed?: FoundObservation,
 ): Promise<void> => {
-  const { staleOutcome: _outcome, staleReason: _reason, ...rest } = withoutMisses(intent);
+  const { staleOutcome: _outcome, staleReason: _reason, ...rest } = intent;
   const submitted: ArgentMultisigSigningIntent = {
     ...rest,
     broadcastTransactionHash: intent.prepared.transactionHash,
@@ -122,7 +117,7 @@ const markOutcome = async (
   const reason = intent.staleReason === "config" ? "config" : "nonce";
   await deps.multisigStore
     .upsertIntent({
-      ...staleArgentMultisigIntent(withoutMisses(intent), reason),
+      ...staleArgentMultisigIntent(intent, reason),
       staleOutcome: outcome,
     })
     .catch(() => "invalid" as const);

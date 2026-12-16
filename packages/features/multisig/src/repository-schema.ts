@@ -336,7 +336,7 @@ const accountScopeMatchesPrepared = (
 // Open states carry no broadcast hash. A broadcast state binds the prepared
 // hash, and every signature still present has to verify.
 const isOpenMissCount = (value: unknown): boolean =>
-  typeof value === "number" && Number.isInteger(value) && value >= 1 && value <= 2;
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
 
 const hasStateConsistentAuthority = (intent: ArgentMultisigSigningIntent): boolean => {
   const count = intent.signatures.length;

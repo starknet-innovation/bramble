@@ -124,7 +124,7 @@ describe("broadcast authority of a partially signed intent", () => {
     );
     expect(isArgentMultisigSigningIntent({ ...intent, state: "submitted" })).toBe(false);
     expect(isArgentMultisigSigningIntent({ ...intent, notFoundCount: 1 })).toBe(true);
-    expect(isArgentMultisigSigningIntent({ ...intent, notFoundCount: 3 })).toBe(false);
+    expect(isArgentMultisigSigningIntent({ ...intent, notFoundCount: 0 })).toBe(false);
     expect(isArgentMultisigSigningIntent({ ...submitted, notFoundCount: 1 })).toBe(false);
     expect(
       isArgentMultisigSigningIntent({ ...submitted, signatures: [{ ...signature, r: "0x1" }] }),
@@ -181,9 +181,19 @@ describe("broadcast authority of a partially signed intent", () => {
     expect(await registry.upsertIntent(open)).toBe("stored");
 
     const stale = staleArgentMultisigIntent(open, "config");
-    expect(stale.notFoundCount).toBeUndefined();
     expect(stale).toMatchObject({ staleReason: "config", state: "stale" });
     expect(isArgentMultisigSigningIntent({ ...stale, notFoundCount: 1 })).toBe(false);
     expect(await registry.upsertIntent(stale)).toBe("stored");
+    expect((await registry.getIntent(open.id))?.notFoundCount).toBeUndefined();
+  });
+
+  test("any writer that moves a counted intent on drops the tally", async () => {
+    const counted = { ...(await preparedIntent()), notFoundCount: 1 };
+    const registry = memoryMultisigStore();
+    await registry.upsertMultisig(record);
+    expect(await registry.upsertIntent(counted)).toBe("stored");
+
+    expect(await registry.upsertIntent(withBroadcast(counted, "submitted"))).toBe("stored");
+    expect((await registry.getIntent(counted.id))?.notFoundCount).toBeUndefined();
   });
 });

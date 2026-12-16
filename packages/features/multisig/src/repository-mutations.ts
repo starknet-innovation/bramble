@@ -143,13 +143,22 @@ export const updateCurrentConfigIn = (
   };
 };
 
+const withoutSettledTally = (intent: ArgentMultisigSigningIntent): ArgentMultisigSigningIntent => {
+  if (intent.state === "collecting" || intent.state === "ready") return intent;
+  const { notFoundCount: _settled, ...rest } = intent;
+  return rest;
+};
+
 /**
  * Inserts or replaces one frozen intent for an account that is still watched.
+ * A tally of not-found reads is dropped once the intent leaves `collecting`
+ * or `ready`, so writers that spread the intent need not know about it.
  */
 export const upsertIntentIn = (
   shape: StoredShape,
-  record: ArgentMultisigSigningIntent,
+  incoming: ArgentMultisigSigningIntent,
 ): ShapeMutation => {
+  const record = withoutSettledTally(incoming);
   if (
     !isArgentMultisigSigningIntent(record) ||
     !shape.multisigs.some((account) => account.id === record.accountId)
