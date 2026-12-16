@@ -269,9 +269,9 @@ audit of the core and FFI surface, reproducible builds, crash reporting without 
 
 ### NFT preview (P17)
 
-The iOS and Android debug builds expose the NFT gallery and transfers. The App Store 3.1.1 legal
-review remains a release gate for both apps. Release builds keep NFT watch requests in the existing
-browser approval queue and offer Close only, as the debug builds do when NFT display is off.
+Every iOS and Android build exposes the NFT gallery and transfers while the apps are pre-launch.
+The App Store 3.1.1 legal review still gates the first store submission of either app. With NFT
+display off, NFT watch requests stay in the browser approval queue and offer Close only.
 
 Both apps use the shared wallet-core pin in `mobile/core`, which exports
 `WalletCore::nft_gallery` and `DappSession::approve_watch_nft`. The gallery uses the core's coverage,

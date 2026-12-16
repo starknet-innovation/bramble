@@ -66,13 +66,9 @@ extension PortfolioEndpoints {
 }
 
 extension WalletStore {
-    /// App Store 3.1.1 review is required before enabling NFT screens in release builds.
+    /// Shown in every build until launch; App Store 3.1.1 review gates the store submission.
     var nftsVisible: Bool {
-        #if DEBUG
         (try? core.nftsShown()) == true
-        #else
-        false
-        #endif
     }
 
     func loadNftGallery(for account: AccountRecord) async throws -> NftGalleryView {
