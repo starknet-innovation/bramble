@@ -93,7 +93,7 @@ final class DappStrk20Tests: XCTestCase {
     /// The extension's `shadowInvokeSummaries` over wallet-core's own notice test batch: an own STRK
     /// note, and ETH plus an untracked token to someone else under `collect_policy: all`.
     func testAShadowInvokeStatesWhatSettlesAndForWhom() {
-        let call = MultisigCall(contractAddress: "0x123", entrypoint: "swap", calldata: [])
+        let call = MultisigCall(calldata: [], contractAddress: "0x123", entrypoint: "swap")
         let token = { (address: String, symbol: String?) in Strk20SettledToken(address: address, symbol: symbol) }
         let others = [token("0x49d3", "ETH"), token("0x777", nil)]
         let review = Strk20ShadowInvokeReview(
