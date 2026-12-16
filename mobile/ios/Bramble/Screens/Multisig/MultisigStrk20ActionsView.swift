@@ -14,8 +14,6 @@ struct MultisigStrk20ActionsView: View {
     let network: NetworkInfo
     /// The multisig's address, which every card names first.
     let address: String
-    /// The tracked tokens a deposit, send or unshield can take.
-    let tokens: [TokenConfig]
     /// The open form: a deposit, a private send (`.transfer`) or an unshield (`.withdraw`).
     @State private var form: Strk20CallSetKind?
     @State private var tokenId: String?
@@ -25,6 +23,7 @@ struct MultisigStrk20ActionsView: View {
     var body: some View {
         let capabilities = PrivacyWrites.capabilities
         let entries = MultisigStrk20Actions.entries(reading, capabilities: capabilities, cards: model.cards)
+        let tokens = model.tokens
         VStack(alignment: .leading, spacing: BrambleSpace.md) {
             self.entries(entries)
             if let draft = model.spend {
@@ -39,11 +38,11 @@ struct MultisigStrk20ActionsView: View {
                 .disabled(model.busy != nil)
             } else if let form, !model.cards.contains(where: { !$0.submitted && $0.kind == form }) {
                 // The form goes with its entry, so a listed CallSet cannot be sent a second time.
-                actionForm(form)
+                actionForm(form, tokens: tokens)
             }
             ForEach(model.cards, id: \.id) { card in
-                let canWrite = MultisigStrk20Actions.writes(card, capabilities: capabilities, network: network)
-                cardView(card, canWrite: canWrite)
+                let canWrite = MultisigStrk20Actions.writes(card, capabilities: capabilities, tokens: tokens)
+                cardView(card, tokens: tokens, canWrite: canWrite)
             }
             ForEach(model.invites, id: \.id) { invite in
                 inviteView(invite, canWrite: MultisigStrk20Actions.invitesWrite(capabilities))
@@ -85,7 +84,7 @@ struct MultisigStrk20ActionsView: View {
 
     /// The extension's form: a tracked token, the amount in token units, a recipient for a send or
     /// an unshield, then Continue (a deposit) or Review (a send or an unshield, reviewed first).
-    private func actionForm(_ kind: Strk20CallSetKind) -> some View {
+    private func actionForm(_ kind: Strk20CallSetKind, tokens: [TokenConfig]) -> some View {
         let selected = tokenId ?? tokens.first?.id
         let token = tokens.first { $0.id == selected }
         let busy = model.busy == .deposit || model.busy == .transfer || model.busy == .withdraw
@@ -137,20 +136,20 @@ struct MultisigStrk20ActionsView: View {
 
     /// One CallSet as the extension's card shows it: the title, the facts the digest covers (a
     /// relay's fee included), then its controls.
-    private func cardView(_ card: Strk20CallSetReview, canWrite: Bool) -> some View {
+    private func cardView(_ card: Strk20CallSetReview, tokens: [TokenConfig], canWrite: Bool) -> some View {
         VStack(alignment: .leading, spacing: BrambleSpace.xs) {
             Text(MultisigStrk20CardText.title(card)).brambleText(BrambleTypeScale.body, weight: BrambleWeight.semibold)
                 .foregroundStyle(skin.text)
             // By position: a send to this multisig and its change can read the same.
-            let lines = MultisigStrk20CardText.lines(card, network: network, address: address)
+            let lines = MultisigStrk20CardText.lines(card, network: network, tokens: tokens, address: address)
             ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 Text(line).brambleText(BrambleTypeScale.caption).foregroundStyle(skin.muted)
             }
             // A co-owner signs only what the card shows; without its action and change lines there is
             // nothing to read.
             if canWrite {
-                let action = MultisigStrk20CardText.action(card, network: network, address: address)
-                let change = MultisigStrk20CardText.change(card, network: network)
+                let action = MultisigStrk20CardText.action(card, tokens: tokens, address: address)
+                let change = MultisigStrk20CardText.change(card, tokens: tokens)
                 cardControl(card, reviewed: action != nil && !change.contains(nil))
             }
         }
@@ -234,9 +233,9 @@ enum MultisigStrk20CardText {
 
     /// A relayed send or unshield's fee as the card shows it: the fee withdrawal the CallSet also
     /// signs ("Withdraw 6 STRK to 0x…", as the extension decodes it from the calls), or "Relay fee
-    /// 6 STRK" on a proved relay. Nil without fee facts or for a token this network does not bundle.
-    static func fee(_ card: Strk20CallSetReview, network: NetworkInfo) -> String? {
-        guard let value = amount(card.feeAmount, token: card.feeTokenAddress, network: network),
+    /// 6 STRK" on a proved relay. Nil without fee facts or for a token `tokens` does not track.
+    static func fee(_ card: Strk20CallSetReview, tokens: [TokenConfig]) -> String? {
+        guard let value = amount(card.feeAmount, token: card.feeTokenAddress, tokens: tokens),
               let recipient = card.feeRecipient else { return nil }
         if card.offer == .send { return MultisigTxText.fill(MultisigSetupCopy.reviewStrk20RelayFee, ["value": value]) }
         let values = ["value": value, "recipient": padded(recipient)]
@@ -245,28 +244,30 @@ enum MultisigStrk20CardText {
 
     /// The generated `reviewStrk20*` lines with their placeholders filled: account, network,
     /// `action`, its `change`, then a relay's `fee`.
-    static func lines(_ card: Strk20CallSetReview, network: NetworkInfo, address: String) -> [String] {
+    static func lines(
+        _ card: Strk20CallSetReview, network: NetworkInfo, tokens: [TokenConfig], address: String
+    ) -> [String] {
         let fill = MultisigTxText.fill
-        let fee = MultisigStrk20Actions.relayed(card.kind) ? fee(card, network: network) : nil
+        let fee = MultisigStrk20Actions.relayed(card.kind) ? fee(card, tokens: tokens) : nil
         return [
             fill(MultisigSetupCopy.reviewStrk20Account, ["account": padded(address)]),
             fill(MultisigSetupCopy.reviewStrk20Network, ["network": network.name]),
-            action(card, network: network, address: address)
-        ].compactMap(\.self) + (change(card, network: network) + [fee]).compactMap(\.self)
+            action(card, tokens: tokens, address: address)
+        ].compactMap(\.self) + (change(card, tokens: tokens) + [fee]).compactMap(\.self)
     }
 
     /// One "Keep {value} in this multisig" per note the CallSet returns to the multisig, in the
-    /// core's order; nil for one that does not decode (a token this network does not bundle).
-    static func change(_ card: Strk20CallSetReview, network: NetworkInfo) -> [String?] {
+    /// core's order; nil for one that does not decode (a token this wallet does not track).
+    static func change(_ card: Strk20CallSetReview, tokens: [TokenConfig]) -> [String?] {
         card.change.map { note in
-            amount(note.amount, token: note.tokenAddress, network: network)
+            amount(note.amount, token: note.tokenAddress, tokens: tokens)
                 .map { MultisigTxText.fill(MultisigSetupCopy.reviewStrk20Keep, ["value": $0]) }
         }
     }
 
     /// The action line; nil when its token or recipient does not decode, as the extension refuses it.
-    static func action(_ card: Strk20CallSetReview, network: NetworkInfo, address: String) -> String? {
-        let value = amount(card.amount, token: card.tokenAddress, network: network)
+    static func action(_ card: Strk20CallSetReview, tokens: [TokenConfig], address: String) -> String? {
+        let value = amount(card.amount, token: card.tokenAddress, tokens: tokens)
         // The proved relay's review names any send's recipient (`reviewMultisigStrk20Relay`).
         let toSelf = card.recipient.map { same($0, address) && !(card.kind == .transfer && card.offer == .send) }
         let template: String? = switch (card.kind, toSelf) {
@@ -296,13 +297,17 @@ enum MultisigStrk20CardText {
         return MultisigTxText.fill(template, ["value": value ?? "", "recipient": card.recipient.map(padded) ?? ""])
     }
 
-    /// `1.5 STRK` in the token's own decimals; nil for a token this network does not bundle.
-    private static func amount(_ raw: String?, token address: String?, network: NetworkInfo) -> String? {
-        guard let raw, let address,
-              let token = network.tokens.first(where: { same($0.address, address) }),
+    /// `1.5 STRK` in the token's own decimals; nil for a token `tokens` does not track.
+    private static func amount(_ raw: String?, token address: String?, tokens: [TokenConfig]) -> String? {
+        guard let raw, let token = Self.token(address, in: tokens),
               let text = try? formatTokenAmount(raw: raw, decimals: token.decimals, maxFraction: token.decimals)
         else { return nil }
         return "\(text) \(token.symbol)"
+    }
+
+    /// The tracked token at `address`: what a card's amount and its review again are read in.
+    static func token(_ address: String?, in tokens: [TokenConfig]) -> TokenConfig? {
+        address.flatMap { address in tokens.first { same($0.address, address) } }
     }
 
     /// `addressText`: the felt at its full 64-digit width.

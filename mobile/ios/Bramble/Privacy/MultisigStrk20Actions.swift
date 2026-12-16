@@ -68,6 +68,10 @@ final class MultisigStrk20Actions {
     @ObservationIgnored private let signers: () -> [String]
     /// The tracked tokens an invite's approvals are decoded against.
     @ObservationIgnored let preferences: () -> TokenPreferences
+    /// The wallet's tracked tokens on this network, as the extension's review scope
+    /// (`multisigStrk20ReviewScope`): the form's choices, the cards' amounts and a card's review
+    /// again, so a custom token a deposit offers is one its card can name.
+    var tokens: [TokenConfig] { preferences().tracked(network: network.network).map(\.token) }
     @ObservationIgnored private let publishing: (Task<NostrShareOutcome, Error>?) -> Void
 
     init(
@@ -146,7 +150,7 @@ final class MultisigStrk20Actions {
     /// co-owner's card included: a register by `canRegister`, a deposit by `canShield`, a send by
     /// `canSendPrivately` and an unshield by `canUnshield`, the last two only while the card shows
     /// the relay fee the digest also signs for (`MultisigStrk20CardText.fee`).
-    static func writes(_ card: Strk20CallSetReview, capabilities: PrivacyCapabilities, network: NetworkInfo) -> Bool {
+    static func writes(_ card: Strk20CallSetReview, capabilities: PrivacyCapabilities, tokens: [TokenConfig]) -> Bool {
         switch card.kind {
         case .register:
             capabilities.canRegister
@@ -155,10 +159,10 @@ final class MultisigStrk20Actions {
             capabilities.canShield
 
         case .transfer:
-            capabilities.canSendPrivately && MultisigStrk20CardText.fee(card, network: network) != nil
+            capabilities.canSendPrivately && MultisigStrk20CardText.fee(card, tokens: tokens) != nil
 
         case .withdraw:
-            capabilities.canUnshield && MultisigStrk20CardText.fee(card, network: network) != nil
+            capabilities.canUnshield && MultisigStrk20CardText.fee(card, tokens: tokens) != nil
         }
     }
 
@@ -182,10 +186,10 @@ final class MultisigStrk20Actions {
 
     /// Reads co-owners' relay invites under `read`; a failed read leaves none listed, so nothing can be signed.
     func loadInvites(_ read: MultisigAuthorityRead) async {
-        let walletCore = core, id = multisigId, tokens = preferences()
+        let walletCore = core, id = multisigId, tracked = preferences()
         let now = UInt64(Date().timeIntervalSince1970)
         invites = (try? await MultisigStrk20Key.detached {
-            try walletCore.multisigStrk20RelayInvites(multisigId: id, read: read, tokens: tokens, now: now)
+            try walletCore.multisigStrk20RelayInvites(multisigId: id, read: read, tokens: tracked, now: now)
         }) ?? []
     }
 

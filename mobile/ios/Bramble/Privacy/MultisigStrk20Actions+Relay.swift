@@ -115,7 +115,7 @@ extension MultisigStrk20Actions {
     /// The card's own terms reviewed again: its token, amount and recipient, freshly quoted.
     private func reviewAgain(_ card: Strk20CallSetReview) async throws {
         guard let token = card.tokenAddress, let raw = card.amount, let recipient = card.recipient,
-              let decimals = network.tokens.first(where: { MultisigStrk20CardText.same($0.address, token) })?.decimals
+              let decimals = MultisigStrk20CardText.token(token, in: tokens)?.decimals
         else { throw Strk20ProofError.Refused }
         let amount = try formatTokenAmount(raw: raw, decimals: decimals, maxFraction: decimals)
         try await openReview(card.kind, token: token, amount: amount, recipient: recipient)

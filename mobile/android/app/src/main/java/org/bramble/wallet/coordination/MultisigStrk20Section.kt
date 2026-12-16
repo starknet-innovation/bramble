@@ -20,7 +20,6 @@ import org.bramble.core.MultisigStrk20KeyStatus
 import org.bramble.core.NetworkInfo
 import org.bramble.core.PrivacyReading
 import org.bramble.core.PrivacyRegistration
-import org.bramble.core.TokenConfig
 import org.bramble.core.privacyConfigured
 import org.bramble.wallet.design.BrambleIconName
 import org.bramble.wallet.design.BrambleRadius
@@ -51,7 +50,6 @@ internal fun MultisigStrk20Section(
     model: MultisigStrk20Key,
     network: NetworkInfo,
     address: String,
-    tokens: List<TokenConfig>,
     scope: CoroutineScope,
 ) {
     val skin = LocalSkin.current
@@ -84,7 +82,7 @@ internal fun MultisigStrk20Section(
                 StatusLine(strk20KeyLine(phase.status, model.dropArmed), StatusTone.MUTED)
                 if (phase.status == MultisigStrk20KeyStatus.HELD) {
                     Balances(model, scope)
-                    MultisigStrk20ActionsSection(model.actions, model.balances.reading, address, tokens, scope)
+                    MultisigStrk20ActionsSection(model.actions, model.balances.reading, address, scope)
                 }
                 Controls(model, strk20KeyControls(phase.status, canWrite), scope)
             }

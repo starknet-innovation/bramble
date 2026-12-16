@@ -10,7 +10,6 @@ import org.bramble.core.NftGalleryView
 import org.bramble.core.RpcReply
 import org.bramble.core.RpcRequest
 import org.bramble.core.ScanStep
-import org.bramble.wallet.BuildConfig
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.endpointNetwork
 import org.bramble.wallet.portfolio.PortfolioReads
@@ -40,9 +39,9 @@ internal class NftWatchEndpoint(
     }
 }
 
-/** App Store 3.1.1 review is required before enabling NFT screens in release builds. */
+/** Shown in every build until launch; App Store 3.1.1 review gates the store submission. */
 internal val WalletStore.nftsVisible: Boolean
-    get() = BuildConfig.DEBUG && runCatching { walletCore.nftsShown() }.getOrDefault(false)
+    get() = runCatching { walletCore.nftsShown() }.getOrDefault(false)
 
 internal suspend fun WalletStore.loadNftGallery(account: AccountRecord): NftGalleryView {
     val run = walletCore.nftGallery(account.id, portfolio.preferences, true)

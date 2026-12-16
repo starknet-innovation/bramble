@@ -137,8 +137,7 @@ struct SharedAccountHomeView: View {
             MultisigStrk20Section(
                 model: strk20,
                 network: store.networkInfo,
-                address: record.address,
-                tokens: store.portfolio.tracked.map(\.token)
+                address: record.address
             )
         }
     }

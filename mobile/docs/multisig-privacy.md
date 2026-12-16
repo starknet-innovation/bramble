@@ -106,7 +106,11 @@ wallet-core #366 lets `refresh_multisig_strk20` mark an expired account intent
 card's Refresh stays a relay's, and an expired proof window still fails at the intent's Submit
 (`PreparationUnavailable`); the person discards and registers or deposits again. The stale card
 already reads `staleProofExpired` when a core sets it. The deposit form lists token symbols without
-their public balances.
+their public balances. The form, the cards' amounts and change, and a card's review again all read
+the wallet's tracked tokens on the multisig's network (`MultisigStrk20Actions.tokens`), the
+extension's `multisigStrk20ReviewScope`; the core's `prepare_multisig_strk20_shield` still accepts
+only a bundled token, so a custom token's deposit prepared here is refused by the core; a card for
+one that reaches this wallet still names its amount.
 
 Tests: `MultisigStrk20ActionsTests` (iOS, two real cores: a 2-of-2 registration held and signed
 here, shared, signed and shared back by the co-owner through their sync, then Continue up to the
@@ -135,7 +139,7 @@ lock-cancelled as in §12.1.
 **Gating per kind:** a card's control shows for a register under `can_register`, a deposit under
 `can_shield`, a send under `can_send_privately` and an unshield under `can_unshield`; a send's or
 unshield's only while the card shows its relay fee (§12.3), which its digest also signs. **Sign**
-also needs the card's action line: a CallSet whose token this network does not bundle reads only
+also needs the card's action line: a CallSet whose token this wallet does not track reads only
 the account and network, so it is not offered for signing (the extension's review refuses what does
 not decode).
 
@@ -196,7 +200,7 @@ core's `fee_token_address`, `fee_amount` and `fee_recipient`: while collecting, 
 apply_actions", the action, "Relay fee 6 STRK", generated as `reviewStrk20RelayTitle` /
 `reviewStrk20RelayFee` by `scripts/mobile-assets/multisig-copy.ts`, which also adds the panel's
 "Send" as `homeSend` and the form's "To" as `proposeTo`). Sign, Share, Continue, Send and Refresh
-appear only when that line renders (a fee in a token the network does not bundle has none), for
+appear only when that line renders (a fee in a token this wallet does not track has none), for
 the originator and a co-owner alike.
 
 **Public calls (typed-data relay, 4c).** wallet-core `v0.19.0` never asks the relay with public

@@ -9,9 +9,8 @@ struct MultisigStrk20Section: View {
     @Environment(\.skin) private var skin
     let model: MultisigStrk20Key
     let network: NetworkInfo
-    /// The multisig's address, and the tracked tokens a deposit can take.
+    /// The multisig's address.
     let address: String
-    let tokens: [TokenConfig]
 
     var body: some View {
         let canWrite = MultisigStrk20Key.canWrite
@@ -34,8 +33,7 @@ struct MultisigStrk20Section: View {
                             model: model.actions,
                             reading: model.balances.reading,
                             network: network,
-                            address: address,
-                            tokens: tokens
+                            address: address
                         )
                     }
                     controls(MultisigStrk20Key.controls(status, canWrite: canWrite))
