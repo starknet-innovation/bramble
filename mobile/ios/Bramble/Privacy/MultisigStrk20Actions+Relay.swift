@@ -70,7 +70,9 @@ extension MultisigStrk20Actions {
             } catch Strk20SpendError.ProofExpired {
                 try await model.reviewAgain(card)
                 return FriendlyError.message(Strk20Spend.raw(.ProofExpired, unshield: false) ?? "")
-            } catch let CoreError.InvalidInput(reason) where reason.contains(Self.heldScope) {
+            } catch CoreError.Strk20PriorWriteUnresolved {
+                // Only a write that may still land is one unlock clears; one in flight reads
+                // the same line through `describe`, with no unlock.
                 model.unlockOffered = true
                 throw CoordinationStore.Refusal(message: PrivacyCopy.unlockBody)
             }
@@ -151,6 +153,4 @@ extension MultisigStrk20Actions {
     }
 
     private static let millisecondsPerSecond: Double = 1_000
-    /// The core's refusal while an earlier private write of this multisig is unresolved.
-    private static let heldScope = "an earlier private transaction"
 }

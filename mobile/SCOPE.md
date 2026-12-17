@@ -34,7 +34,7 @@ instead of its WASM build. Native UI per platform (SwiftUI, Jetpack Compose); on
 
 Since M13 the core's sources and Rust tests (every `.rs` file named below) live in wallet-core's
 `crates/bramble-core`, behind its `mobile` feature, and its Rust tests run there. `mobile/core` is a
-shell: it pins that crate by tag (`v0.20.0`),
+shell: it pins that crate by tag (`v0.21.0`),
 builds it for the apps, runs the bindings generator, and keeps what Bramble's generators write
 (`generated/`, `tests/fixtures/`). Its `tests/generated.rs` holds `generated/` to the catalogs the
 pinned core embeds.
