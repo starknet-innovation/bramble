@@ -51,6 +51,10 @@ final class SecurityTests: XCTestCase {
     func testCopyComesFromTheExtension() {
         XCTAssertEqual(BrambleCopy.incorrectPassphrase, "Incorrect passphrase")
         XCTAssertEqual(describe(CoreError.WrongPassword), "Incorrect passphrase")
+        // An earlier private write, whether unlock can clear it or not, reads the pause line.
+        let held = "an earlier private transaction is still unresolved"
+        XCTAssertEqual(describe(CoreError.Strk20PriorWriteUnresolved(reason: held)), PrivacyCopy.unlockBody)
+        XCTAssertEqual(describe(CoreError.Strk20PriorWriteInFlight(reason: held)), PrivacyCopy.unlockBody)
         XCTAssertEqual(BrambleCopy.idleLockMs, 1_800_000)
         XCTAssertEqual(
             Bundle.main.object(forInfoDictionaryKey: "NSFaceIDUsageDescription") as? String,
