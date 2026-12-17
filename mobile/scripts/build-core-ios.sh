@@ -25,8 +25,10 @@ done
 # Bindings come from the host build's metadata, so they match the exact source compiled above.
 (cd "$CORE_DIR" && cargo build --locked -p bramble-core --lib)
 rm -rf "$OUT_DIR" && mkdir -p "$OUT_DIR/Swift" "$OUT_DIR/headers"
+# --no-format: otherwise uniffi runs any swiftformat on PATH, so output depends on the machine.
 (cd "$CORE_DIR" && cargo run --locked --quiet --bin uniffi-bindgen -- \
-  generate --library target/debug/libbramble_core.dylib --language swift --out-dir "$OUT_DIR/bindings")
+  generate --no-format --library target/debug/libbramble_core.dylib --language swift \
+  --out-dir "$OUT_DIR/bindings")
 
 mv "$OUT_DIR/bindings/BrambleCore.swift" "$OUT_DIR/Swift/"
 mv "$OUT_DIR/bindings/bramble_coreFFI.h" "$OUT_DIR/headers/"
