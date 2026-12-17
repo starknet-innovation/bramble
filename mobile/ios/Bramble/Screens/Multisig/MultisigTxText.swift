@@ -330,19 +330,19 @@ enum MultisigTxText {
             SendCopy.failureIndeterminate
 
         case .feeExpired:
-            "The network refused this version: the fee rose above what was signed."
+            MultisigCopy.staleFeeRefused
 
         case .alreadySent:
-            "This transaction was already sent."
+            SendCopy.failureMultisigAlreadySent
 
         case .resendUnconfirmed:
-            "This may already have been sent by another signer. Press again to send it anyway."
+            SendCopy.failureMultisigResendUnconfirmed
 
         case .notStored:
-            "This transaction could not be saved for the signers."
+            SendCopy.failureMultisigNotStored
 
         case .locked:
-            "The wallet is locked"
+            SendCopy.failureWalletLocked
 
         case .nodeError, .boundsOutOfRange:
             SendCopy.failureDefault
