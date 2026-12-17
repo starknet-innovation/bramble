@@ -1,9 +1,11 @@
 /**
  * The `recover` block (wallet-core audit A20): the background's own `wallet.refreshMultisig`
  * handler (`refreshMultisig`, reached through the exported `handleMultisigOps`) over a registry
- * seeded with the case's intents. Each refresh runs `recoverStaleIntentsFor`, so every stale
- * intent with all its signatures has its signed hash looked up (`recoverStaleArgentIntent`),
- * before `markObservedArgentIntentOutcomes` and `markChangedIntentsStale`.
+ * seeded with the case's intents. Each refresh runs `resolveConsumedNonceIntents` first, which
+ * reads the nonce only when an open intent or a short stale one is present, then
+ * `recoverStaleIntentsFor`, so every stale intent with all its signatures has its signed hash
+ * looked up (`recoverStaleArgentIntent`), before `markObservedArgentIntentOutcomes` and
+ * `markChangedIntentsStale`.
  *
  * The status read and the nonce read are the production ones (`createDefaultRuntimeRpc`'s
  * `getTransactionStatuses` and `multisig.getNonce`) over starknet.js, their JSON-RPC answered by
@@ -56,6 +58,7 @@ const intentsFor = async (setup: Setup) => {
     staleArgentMultisigIntent(await withSignatures(setup, intent, signers), "nonce");
   return {
     ready: await withSignatures(setup, toRecipient, [1, 2]),
+    shortOpen: await withSignatures(setup, toContact, [1]),
     shortStale: await stale(toContact, [1]),
     stale: await stale(toContact, [1, 2]),
     staleOther: await stale(toRecipient, [1, 2]),
@@ -120,9 +123,21 @@ const CASES: readonly Case[] = [
     statuses: (i) => ({ [hashOf(i.stale)]: ACCEPTED, [hashOf(i.staleOther)]: "transport" }),
   },
   {
-    name: "a stale intent short of its threshold and a ready one are never looked up",
+    name: "a short stale intent and a ready one at the current nonce are not status-looked-up",
     seeded: (i) => [i.shortStale, i.ready],
     statuses: (i) => ({ [hashOf(i.shortStale)]: ACCEPTED, [hashOf(i.ready)]: ACCEPTED }),
+  },
+  {
+    name: "a short open intent whose nonce moved and whose hash was accepted is submitted",
+    nonce: MOVED,
+    seeded: (i) => [i.shortOpen],
+    statuses: (i) => ({ [hashOf(i.shortOpen)]: ACCEPTED }),
+  },
+  {
+    name: "a short open intent whose nonce moved is not staled by one not-found",
+    nonce: MOVED,
+    seeded: (i) => [i.shortOpen],
+    statuses: () => ({}),
   },
   {
     name: "two stale signed intents in one refresh",

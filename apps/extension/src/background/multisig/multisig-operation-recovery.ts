@@ -8,30 +8,32 @@ import { verificationContext } from "@bramble/transactions/verify";
 import { canonicalFelt, STARKNET_NETWORKS, sameFelt } from "@bramble/wallet-model/networks";
 import { allowanceOwner, recordApproveAllowances } from "../portfolio/allowance-recording";
 import { networkRpcUrls } from "../runtime/runtime-state";
-import { paidCounterparty, recordSubmittedActivity } from "../transactions/activity-recording";
+import {
+  paidCounterparty,
+  recordSubmittedActivity,
+  recordSubmittedActivityIfAbsent,
+} from "../transactions/activity-recording";
 import { type MultisigOpsDeps, multisigRpc } from "./multisig-deps";
 import { normalizedArgentMultisigCalls } from "./multisig-inputs";
 
 /**
- * Journals a broadcast Argent intent. A single-call payment records its payee
- * as the counterparty so the recipient joins the paid-recipient trust set like
- * an ERC20 send's (audit #163); the call set was already reviewed against the
- * poisoning rule before it could be signed.
+ * The activity line for a broadcast Argent intent. A single-call payment
+ * records its payee as the counterparty so the recipient joins the
+ * paid-recipient trust set like an ERC20 send's (audit #163); the call set was
+ * already reviewed against the poisoning rule before it could be signed.
  */
-const recordSubmittedIntentActivity = (
-  deps: Pick<MultisigOpsDeps, "activity">,
+const intentActivity = (
   intent: ArgentMultisigSigningIntent,
   networkId: ArgentMultisigRecord["networkId"],
   transactionHash: string,
-): Promise<void> =>
-  recordSubmittedActivity(deps.activity, {
-    accountId: intent.accountId,
-    ...paidCounterparty(normalizedArgentMultisigCalls(intent.prepared.calls)),
-    hash: transactionHash,
-    kind: "invoke",
-    networkId,
-    summary: intent.summary,
-  });
+) => ({
+  accountId: intent.accountId,
+  ...paidCounterparty(normalizedArgentMultisigCalls(intent.prepared.calls)),
+  hash: transactionHash,
+  kind: "invoke" as const,
+  networkId,
+  summary: intent.summary,
+});
 
 /**
  * Files a broadcast, or possibly broadcast, intent under `transactionHash`: its
@@ -59,7 +61,10 @@ export const recordBroadcastIntent = async (
       }),
     )
     .catch(() => {});
-  await recordSubmittedIntentActivity(deps, intent, record.networkId, transactionHash);
+  await recordSubmittedActivity(
+    deps.activity,
+    intentActivity(intent, record.networkId, transactionHash),
+  );
 };
 
 // Records `intent` in the multisig's maturity journal when it carries a proof.
@@ -119,7 +124,14 @@ export type ArgentSubmitResolution =
   | { readonly kind: "reverted" }
   | { readonly kind: "unknown" };
 
-type ObservedSubmission =
+/**
+ * What a chain read of one exact prepared hash produced.
+ *
+ * `unknown` is a failed read. `absent` is a positive not-found. `found` carries
+ * the fate of a real answer; `seen` is false when that answer was not a
+ * recognised finality and must not settle anything.
+ */
+export type ObservedSubmission =
   | {
       readonly kind: "found";
       readonly preferences: Awaited<ReturnType<MultisigOpsDeps["preferencesStore"]["read"]>>;
@@ -133,9 +145,14 @@ type ObservedSubmission =
   | { readonly kind: "absent" }
   | { readonly kind: "unknown" };
 
-// Asks the chain about the intent's exact signed hash. Every signer holds the
-// same signed package, so a co-signer's broadcast has this hash too.
-const observeSignedHash = async (
+/**
+ * Asks the chain about the intent's exact signed hash.
+ *
+ * Every signer holds the same signed package, so a co-signer's broadcast has
+ * this hash too. A failed read is `unknown` and a positive not-found is
+ * `absent`; neither throws.
+ */
+export const observeSignedHash = async (
   deps: MultisigOpsDeps,
   intent: ArgentMultisigSigningIntent,
 ): Promise<ObservedSubmission> => {
@@ -170,7 +187,13 @@ const observeSignedHash = async (
   return { fate, kind: "found", preferences, record, seen: report.seen, state };
 };
 
-const journalObservedSubmission = async (
+/**
+ * Journals a hash this wallet observed rather than broadcast: pool maturity,
+ * allowances, then an activity line only when the log has none for that hash.
+ * An existing row — including an accepted chain-history transfer — is left
+ * as it is. A failed activity read writes nothing and does not throw.
+ */
+export const journalObservedSubmission = async (
   deps: MultisigOpsDeps,
   intent: ArgentMultisigSigningIntent,
   observed: Extract<ObservedSubmission, { readonly kind: "found" }>,
@@ -185,12 +208,10 @@ const journalObservedSubmission = async (
     store: deps.allowanceStore,
     transactionHash: intent.prepared.transactionHash,
   });
-  await recordSubmittedIntentActivity(
-    deps,
-    intent,
-    observed.record.networkId,
-    intent.prepared.transactionHash,
-  );
+  await recordSubmittedActivityIfAbsent(
+    deps.activity,
+    intentActivity(intent, observed.record.networkId, intent.prepared.transactionHash),
+  ).catch(() => false);
 };
 
 /**
@@ -215,6 +236,15 @@ export const journalCoOwnerPoolWrites = async (
     for (const intent of open) {
       const observed = await observeSignedHash(deps, intent);
       if (observed.kind !== "found" || observed.fate === "rejected") continue;
+      // A full local set keeps the previous tolerance for an unclassified
+      // answer. A short set is recorded only from a seen acceptance: a pending
+      // or reverted answer must not freeze it as submitted.
+      if (
+        intent.signatures.length !== intent.configSnapshot.threshold &&
+        (!observed.seen || observed.fate !== "accepted")
+      ) {
+        continue;
+      }
       await journalObservedSubmission(deps, intent, observed);
       await deps.multisigStore.upsertIntent({
         ...intent,
@@ -272,9 +302,9 @@ export const recoverStaleArgentIntent = async (
   deps: MultisigOpsDeps,
   intent: ArgentMultisigSigningIntent,
 ): Promise<ArgentSubmitResolution> => {
-  if (intent.state !== "stale" || intent.signatures.length !== intent.configSnapshot.threshold) {
-    return { kind: "absent" };
-  }
+  // A short set is read too. One not-found must not be the last word before a
+  // new nonce is offered for the same calls.
+  if (intent.state !== "stale") return { kind: "absent" };
   // Settled: a reverted version spent its nonce and can never run again.
   if (intent.staleOutcome === "reverted") return { kind: "reverted" };
   const observed = await observeSignedHash(deps, intent);
@@ -296,8 +326,8 @@ export const recoverStaleArgentIntent = async (
     broadcastTransactionHash: intent.prepared.transactionHash,
     state: "submitted",
   };
-  // Journal first: recording a hash replaces any entry with the same hash, so
-  // a retry after a failed state write repeats it harmlessly, while the other
+  // Journal first: an existing entry for the hash is kept, so a retry after a
+  // failed state write repeats it harmlessly, while the other
   // order could leave a `submitted` intent with no activity to settle it.
   await journalObservedSubmission(deps, intent, observed);
   if ((await deps.multisigStore.upsertIntent(submitted).catch(() => "invalid")) !== "stored") {
