@@ -39,7 +39,7 @@ fun WalletStore.makeDeployModel(): DeployFlowModel? {
             http = portfolio.transport,
             deployed = {
                 if (activeRecord?.id == account.id) refreshSendState()
-                activeRecord?.id == account.id && deployment == DeploymentState.DEPLOYED
+                activeRecord?.id == account.id && deployment.value == DeploymentState.DEPLOYED
             },
         )
     return DeployFlowModel(
@@ -93,7 +93,7 @@ suspend fun WalletStore.refreshSendState(ticket: Long = session.ticket()) {
     val network = networkInfo
     val judged = rpc.deploymentState(account.address, network)
     if (session.isCurrent(ticket) && activeRecord?.id == account.id) {
-        deployment = judged
+        mutableDeployment.value = judged
         refreshSignability(account, network, ticket)
         settlePendingActivity(account.id, network, ticket)
     }

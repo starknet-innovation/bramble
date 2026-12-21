@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
@@ -79,9 +80,11 @@ private fun RouteContent(
     app: AppViewModel,
 ) {
     Box(Modifier.fillMaxSize()) {
-        when (store.route) {
+        val route by store.route.collectAsState()
+        val generation by store.onboardingGeneration.collectAsState()
+        when (route) {
             // Keyed so a lock before the vault exists disposes the flow and its typed secrets.
-            Route.ONBOARDING -> key(store.onboardingGeneration) { OnboardingFlow(store) }
+            Route.ONBOARDING -> key(generation) { OnboardingFlow(store) }
 
             Route.LOCKED -> UnlockScreen(store, app.biometricNotice)
 

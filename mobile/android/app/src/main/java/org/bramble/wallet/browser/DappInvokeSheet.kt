@@ -2,6 +2,7 @@ package org.bramble.wallet.browser
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -32,6 +33,7 @@ import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.send.SendDriver
 import org.bramble.wallet.send.SendFailureText
 import org.bramble.wallet.send.reviewCost
+import org.bramble.wallet.ui.collectAccounts
 
 /** The dapp card opens a core plan. Only the fee review's Confirm can sign and submit. */
 @Composable
@@ -55,8 +57,8 @@ internal fun DappInvokeSheet(
         approvalArmed(card.id) &&
             !card.blocked &&
             !poisoned &&
-            !store.busy &&
-            store.activeRecord?.id == invoke.accountId
+            !store.busy.collectAsState().value &&
+            store.collectAccounts().active?.id == invoke.accountId
     DappApprovalSheet(card, DappCopy.invokeTitle) {
         StatusLine(networkName(invoke.network))
         DappAddress(invoke.address)

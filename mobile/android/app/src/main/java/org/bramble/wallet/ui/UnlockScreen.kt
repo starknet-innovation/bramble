@@ -15,6 +15,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -81,9 +82,11 @@ fun UnlockScreen(
     var passphrase by remember { mutableStateOf("") }
     var failure by remember { mutableStateOf<String?>(null) }
     val now = rememberThrottleClock(store)
+    val security by store.security.collectAsState()
+    val busy by store.busy.collectAsState()
     LaunchedEffect(Unit) {
         store.refreshSecurity()
-        if (store.security.biometricEnabled && biometricNotice == null) store.unlockWithBiometric(activity)
+        if (store.security.value.biometricEnabled && biometricNotice == null) store.unlockWithBiometric(activity)
     }
     val remaining = store.retryRemainingMs(now)
     val unlock: () -> Unit = {
@@ -113,10 +116,10 @@ fun UnlockScreen(
         FlexSpacer()
         // The foot action: toasts stack above it (`toastAnchor`), never between it and the status.
         Column(Modifier.toastAnchor(), verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg)) {
-            if (store.security.biometricEnabled) BiometricUnlockButton(store, scope, activity)
+            if (security.biometricEnabled) BiometricUnlockButton(store, scope, activity)
             PillButton(
                 "Unlock",
-                busy = store.busy,
+                busy = busy,
                 enabled = passphrase.isNotEmpty() && remaining == 0L,
                 onClick = unlock,
             )
@@ -131,9 +134,10 @@ fun UnlockScreen(
 @Composable
 private fun rememberThrottleClock(store: WalletStore): Long {
     var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
-    LaunchedEffect(store.retryAtElapsedMs) {
+    val retryAt by store.retryAtElapsedMs.collectAsState()
+    LaunchedEffect(retryAt) {
         now = SystemClock.elapsedRealtime()
-        while (store.retryAtElapsedMs > now) {
+        while (store.retryAtElapsedMs.value > now) {
             delay(COUNTDOWN_TICK_MS)
             now = SystemClock.elapsedRealtime()
         }

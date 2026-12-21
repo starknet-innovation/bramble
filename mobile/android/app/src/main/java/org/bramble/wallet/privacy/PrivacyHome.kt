@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,10 +36,7 @@ import org.bramble.wallet.design.textStyle
 // header's `privacyStatusText`. The core decides each (`privacyStatus`, `shieldedBalancesIncluded`).
 
 /** `privacyDataIssue`: the core's private-balance status for the active reading. */
-val WalletStore.privacyHeaderStatus: PrivacyStatus get() = privacyStatus(network, privacy.reading)
-
-/** Home's private-balances row under the token list: the retry, the no-pool answer, or none. */
-val WalletStore.privacyHomeRow: HomePrivateRow get() = homePrivateRow(network, privacy.reading)
+val WalletStore.privacyHeaderStatus: PrivacyStatus get() = privacyStatus(network.value, privacy.reading)
 
 /** The header's spoken private-balance status, or null while the reading is current. */
 val WalletStore.privacyStatusText: String?
@@ -73,7 +71,8 @@ fun ShieldedHeroLabel(store: WalletStore) {
  */
 @Composable
 fun PrivacyRetryRow(store: WalletStore) {
-    val row = store.privacyHomeRow
+    // Home's private-balances row under the token list: the retry, the no-pool answer, or none.
+    val row = homePrivateRow(store.network.collectAsState().value, store.privacy.reading)
     if (row == HomePrivateRow.NONE) return
     val retry = row == HomePrivateRow.RETRY
     val value = if (retry) PrivacyCopy.retry else PrivacyCopy.blockedNetworkTitle

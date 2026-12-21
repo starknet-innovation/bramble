@@ -44,6 +44,7 @@ import org.bramble.wallet.send.back
 import org.bramble.wallet.send.close
 import org.bramble.wallet.send.reviewCost
 import org.bramble.wallet.send.startReview
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /** Runs the NFT preflight before handing over to Send's existing plan, confirmation and receipt. */
 @Composable
@@ -69,7 +70,7 @@ internal fun NftSendScreen(
         }
     }
 
-    FlowHeader("Send NFT", network = store.networkLabel, back = back)
+    FlowHeader("Send NFT", network = store.collectNetworkLabel(), back = back)
     when (model.stage) {
         Stage.RECIPIENT, Stage.DETAILS, Stage.ASSET -> {
             NftRecipientForm(input, item, account.address) { scope.launch { input.prepare() } }

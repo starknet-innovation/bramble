@@ -8,14 +8,18 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
+import org.bramble.core.DeploymentState
 import org.bramble.core.DetailAction
 import org.bramble.core.DetailSummary
+import org.bramble.core.NetworkId
 import org.bramble.core.TokenDetailPrivacy
 import org.bramble.core.tokenDetailPrivacy
 import org.bramble.wallet.WalletStore
@@ -33,10 +37,14 @@ import org.bramble.wallet.design.textStyle
 
 /**
  * The core's answer for [tokenAddress]'s private half on token detail (`tokenDetailPrivacy`),
- * from the store's real deployment judgement and privacy reading.
+ * from the store's real deployment judgement and privacy reading; a screen passes the [network]
+ * and [deployment] it collected.
  */
-fun WalletStore.tokenDetailPrivacyFor(tokenAddress: String): TokenDetailPrivacy =
-    tokenDetailPrivacy(network, deployment, privacy.reading, tokenAddress, privacy.state)
+fun WalletStore.tokenDetailPrivacyFor(
+    tokenAddress: String,
+    network: NetworkId = this.network.value,
+    deployment: DeploymentState = this.deployment.value,
+): TokenDetailPrivacy = tokenDetailPrivacy(network, deployment, privacy.reading, tokenAddress, privacy.state)
 
 /**
  * Token detail's private half, twin of the iOS `TokenPrivacySection`: the "Private balance" line
@@ -54,7 +62,9 @@ fun TokenPrivacySection(
     actions: @Composable () -> Unit = {},
 ) {
     val skin = LocalSkin.current
-    val detail = store.tokenDetailPrivacyFor(tokenAddress)
+    val network by store.network.collectAsState()
+    val deployment by store.deployment.collectAsState()
+    val detail = store.tokenDetailPrivacyFor(tokenAddress, network, deployment)
     // Hands this token to the journey: its shield, or (spend) its unshield.
     val handOff = { spend: Boolean -> journey(tokenAddress, spend) }
     val open = { journey(null, false) }

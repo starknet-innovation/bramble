@@ -41,6 +41,7 @@ import org.bramble.wallet.send.ReceiptCard
 import org.bramble.wallet.send.RisksPanel
 import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.send.reviewCost
+import org.bramble.wallet.ui.collectNetworkLabel
 import org.bramble.wallet.ui.shortAddress
 
 /**
@@ -76,7 +77,7 @@ fun RevokeAllowanceScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
-        FlowHeader(AllowanceCopy.revoke, network = store.networkLabel, back = back)
+        FlowHeader(AllowanceCopy.revoke, network = store.collectNetworkLabel(), back = back)
         if (model.stage == RevokeFlowModel.Stage.SUBMITTED) {
             Outcome(
                 BrambleIconName.CHECK,

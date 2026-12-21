@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -39,8 +40,9 @@ import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.select
+import org.bramble.wallet.ui.collectAccounts
 import org.bramble.wallet.ui.wallet.AccountRow
-import org.bramble.wallet.visibleRecords
+import org.bramble.wallet.visible
 
 // ponytail: the extension has no tap delay; 500 ms against a page timing a tap onto Connect.
 private const val ARM_DELAY_MS = 500L
@@ -66,7 +68,8 @@ internal fun ConnectSheet(
         delay(ARM_DELAY_MS)
         armed = true
     }
-    val active = store.activeRecord
+    val active = store.collectAccounts().active
+    val busy by store.busy.collectAsState()
     ModalBottomSheet(
         onDismissRequest = { /* Only Cancel or Connect closes it. */ },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { false }),
@@ -97,7 +100,7 @@ internal fun ConnectSheet(
             AccountChoices(store)
             StatusLine(DappCopy.connectShares)
             StatusLine(DappCopy.connectNoFee)
-            Decisions(connectable = armed && !card.blocked && active != null && !store.busy, leave = leave) { connect ->
+            Decisions(connectable = armed && !card.blocked && active != null && !busy, leave = leave) { connect ->
                 decide(if (connect) active?.id else null)
             }
         }
@@ -109,14 +112,16 @@ internal fun ConnectSheet(
 private fun AccountChoices(store: WalletStore) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
-    val active = store.activeRecord
+    val accounts by store.accounts.collectAsState()
+    val active = accounts.active
+    val visible = accounts.records.visible()
     Text(
         DappCopy.connectAccount,
         color = skin.muted,
         style = textStyle(BrambleTypeScale.label, BrambleWeight.semibold),
     )
-    if (store.visibleRecords.isEmpty()) StatusLine(DappCopy.connectSelectAccount)
-    store.visibleRecords.forEach { record ->
+    if (visible.isEmpty()) StatusLine(DappCopy.connectSelectAccount)
+    visible.forEach { record ->
         val selected = record.id == active?.id
         AccountRow(record, selected) {
             if (!selected) scope.launch { store.select(record.id) }

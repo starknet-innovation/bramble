@@ -34,6 +34,7 @@ import org.bramble.wallet.send.CopyableMessage
 import org.bramble.wallet.send.Outcome
 import org.bramble.wallet.send.RpcEndpoint
 import org.bramble.wallet.send.SendCopy
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /**
  * A private send or unshield, twin of the iOS `Strk20SpendView` (the extension's Send with a
@@ -280,7 +281,12 @@ fun SpendJourney(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
-        FlowHeader(PrivacyCopy.headerJourney, subtitle = spend.token.symbol, network = store.networkLabel, back = back)
+        FlowHeader(
+            PrivacyCopy.headerJourney,
+            subtitle = spend.token.symbol,
+            network = store.collectNetworkLabel(),
+            back = back,
+        )
         Strk20SpendScreen(store, spend, leave = back, viewActivity = viewActivity)
     }
 }

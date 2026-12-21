@@ -14,7 +14,7 @@ import org.bramble.wallet.design.ThemeChoice
 /** Switches to [next], remembers it, and re-enters the wallet on it (accounts, balances). */
 suspend fun WalletStore.switchNetwork(next: NetworkId) {
     privacy.reset()
-    network = next
+    mutableNetwork.value = next
     portfolio.lock()
     prefs.edit().putString(NetworkPreference.KEY, NetworkPreference.stored(next)).apply()
     enterWallet(session.ticket())
@@ -22,7 +22,7 @@ suspend fun WalletStore.switchNetwork(next: NetworkId) {
 
 /** Sends an open page `accountsChanged` when what it sees changed; nothing when no browser ran. */
 fun WalletStore.refreshPageAccounts() {
-    browserRequests?.page?.refresh(network)
+    browserRequests?.page?.refresh(network.value)
 }
 
 /** Reflects the account already selected by a dapp switch approval. */
@@ -41,10 +41,10 @@ private suspend fun WalletStore.refreshAfterDappSwitch(ticket: Long) {
     val active = calls.work(ticket) { walletCore.activeAccount() } ?: return
     privacy.reset()
     portfolio.lock()
-    network = active.network
-    deployment = DeploymentState.UNKNOWN
-    signability = null
-    prefs.edit().putString(NetworkPreference.KEY, NetworkPreference.stored(network)).apply()
+    mutableNetwork.value = active.network
+    mutableDeployment.value = DeploymentState.UNKNOWN
+    mutableSignability.value = null
+    prefs.edit().putString(NetworkPreference.KEY, NetworkPreference.stored(network.value)).apply()
     reloadAccounts(ticket, ensure = false)
     scheduleIdleLock()
     refreshBalances(ticket)
@@ -52,12 +52,12 @@ private suspend fun WalletStore.refreshAfterDappSwitch(ticket: Long) {
 
 /** Applies and remembers the appearance [choice]. */
 fun WalletStore.setTheme(choice: ThemeChoice) {
-    theme = choice
+    mutableTheme.value = choice
     prefs.edit().putString(ThemeChoice.STORAGE_KEY, choice.stored).apply()
 }
 
 /** The selected network's RPC override, for the settings field; "" for the defaults or while locked. */
-fun WalletStore.rpcOverride(): String = runCatching { walletCore.rpcOverride(network) }.getOrNull().orEmpty()
+fun WalletStore.rpcOverride(): String = runCatching { walletCore.rpcOverride(network.value) }.getOrNull().orEmpty()
 
 /**
  * `setRpcOverride` for [target]: the core trims [raw], clears the override when it is empty, and
@@ -75,7 +75,7 @@ suspend fun WalletStore.saveRpcOverride(
             val saved = calls.work(ticket) { walletCore.setRpcOverride(target, raw) }
             // The portfolio's scope holds the endpoint list it was entered with: a change to the
             // network on screen enters it again, so no read goes to the old endpoints after the save.
-            if (target == network) {
+            if (target == network.value) {
                 portfolio.lock()
                 appScope.launch { refreshBalances(ticket) }
             }

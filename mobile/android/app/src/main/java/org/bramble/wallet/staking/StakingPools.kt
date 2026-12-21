@@ -40,6 +40,7 @@ import org.bramble.wallet.send.RisksPanel
 import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.send.TransactionHash
 import org.bramble.wallet.send.reviewCost
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /** Starts an action on a row: the action, the row, and the amount typed (stake and unstake). */
 internal typealias StakingAct = (StakingAction, StakingRowView, String?) -> Unit
@@ -187,7 +188,12 @@ internal fun StakingActionScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
     ) {
-        FlowHeader(actionLabel(model.action), subtitle = model.symbol, network = store.networkLabel, back = close)
+        FlowHeader(
+            actionLabel(model.action),
+            subtitle = model.symbol,
+            network = store.collectNetworkLabel(),
+            back = close,
+        )
         when (model.stage) {
             StakingActionModel.Stage.PREPARING -> {
                 StatusLine(StakingCopy.reviewEstimating)

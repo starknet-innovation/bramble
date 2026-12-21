@@ -210,7 +210,7 @@ private fun cardParticipant(
     card: String,
     label: String,
 ): Result<Pair<MultisigParticipant, String>> {
-    val parsed = walletContactCardParse(card.trim(), store.network)
+    val parsed = walletContactCardParse(card.trim(), store.network.value)
     val contact = (parsed as? ContactCardParse.Valid)?.card
     val key = contact?.publicKeyX
     val nostr = contact?.nostrPublicKey

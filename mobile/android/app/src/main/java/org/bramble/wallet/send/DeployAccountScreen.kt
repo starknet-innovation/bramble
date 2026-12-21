@@ -35,6 +35,8 @@ import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.makeDeployModel
 import org.bramble.wallet.refreshBalances
 import org.bramble.wallet.ui.CopyButton
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectNetworkLabel
 import org.bramble.wallet.ui.shortAddress
 
 /**
@@ -52,7 +54,7 @@ fun DeployAccountScreen(
     back: () -> Unit,
 ) {
     val model = remember { store.makeDeployModel() }
-    val account = store.activeRecord
+    val account = store.collectAccounts().active
     if (model == null || account == null) {
         // Locked, or an account the core builds no deployment for: nothing to show.
         LaunchedEffect(Unit) { back() }
@@ -62,7 +64,7 @@ fun DeployAccountScreen(
     // The screen's scope, not the form's: Deploy keeps running into the receipt (the chain's answer,
     // "Account deployed"), and the form leaves composition as the receipt replaces it.
     val scope = rememberCoroutineScope()
-    LaunchedEffect(model) { model.open(store.deployment) }
+    LaunchedEffect(model) { model.open(store.deployment.value) }
     // While held the screen re-checks on its own; leaving stops it.
     LaunchedEffect(model.stage) { if (model.stage == DeployFlowModel.Stage.HELD) model.watchHold() }
     // Leaving re-reads balances and deployment, so Settings and the privacy gates see the result.
@@ -74,7 +76,7 @@ fun DeployAccountScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
-        FlowHeader(SendCopy.deployTitle, network = store.networkLabel, back = { leave(back) })
+        FlowHeader(SendCopy.deployTitle, network = store.collectNetworkLabel(), back = { leave(back) })
         if (model.stage == DeployFlowModel.Stage.SUBMITTED) {
             Submitted(store, model, viewActivity = { leave(viewActivity) }, back = { leave(back) })
         } else {
@@ -99,7 +101,7 @@ private fun DeployForm(
             listOf(
                 SendCopy.deployAccountRow to account.displayName,
                 SendCopy.deployAddressRow to shortAddress(account.address),
-                SendCopy.deployNetworkRow to store.networkLabel,
+                SendCopy.deployNetworkRow to store.collectNetworkLabel(),
             ),
         ) { index -> if (index == ADDRESS_ROW) CopyButton(store, account.address, COPY_ADDRESS) }
         view.cost?.let { cost ->

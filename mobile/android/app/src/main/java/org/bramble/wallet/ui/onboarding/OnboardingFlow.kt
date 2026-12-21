@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -199,15 +200,16 @@ private fun StepContent(
 
         OnboardingKey.SavePhrase -> {
             // A resumed backup whose words are not in memory checks the passphrase first.
-            if (store.pendingBackup.isEmpty()) {
+            val words by store.pendingBackup.collectAsState()
+            if (words.isEmpty()) {
                 RevealBackupStep(store) { password -> store.revealPendingBackup(password) }
             } else {
-                SavePhraseStep(store.pendingBackup) { flow.push(OnboardingKey.ConfirmBackup) }
+                SavePhraseStep(words) { flow.push(OnboardingKey.ConfirmBackup) }
             }
         }
 
         OnboardingKey.ConfirmBackup -> {
-            ConfirmBackupStep(store.pendingBackup, back = flow::pop) {
+            ConfirmBackupStep(store.pendingBackup.collectAsState().value, back = flow::pop) {
                 actions.launch {
                     store.confirmBackup()
                     flow.replace(OnboardingKey.Complete)

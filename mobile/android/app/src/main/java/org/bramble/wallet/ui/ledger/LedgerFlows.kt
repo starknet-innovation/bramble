@@ -21,6 +21,7 @@ import org.bramble.wallet.design.FlowHeader
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.heldAddresses
 import org.bramble.wallet.ledger.LedgerRoute
+import org.bramble.wallet.ui.collectNetworkLabel
 import org.bramble.wallet.ui.onboarding.OnboardingStep
 import org.bramble.wallet.ui.onboarding.StepHeading
 
@@ -63,7 +64,7 @@ fun LedgerAddAccountFlow(
     val model = rememberLedgerModel(store, route, store.heldAddresses)
     var adding by remember { mutableStateOf(false) }
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
-        FlowHeader(LedgerCopy.title(model), network = store.networkLabel, back = back)
+        FlowHeader(LedgerCopy.title(model), network = store.collectNetworkLabel(), back = back)
         Column(
             Modifier.fillMaxWidth().weight(1f, fill = false).verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),

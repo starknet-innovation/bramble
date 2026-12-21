@@ -18,6 +18,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,7 @@ import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.ui.collectAccounts
 import org.bramble.wallet.ui.shortAddress
 
 // ponytail: the extension has no tap delay; 500 ms against a page timing a tap onto Sign.
@@ -101,7 +103,7 @@ internal fun SignSheet(
             signRisks(sign).forEach { StatusLine(it, StatusTone.DANGER) }
             Document(sign.document)
             StatusLine(DappCopy.signConstraints)
-            SignDecisions(sign.poisoned, armed && !card.blocked && !store.busy, decide)
+            SignDecisions(sign.poisoned, armed && !card.blocked && !store.busy.collectAsState().value, decide)
             PillButton(DappCopy.leaveSite, Modifier.fillMaxWidth(), kind = PillKind.GHOST, onClick = leave)
         }
     }
@@ -124,7 +126,7 @@ private fun SigningAccount(
             color = skin.muted,
             style = textStyle(BrambleTypeScale.label, BrambleWeight.semibold),
         )
-        store.records.firstOrNull { it.id == sign.accountId }?.let {
+        store.collectAccounts().records.firstOrNull { it.id == sign.accountId }?.let {
             Text(it.displayName, color = skin.text, style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold))
         }
         Text(shortAddress(sign.address), color = skin.muted, style = textStyle(BrambleTypeScale.body, mono = true))

@@ -2,6 +2,7 @@ package org.bramble.wallet.ui.wallet
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,6 +24,7 @@ import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.rpcOverride
 import org.bramble.wallet.saveRpcOverride
+import org.bramble.wallet.ui.collectNetworkInfo
 
 /** The extension's "What an endpoint can learn" help, under the field. */
 private const val RPC_HINT =
@@ -41,14 +43,15 @@ fun RpcEndpointSettings(store: WalletStore) {
     var url by remember { mutableStateOf("") }
     var custom by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(store.network) {
+    val network by store.network.collectAsState()
+    LaunchedEffect(network) {
         url = store.rpcOverride()
         custom = url.isNotEmpty()
         error = null
     }
     Disclosure("RPC endpoint", open = open, onToggle = { open = !open }, detail = if (custom) "Custom" else "Default") {
         BrambleField(
-            "Custom endpoint for ${store.networkInfo.name}",
+            "Custom endpoint for ${store.collectNetworkInfo().name}",
             "https://…",
             url,
             { url = it },
@@ -57,7 +60,7 @@ fun RpcEndpointSettings(store: WalletStore) {
             hint = RPC_HINT,
         )
         PillButton("Save endpoint", kind = PillKind.SECONDARY, icon = BrambleIconName.CHECK) {
-            val target = store.network
+            val target = network
             val typed = url
             scope.launch {
                 store.saveEndpoint(target, typed, refused = { error = it }) { saved ->
@@ -85,11 +88,11 @@ private suspend fun WalletStore.saveEndpoint(
     runCatching { saveRpcOverride(target, typed) }
         .onSuccess { saved ->
             showNotice(if (saved == null) "RPC endpoint reset" else "RPC endpoint saved")
-            if (network == target) shown(saved)
+            if (network.value == target) shown(saved)
         }.onFailure { failure ->
             if (failure !is CancellationException) {
                 val refusal = rpcOverrideRefusal(failure).also { showToast(it) }
-                if (network == target) refused(refusal)
+                if (network.value == target) refused(refusal)
             }
         }
 }

@@ -32,6 +32,7 @@ import org.bramble.wallet.design.MenuGroup
 import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.ui.collectAccounts
 import org.bramble.wallet.ui.shortAddress
 
 /**
@@ -51,7 +52,7 @@ fun ConnectedSitesScreen(
             val grants = store.dappRequests.sites
             ConnectedSitesModel(
                 read = grants::list,
-                revoke = { origin, accountId -> grants.revoke(origin, accountId, store.network) },
+                revoke = { origin, accountId -> grants.revoke(origin, accountId, store.network.value) },
                 notify = store::showNotice,
                 fail = { store.showToast(it) },
             )
@@ -82,8 +83,9 @@ fun ConnectedSitesScreen(
             }
 
             else -> {
+                val allRecords = store.collectAccounts().allRecords
                 sites.forEach { site ->
-                    val entries = ConnectedSitesModel.entries(site, store.allRecords, store.coordination.multisigs)
+                    val entries = ConnectedSitesModel.entries(site, allRecords, store.coordination.multisigs)
                     SiteSection(site, entries) { model.disconnect(site.origin, it) }
                 }
             }

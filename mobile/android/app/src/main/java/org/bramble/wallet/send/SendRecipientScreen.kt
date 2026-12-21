@@ -186,7 +186,7 @@ internal fun RecipientStage(
     val pick = { row: RecipientRow -> model.useRecipient(row.address, row.label) }
     // An address, a listed name, or a Starknet name (`continueWithTyped`).
     val scope = rememberCoroutineScope()
-    val proceed = { scope.launch { model.continueWithTyped(book) { store.network } } }
+    val proceed = { scope.launch { model.continueWithTyped(book) { store.network.value } } }
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg)) {
         OriginAccount(store, model)
         Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {

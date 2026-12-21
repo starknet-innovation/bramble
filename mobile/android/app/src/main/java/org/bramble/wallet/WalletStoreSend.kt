@@ -210,7 +210,7 @@ fun WalletStore.startActivityObservation() {
         appScope.launch {
             while (isActive) {
                 delay(period)
-                if (route == Route.WALLET) observeActivity()
+                if (route.value == Route.WALLET) observeActivity()
             }
         }
 }

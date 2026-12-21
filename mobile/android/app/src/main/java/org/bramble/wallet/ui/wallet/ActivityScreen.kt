@@ -13,6 +13,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -63,6 +64,8 @@ import org.bramble.wallet.portfolio.refilter
 import org.bramble.wallet.refreshSendState
 import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.ui.CopyButton
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectNetworkInfo
 
 /** Milliseconds between feed re-checks while the Activity tab is visible (the iOS 60 s poll). */
 private const val ACTIVITY_POLL_MS = 60_000L
@@ -82,7 +85,8 @@ fun ActivityScreen(store: WalletStore) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
     val portfolio = store.portfolio
-    val contacts = store.activityContacts()
+    val network by store.network.collectAsState()
+    val contacts = activityContacts(store.collectAccounts().records, network, store.coordination.contacts)
     LaunchedEffect(portfolio.scope?.accountId) { store.coordination.refresh() }
     // Keyed on the scope too: a switch locks the portfolio (dropping the feed's names) before it
     // loads, and the names themselves are often unchanged.
@@ -95,6 +99,7 @@ fun ActivityScreen(store: WalletStore) {
         }
     }
     val unavailable = portfolio.activityView?.historyUnavailable == true
+    val networkName = store.collectNetworkInfo().name
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -104,7 +109,7 @@ fun ActivityScreen(store: WalletStore) {
                 modifier =
                     Modifier.weight(1f).semantics {
                         heading()
-                        contentDescription = "Activity on ${store.networkInfo.name}"
+                        contentDescription = "Activity on $networkName"
                     },
             )
             if (portfolio.historyLoading) {

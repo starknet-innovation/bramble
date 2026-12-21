@@ -53,7 +53,7 @@ class StakingTest {
         // A fresh install starts on Mainnet (`NetworkPreference.fromStored`), so pick Sepolia here.
         onMainThread { switchNetwork(NetworkId.SEPOLIA) }
         assertEquals("Staking isn't available on this network.", stakingRefusal(NetworkId.SEPOLIA))
-        assertFalse(onMainThread { stakingAvailable })
+        assertFalse(onMainThread { stakingAvailable(activeRecord, network.value) })
         val strk = onMainThread { portfolio.tracked.first { it.token.symbol == "STRK" }.token }
         rule.setContent {
             BrambleTheme {
@@ -71,7 +71,7 @@ class StakingTest {
         openPublicWalletOn(node)
         onMainThread { switchNetwork(NetworkId.MAINNET) }
         assertNull(stakingRefusal(NetworkId.MAINNET))
-        assertTrue(onMainThread { stakingAvailable })
+        assertTrue(onMainThread { stakingAvailable(activeRecord, network.value) })
         rule.setContent { BrambleTheme { StakingScreen(appStore, viewActivity = {}, back = {}) } }
         waitFor(hasText("Couldn't load the validator list. Paste a validator address instead."))
         rule.onNode(hasText(StakingCopy.directoryOpen) and hasClickAction()).performClick()

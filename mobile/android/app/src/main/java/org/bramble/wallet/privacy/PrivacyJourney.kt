@@ -43,6 +43,7 @@ import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.portfolio.tokensChanged
 import org.bramble.wallet.send.RpcEndpoint
 import org.bramble.wallet.strkFunded
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /**
  * How the privacy journey learns more than the store already knows.
@@ -144,7 +145,7 @@ suspend fun WalletStore.refreshPrivacy(quiet: Boolean = false) {
     if (account == null) {
         privacy.reset()
     } else {
-        privacy.retain(network, account.id)
+        privacy.retain(network.value, account.id)
         val finished = privacy.refresh(walletCore, networkInfo, account.id, portfolio.preferences, quiet)
         // A finished read may have tracked a privately held curated token: save and redraw Home.
         if (finished) portfolio.tokensChanged()
@@ -241,8 +242,8 @@ suspend fun WalletStore.privacyJourney(): PrivacyJourneyBlock {
     val account = activeRecord ?: return PrivacyJourneyBlock(PrivacyBlocker.SERVICE, PrivacyCopy.blockedServiceTitle)
     val info = networkInfo
     return resolvePrivacyJourney(
-        network,
-        deployment,
+        network.value,
+        deployment.value,
         strkFunded,
         PrivacyJourneyReads(
             reading = { privacy.reading },
@@ -301,7 +302,7 @@ fun PrivacyJourneyScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
-        FlowHeader(PrivacyCopy.headerJourney, subtitle = "STRK", network = store.networkLabel, back = back)
+        FlowHeader(PrivacyCopy.headerJourney, subtitle = "STRK", network = store.collectNetworkLabel(), back = back)
         val current = block
         val running = activation
         val shielding = shield

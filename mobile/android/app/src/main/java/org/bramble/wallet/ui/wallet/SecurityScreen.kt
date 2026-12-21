@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -38,6 +39,7 @@ import org.bramble.wallet.enableBiometric
 import org.bramble.wallet.refreshSecurity
 import org.bramble.wallet.retryRemainingMs
 import org.bramble.wallet.securityCopy
+import org.bramble.wallet.ui.collectNetworkLabel
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.ProviderException
@@ -58,20 +60,21 @@ fun SecurityScreen(
     val scope = rememberCoroutineScope()
     val activity = LocalContext.current
     val available = store.biometricsAvailable
-    val enabled = store.security.biometricEnabled
+    val security by store.security.collectAsState()
+    val enabled = security.biometricEnabled
     var choice by remember { mutableStateOf(enabled) }
     var confirming by remember { mutableStateOf(false) }
     var passphrase by remember { mutableStateOf("") }
     LaunchedEffect(Unit) {
         store.refreshSecurity()
-        choice = store.security.biometricEnabled
+        choice = store.security.value.biometricEnabled
     }
     DisposableEffect(Unit) { onDispose { passphrase = "" } }
 
     fun select(on: Boolean) {
         choice = on
         when {
-            on == store.security.biometricEnabled -> {
+            on == store.security.value.biometricEnabled -> {
                 confirming = false
             }
 
@@ -91,7 +94,7 @@ fun SecurityScreen(
         passphrase = ""
         scope.launch {
             tryEnableBiometric(store, activity, attempt)
-            choice = store.security.biometricEnabled
+            choice = store.security.value.biometricEnabled
             confirming = false
         }
     }
@@ -104,7 +107,7 @@ fun SecurityScreen(
         FlowHeader(
             BrambleCopy.securityTitle,
             subtitle = BrambleCopy.securitySubtitle,
-            network = store.networkLabel,
+            network = store.collectNetworkLabel(),
             back = back,
         )
         Eyebrow(BrambleCopy.biometricEyebrow)
@@ -180,7 +183,7 @@ private fun PassphraseConfirm(
     PillButton(
         securityCopy(BrambleCopy.biometricEnable),
         icon = BrambleIconName.LOCK_KEYHOLE,
-        busy = store.busy,
+        busy = store.busy.collectAsState().value,
         enabled = passphrase.isNotEmpty() && store.retryRemainingMs() == 0L,
         onClick = enable,
     )

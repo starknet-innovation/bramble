@@ -50,6 +50,7 @@ import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.ui.CopyButton
+import org.bramble.wallet.ui.collectNetworkLabel
 import org.bramble.wallet.ui.shortAddress
 
 // Compose counterparts of the iOS coordination screens, with the extension's copy, built from the
@@ -81,7 +82,7 @@ internal fun Page(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
     ) {
-        FlowHeader(title, subtitle = subtitle, network = store.networkLabel, back = back)
+        FlowHeader(title, subtitle = subtitle, network = store.collectNetworkLabel(), back = back)
         content()
     }
 }
@@ -204,7 +205,7 @@ private fun ContactFields(
         "Wallet card (optional)",
         "mcw:contact:1:…",
         draft.cardText,
-        { value -> draft.pasteCard(value, store.network) },
+        { value -> draft.pasteCard(value, store.network.value) },
         kind = SecretKind.ADDRESS,
         invalid = draft.cardInvalid,
         hint = CARD_HINT,

@@ -43,6 +43,7 @@ import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.fillPress
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.send.panelShape
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /** The core's amount formatter for a position line. */
 internal fun coreAmount(value: String): String = compactAmount(value, null)
@@ -79,7 +80,7 @@ fun StakingScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
-        FlowHeader(StakingCopy.title, network = store.networkLabel) {
+        FlowHeader(StakingCopy.title, network = store.collectNetworkLabel()) {
             if (model.validator != null) model.closeValidator() else back()
         }
         val unavailable = model.unavailable

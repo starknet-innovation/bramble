@@ -20,7 +20,7 @@ suspend fun WalletStore.unlock(password: String) {
     // A backup still owed resumes at Save phrase with the words revealed by this same, just-checked
     // passphrase; if that reveal fails, the backup step asks for it again.
     if (calls.work(ticket) { walletCore.backupPending() }) {
-        pendingBackup = runCatching { revealPhrase(password) }.getOrDefault(emptyList())
+        mutablePendingBackup.value = runCatching { revealPhrase(password) }.getOrDefault(emptyList())
     }
     enterWallet(ticket)
 }
@@ -64,14 +64,14 @@ fun WalletStore.refreshSecurity() = applySecurity(walletCore.securityStatus())
 
 /** Mirrors [status] into [WalletStore.security] and the retry deadline on `elapsedRealtime`. */
 internal fun WalletStore.applySecurity(status: SecurityStatus) {
-    security = status
+    mutableSecurity.value = status
     val retry = status.retryAfterMs.toLong()
-    retryAtElapsedMs = if (retry > 0) SystemClock.elapsedRealtime() + retry else 0L
+    mutableRetryAtElapsedMs.value = if (retry > 0) SystemClock.elapsedRealtime() + retry else 0L
 }
 
 /** Milliseconds until a passphrase attempt is allowed, for countdowns; 0 when it is now. */
 fun WalletStore.retryRemainingMs(now: Long = SystemClock.elapsedRealtime()): Long =
-    (retryAtElapsedMs - now).coerceAtLeast(0L)
+    (retryAtElapsedMs.value - now).coerceAtLeast(0L)
 
 /** The core's wallet status, for tests and diagnostics; takes the session mutex. */
 internal fun WalletStore.coreStatus(): WalletStatus = walletCore.status()

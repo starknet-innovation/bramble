@@ -12,6 +12,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -54,6 +56,8 @@ import org.bramble.wallet.securityCopy
 import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.setTheme
 import org.bramble.wallet.switchNetwork
+import org.bramble.wallet.ui.collectNetworkInfo
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /**
  * Settings hub (`settings-views.ts` `settingsScreen`), port of the iOS `SettingsHubView`:
@@ -75,7 +79,11 @@ fun SettingsHubScreen(
         MenuGroup {
             MenuRow(BrambleIconName.WALLET, "Accounts & groups") { open(WalletKey.ManageAccounts) }
             MenuDivider()
-            MenuRow(BrambleIconName.GLOBE, "Network", value = store.networkInfo.name) { open(WalletKey.Network) }
+            MenuRow(
+                BrambleIconName.GLOBE,
+                "Network",
+                value = store.collectNetworkInfo().name,
+            ) { open(WalletKey.Network) }
             MenuDivider()
             MenuRow(BrambleIconName.BOOK, "Address book") { open(WalletKey.AddressBook) }
             MenuDivider()
@@ -156,8 +164,11 @@ private fun BackupAndSecuritySections(
 private const val PASSPHRASE_FIRST = "Asks for your passphrase first"
 
 /** The Security row's value: "Fingerprint on" or "Passphrase only". */
-private fun securityValue(store: WalletStore): String =
-    if (store.security.biometricEnabled) securityCopy(BrambleCopy.securityRowOn) else BrambleCopy.securityRowOff
+@Composable
+private fun securityValue(store: WalletStore): String {
+    val security by store.security.collectAsState()
+    return if (security.biometricEnabled) securityCopy(BrambleCopy.securityRowOn) else BrambleCopy.securityRowOff
+}
 
 /** `network`: the supported networks as an option list, the active one selected. */
 @Composable
@@ -172,11 +183,13 @@ fun NetworkScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
     ) {
-        FlowHeader("Network", subtitle = "Choose where the wallet operates", network = store.networkLabel, back = back)
+        val current by store.network.collectAsState()
+        val label = NetworkPreference.label(current)
+        FlowHeader("Network", subtitle = "Choose where the wallet operates", network = label, back = back)
         MenuGroup {
             networks.forEachIndexed { offset, network ->
                 if (offset > 0) MenuDivider()
-                val selected = network.network == store.network
+                val selected = network.network == current
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -233,13 +246,13 @@ fun AppearanceScreen(
         FlowHeader(
             "Appearance & currency",
             subtitle = "How the wallet looks and values assets",
-            network = store.networkLabel,
+            network = store.collectNetworkLabel(),
             back = back,
         )
         Eyebrow("Theme")
         SegmentedControl(
             listOf("Dark" to ThemeChoice.DARK, "Light" to ThemeChoice.LIGHT),
-            store.theme,
+            store.theme.collectAsState().value,
             onSelect = store::setTheme,
         )
         // The extension's "Values" section of the same screen (`settings-views.ts`).
@@ -262,5 +275,8 @@ fun AppearanceScreen(
 }
 
 /** The hub row's value: the theme, then the display currency's code. */
-private fun appearanceSummary(store: WalletStore): String =
-    "${if (store.theme == ThemeChoice.LIGHT) "Light" else "Dark"} · ${store.portfolio.currency.name.uppercase()}"
+@Composable
+private fun appearanceSummary(store: WalletStore): String {
+    val theme = if (store.theme.collectAsState().value == ThemeChoice.LIGHT) "Light" else "Dark"
+    return "$theme · ${store.portfolio.currency.name.uppercase()}"
+}

@@ -52,6 +52,8 @@ import org.bramble.wallet.send.LocalShowActivity
 import org.bramble.wallet.send.SendFlowModel
 import org.bramble.wallet.send.SendScreen
 import org.bramble.wallet.ui.CopyButton
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectNetworkLabel
 
 private val STEPS =
     listOf(
@@ -122,8 +124,12 @@ private class MultisigDraft {
 private enum class Declared { YES, NO, UNVERIFIED }
 
 /** Every co-signer source: this wallet's accounts and the address book's keyed contacts. */
+@Composable
 private fun knownParticipants(store: WalletStore): List<MultisigParticipant> =
-    MultisigSignerSources.participants(store.records, store.coordination.contacts)
+    MultisigSignerSources.participants(
+        store.collectAccounts().records,
+        store.coordination.contacts,
+    )
 
 /**
  * `multisig-deploy` (`journeys/multisig/multisig-deploy-view.ts`), port of the iOS
@@ -161,7 +167,7 @@ internal fun CreateMultisigScreen(
             FlowHeader(
                 if (resumeId == null) MultisigSetupCopy.listCreate else MultisigSetupCopy.deployCompleteTitle,
                 MultisigSetupCopy.addSubtitle,
-                store.networkLabel,
+                store.collectNetworkLabel(),
                 back = back,
             )
             if (draft.declared == Declared.NO) {
@@ -297,7 +303,11 @@ private fun ParticipantsStage(
     PillButton(MultisigSetupCopy.signersAddParticipant, kind = PillKind.SECONDARY, icon = BrambleIconName.PLUS) {
         draft.picking = true
     }
-    val noLocal = draft.localSigners(store.records).isEmpty()
+    val noLocal =
+        draft
+            .localSigners(
+                store.collectAccounts().records,
+            ).isEmpty()
     PillButton(MultisigSetupCopy.deployContinue, enabled = !noLocal) { draft.stage = APPROVAL }
     if (noLocal) StatusLine(MultisigSetupCopy.deployAddLocalSigner)
 }
@@ -339,8 +349,9 @@ private fun ApprovalStage(
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
     var advancedOpen by remember { mutableStateOf(false) }
-    val local = draft.localSigners(store.records)
-    val deployer = draft.effectiveDeployer(store.records)
+    val records = store.collectAccounts().records
+    val local = draft.localSigners(records)
+    val deployer = draft.effectiveDeployer(records)
     if (local.isEmpty()) StatusLine(MultisigSetupCopy.deployNoSavedSigner, StatusTone.DANGER)
     BrambleField(
         MultisigSetupCopy.deployThreshold,
