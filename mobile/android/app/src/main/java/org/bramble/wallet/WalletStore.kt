@@ -8,6 +8,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -155,9 +156,6 @@ class WalletStore(
     var route by mutableStateOf(if (vaultWritten) Route.LOCKED else Route.ONBOARDING)
         private set
 
-    /** The selected dock tab; reset to Home on lock. */
-    var tab by mutableStateOf(Tab.HOME)
-
     /** The account state as last read from the core; emptied on lock and before each entry. */
     private var accountState by mutableStateOf(AccountsSnapshot())
 
@@ -202,13 +200,11 @@ class WalletStore(
     var pendingBackup by mutableStateOf(emptyList<String>())
         internal set
 
-    /** A transient message shown as a toast; an error unless [toastPositive]. */
-    var toast by mutableStateOf<String?>(null)
-        private set
-
-    /** True when [toast] is a confirmation rather than an error. */
-    var toastPositive by mutableStateOf(false)
-        private set
+    /**
+     * What the store's actions want shown, for the activity's [AppViewModel] (its only consumer).
+     * Unlimited, so an event raised while no activity is collecting waits for the next one.
+     */
+    internal val events = Channel<StoreEvent>(Channel.UNLIMITED)
 
     /** The selected network, from the non-secret `network` preference. */
     var network by mutableStateOf(NetworkPreference.fromStored(prefs.getString(NetworkPreference.KEY, null)))
@@ -224,10 +220,6 @@ class WalletStore(
 
     /** `elapsedRealtime` at which the next passphrase attempt is allowed; 0 when it is now. */
     var retryAtElapsedMs by mutableStateOf(0L)
-        internal set
-
-    /** Set when biometrics were invalidated, so the unlock screen can say why. */
-    var biometricNotice by mutableStateOf<String?>(null)
         internal set
 
     init {
@@ -271,17 +263,11 @@ class WalletStore(
         message: String,
         positive: Boolean = false,
     ) {
-        toastPositive = positive
-        toast = message
+        events.trySend(StoreEvent.Toast(message, positive))
     }
 
     /** A confirmation toast, such as "Clipboard cleared". */
     fun showNotice(message: String) = showToast(message, positive = true)
-
-    /** Hides the current toast. */
-    fun dismissToast() {
-        toast = null
-    }
 
     /** Applies a lock that overtook a running call ([CoreCalls]), once the core is locked again. */
     private fun relocked(
@@ -335,7 +321,6 @@ class WalletStore(
         pendingBackup = emptyList()
         accountState = AccountsSnapshot()
         portfolio.lock()
-        tab = Tab.HOME
         if (!vaultWritten) onboardingGeneration += 1
         route = if (vaultWritten) Route.LOCKED else Route.ONBOARDING
         calls.pendingLock =
@@ -436,4 +421,27 @@ class WalletStore(
                 if (core.status() == WalletStatus.UNLOCKED) scheduleIdleLock() else lock()
             }
     }
+}
+
+/** A message from a [WalletStore] action to the UI state in [AppViewModel]. */
+sealed interface StoreEvent {
+    /**
+     * A toast.
+     *
+     * @property message the text shown.
+     * @property positive true for a confirmation, false for an error.
+     */
+    data class Toast(
+        val message: String,
+        val positive: Boolean,
+    ) : StoreEvent
+
+    /**
+     * Unlock's biometric notice.
+     *
+     * @property message the security copy shown, or null to clear it.
+     */
+    data class BiometricNotice(
+        val message: String?,
+    ) : StoreEvent
 }

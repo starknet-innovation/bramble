@@ -18,7 +18,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
 import org.bramble.wallet.FeatureFlagStore
-import org.bramble.wallet.Tab
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleControl
 import org.bramble.wallet.design.BrambleIcon
@@ -85,7 +84,7 @@ fun HomeScreen(
                 ) { menuOpen = !menuOpen }
             }
             if (menuOpen) {
-                PortfolioMenu(store, actions.manageTokens) { menuOpen = false }
+                PortfolioMenu(store, actions) { menuOpen = false }
             }
             org.bramble.wallet.portfolio
                 .PortfolioTokenList(
@@ -160,6 +159,7 @@ private fun ActionRow(
  * @property manageTokens opens the token list (Manage tokens).
  * @property staking opens staking, offered only where the core's policy has it on.
  * @property nfts opens the NFT gallery when preview and display are enabled.
+ * @property settings switches the dock to the Settings tab.
  */
 data class HomeActions(
     val receive: () -> Unit,
@@ -170,6 +170,7 @@ data class HomeActions(
     val manageTokens: () -> Unit,
     val staking: () -> Unit = {},
     val nfts: () -> Unit = {},
+    val settings: () -> Unit = {},
 )
 
 /** A disabled action tile's opacity. */
@@ -217,19 +218,19 @@ internal fun ActionTile(
 @Composable
 private fun PortfolioMenu(
     store: WalletStore,
-    manageTokens: () -> Unit,
+    actions: HomeActions,
     close: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     MenuGroup {
         MenuRow(BrambleIconName.COINS, "Manage tokens") {
             close()
-            manageTokens()
+            actions.manageTokens()
         }
         MenuDivider()
         MenuRow(BrambleIconName.SETTINGS, "Wallet settings") {
             close()
-            store.tab = Tab.SETTINGS
+            actions.settings()
         }
         MenuDivider()
         MenuRow(BrambleIconName.REFRESH, "Refresh portfolio", chevron = false) {

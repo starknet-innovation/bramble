@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.Dp
 import kotlinx.coroutines.delay
+import org.bramble.wallet.AppViewModel
 import org.bramble.wallet.Route
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleLayout
@@ -48,9 +49,13 @@ import org.bramble.wallet.ui.wallet.WalletShell
  * locked session's screens leave the composition (and their state) immediately. A lock during
  * onboarding before any vault exists keeps the route, so the flow is keyed on
  * [WalletStore.onboardingGeneration] and restarts from welcome with every typed secret dropped.
+ * [app] holds the dock tab, the toast and Unlock's biometric notice.
  */
 @Composable
-fun Root(store: WalletStore) {
+fun Root(
+    store: WalletStore,
+    app: AppViewModel,
+) {
     val anchor = remember { mutableStateOf<Float?>(null) }
     var height by remember { mutableIntStateOf(0) }
     Box(
@@ -59,22 +64,25 @@ fun Root(store: WalletStore) {
             .background(LocalSkin.current.bg)
             .onGloballyPositioned { height = it.size.height },
     ) {
-        CompositionLocalProvider(LocalToastAnchor provides anchor) { RouteContent(store) }
+        CompositionLocalProvider(LocalToastAnchor provides anchor) { RouteContent(store, app) }
         val above = anchor.value?.let { top -> with(LocalDensity.current) { (height - top).toDp() } }
-        ToastHost(store, Modifier.align(Alignment.BottomCenter), above)
+        ToastHost(app, Modifier.align(Alignment.BottomCenter), above)
         // Every Ledger signature, from any flow, asks through this one sheet.
         LedgerSignSheet(store)
     }
 }
 
 @Composable
-private fun RouteContent(store: WalletStore) {
+private fun RouteContent(
+    store: WalletStore,
+    app: AppViewModel,
+) {
     Box(Modifier.fillMaxSize()) {
         when (store.route) {
             // Keyed so a lock before the vault exists disposes the flow and its typed secrets.
             Route.ONBOARDING -> key(store.onboardingGeneration) { OnboardingFlow(store) }
 
-            Route.LOCKED -> UnlockScreen(store)
+            Route.LOCKED -> UnlockScreen(store, app.biometricNotice)
 
             // An imported vault still recovery pending resumes at "Find your accounts".
             Route.DISCOVERY -> OnboardingFlow(store, resumingDiscovery = true)
@@ -82,23 +90,23 @@ private fun RouteContent(store: WalletStore) {
             // A created vault whose backup is still owed resumes at Save phrase.
             Route.BACKUP -> OnboardingFlow(store, resumingBackup = true)
 
-            Route.WALLET -> WalletShell(store)
+            Route.WALLET -> WalletShell(store, app)
         }
     }
 }
 
 @Composable
 private fun ToastHost(
-    store: WalletStore,
+    app: AppViewModel,
     modifier: Modifier,
     aboveAnchor: Dp?,
 ) {
-    val message = store.toast
+    val message = app.toast
     var shown by remember { mutableStateOf("") }
     var positive by remember { mutableStateOf(false) }
     if (message != null) {
         shown = message
-        positive = store.toastPositive
+        positive = app.toastPositive
     }
     val view = LocalView.current
     // As iOS: an error buzzes as it appears, and errors stay up longer than confirmations.
@@ -106,7 +114,7 @@ private fun ToastHost(
         if (message != null) {
             if (!positive) view.errorHaptic()
             delay(toastLifetimeMs(positive))
-            store.dismissToast()
+            app.dismissToast()
         }
     }
     AnimatedVisibility(
@@ -127,6 +135,6 @@ private fun ToastHost(
             slideOutVertically(brambleTween(BrambleMotion.toastMs)) { it } +
                 fadeOut(brambleTween(BrambleMotion.toastMs)),
     ) {
-        Toast(shown, positive, Modifier.swipeToDismiss(message) { store.dismissToast() })
+        Toast(shown, positive, Modifier.swipeToDismiss(message) { app.dismissToast() })
     }
 }
