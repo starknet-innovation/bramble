@@ -18,6 +18,7 @@ import org.bramble.core.WalletCore
 import org.bramble.core.rpcLimits
 import org.bramble.wallet.RpcClient
 import org.bramble.wallet.RpcPost
+import org.bramble.wallet.coordination.ChainPost
 import org.bramble.wallet.endpointNetwork
 import org.bramble.wallet.ledger.DeviceSigning
 import org.bramble.wallet.ledger.LedgerSigner
@@ -44,6 +45,8 @@ class DappRequestSink(
     signer: DeviceSigning? = null,
     private val http: PortfolioTransport = BoundedHttp,
     private val now: () -> Double = { System.currentTimeMillis().toDouble() },
+    /** A presented multisig's authority read ([DappMultisigLane.propose]), bounded per request. */
+    chain: ChainPost = ChainPost { url, body, maxBytes -> RpcClient.post(url, body, maxBytes = maxBytes) },
 ) {
     /**
      * A core approval with its site warnings rendered as copy.
@@ -139,6 +142,9 @@ class DappRequestSink(
     /** Settings › Connected sites over this session; a revoke then tells the open page. */
     internal val sites = DappSiteGrants(session, page)
     internal val decisions = DappDecisions(session, core, rpc, now, ::finish, ::reload, signer = signer)
+
+    /** The presented account and a presented multisig's proposals; its `walletChanged` tells the page. */
+    internal val multisig = DappMultisigLane(session, core, page, rpc, chain, ::finish)
     internal val strk20 = dappStrk20Decisions(session, core, rpc, now, ::finish)
     internal val nftWatch = NftWatchDecision(session, core, endpoints, now, ::finish, ::reload)
     internal val invoking: Card? get() = decisions.invoking
@@ -383,80 +389,10 @@ private fun signRequest(card: DappCard): DappRequestSink.SignRequest? =
     }
 
 /**
- * [json] re-indented one value per line: it is never parsed, so no number or key order can change
- * between what is shown and what is signed (as iOS `indented`). String contents are copied verbatim;
- * only whitespace outside strings moves.
- */
-internal fun indentedJson(json: String): String = JsonIndenter().apply { json.forEach(::take) }.text
-
-/** [indentedJson]'s walk: string text is copied as is; outside it, only structure moves. */
-private class JsonIndenter {
-    private val out = StringBuilder()
-    private var depth = 0
-    private var inString = false
-    private var escaped = false
-
-    val text: String get() = out.toString()
-
-    fun take(char: Char) = if (inString) inside(char) else outside(char)
-
-    private fun inside(char: Char) {
-        out.append(char)
-        when {
-            escaped -> escaped = false
-            char == '\\' -> escaped = true
-            char == '"' -> inString = false
-        }
-    }
-
-    private fun outside(char: Char) {
-        when (char) {
-            '"' -> {
-                inString = true
-                out.append(char)
-            }
-
-            '{', '[' -> {
-                depth += 1
-                out.append(char)
-                newline()
-            }
-
-            '}', ']' -> {
-                depth -= 1
-                newline()
-                out.append(char)
-            }
-
-            ',' -> {
-                out.append(char)
-                newline()
-            }
-
-            ':' -> {
-                out.append(": ")
-            }
-
-            else -> {
-                if (!char.isWhitespace()) out.append(char)
-            }
-        }
-    }
-
-    private fun newline() {
-        out.append('\n').append("  ".repeat(depth))
-    }
-}
-
-/**
  * Whether [kind] is a card mobile declines on arrival: a STRK20 card that needs a write [writes]
- * does not offer ([strk20NeedsAbsentWrite]), and a presented multisig's invoke (v0.14.0), refused
- * while still queued because once approved the core holds it in flight and a deny no longer
- * answers the page. Mobile never presents a multisig today (`setSelectedMultisig` is unset).
+ * does not offer ([strk20NeedsAbsentWrite]). A presented multisig's invoke is shown like any other.
  */
 internal fun isUnshown(
     kind: DappCard,
     writes: () -> PrivacyCapabilities = { PrivacyWrites.capabilities },
-): Boolean =
-    (isStrk20(kind) && strk20NeedsAbsentWrite(kind, writes())) ||
-        (kind is DappCard.Invoke && kind.multisigThreshold != null)
+): Boolean = isStrk20(kind) && strk20NeedsAbsentWrite(kind, writes())

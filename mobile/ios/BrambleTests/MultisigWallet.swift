@@ -17,6 +17,8 @@ struct MultisigWallet {
     let core: WalletCore
     let node: MultisigNode
     let network: NetworkInfo
+    /// The wallet's data directory, for a test that damages a file in it.
+    let directory: URL
 
     var account: [String: Any] { (net["account"] as? [String: Any]) ?? [:] }
     var proposal: [String: Any] { (net["proposal"] as? [String: Any]) ?? [:] }
@@ -39,7 +41,7 @@ struct MultisigWallet {
             account: try fixtureValue(sepoliaNet, "account"),
             proposal: try fixtureValue(sepoliaNet, "proposal")
         )
-        let wallet = Self(net: sepoliaNet, core: walletCore, node: fakeNode, network: try sepolia())
+        let wallet = Self(net: sepoliaNet, core: walletCore, node: fakeNode, network: try sepolia(), directory: dir)
         let deploy: [String: Any] = try fixtureValue(sepoliaNet, "deploy")
         let input: [String: Any] = try fixtureValue(deploy, "input")
         let keys: [String] = try fixtureValue(input, "signerPublicKeys")

@@ -70,16 +70,17 @@ internal class DappDecisions(
         return finish(replies)
     }
 
-    /** Starts the batch; the plan still needs a fee review and a separate confirmation. */
+    /**
+     * Starts the batch; the plan still needs a fee review and a separate confirmation. A multisig's
+     * card keeps its sheet whatever the core answers, so its outcome is shown.
+     */
     fun invoke(
         card: Card,
         feeBalance: String?,
     ): DappInvokeStart =
         session.approveInvoke(card.id, feeBalance, now()).also { start ->
-            if (start is DappInvokeStart.Plan) {
-                invoking = card
-                reload()
-            }
+            if (start is DappInvokeStart.Plan || multisigThreshold(card.kind) != null) invoking = card
+            reload()
         }
 
     /** Dismisses the invoke review or its receipt so the next queued card can open. */
