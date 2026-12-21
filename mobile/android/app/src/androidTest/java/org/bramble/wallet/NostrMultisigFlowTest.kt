@@ -5,11 +5,13 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.bramble.wallet.ui.shortAddress
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestName
@@ -88,6 +90,29 @@ class NostrMultisigFlowTest {
         r.tap("Stop watching")
         r.waitForText("No shared accounts are saved on this network yet.", TIMEOUT_MS)
         assertEquals("nothing is ever broadcast", 0, node.writes.get())
+    }
+
+    /**
+     * Issue #1251 step 8: the multisig stack lives in a ViewModel in the wallet entry's store, so a
+     * configuration change keeps the inner screen, and back still pops it before the wallet's.
+     */
+    @Test
+    fun innerScreenSurvivesRecreation() {
+        val r = Robot(rule, name.methodName)
+        r.waitForButton("Create a new wallet")
+        openPublicWalletOn(FixtureNode(deployed = true))
+        r.waitForHome()
+        r.tapDescribed("Settings")
+        r.tap("Shared accounts")
+        r.tap("Add shared account")
+        r.waitForText("Sync or resume a Ready multisig")
+        rule.activityRule.scenario.recreate()
+        r.waitForText("Sync or resume a Ready multisig")
+        pressBack()
+        r.waitForText("No shared accounts are saved on this network yet.")
+        pressBack()
+        r.waitForText("Shared accounts")
+        assertFalse("back left the multisig stack", r.hasTextNow("No shared accounts are saved on this network yet."))
     }
 
     private companion object {

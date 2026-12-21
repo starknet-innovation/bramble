@@ -35,6 +35,7 @@ import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.errors.friendlyError
 import org.bramble.wallet.send.panelShape
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /**
  * "Unlock private transactions" (the extension's `privacy-unlock.ts`, mc-wallet 668), twin of the
@@ -55,7 +56,7 @@ fun PrivacyUnlockScreen(
         Modifier.fillMaxSize().padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
     ) {
-        FlowHeader(PrivacyCopy.unlockTitle, network = store.networkLabel, back = back)
+        FlowHeader(PrivacyCopy.unlockTitle, network = store.collectNetworkLabel(), back = back)
         Text(PrivacyCopy.unlockBody, color = skin.text, style = textStyle(BrambleTypeScale.body))
         Row(
             Modifier.fillMaxWidth().background(skin.panel, panelShape).padding(BrambleSpace.lg),

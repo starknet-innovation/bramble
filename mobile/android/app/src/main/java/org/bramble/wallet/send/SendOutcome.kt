@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -157,7 +158,7 @@ internal fun TransactionHash(
 ) {
     val skin = LocalSkin.current
     val uri = LocalUriHandler.current
-    val explorer = explorerTransactionUrl(store.network, hash)
+    val explorer = explorerTransactionUrl(store.network.collectAsState().value, hash)
     Row(verticalAlignment = Alignment.CenterVertically) {
         val link =
             if (explorer != null) {

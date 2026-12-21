@@ -1,6 +1,7 @@
 package org.bramble.wallet.browser
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import org.bramble.core.DappCard
 import org.bramble.core.NftStandard
 import org.bramble.wallet.WalletStore
@@ -8,6 +9,7 @@ import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.nft.nftsVisible
+import org.bramble.wallet.ui.collectAccounts
 
 /** A site's request to show an NFT. The card's token standard is the site's claim. */
 @Composable
@@ -19,7 +21,7 @@ internal fun DappNftSheet(
     approve: (String) -> Unit,
 ) {
     val nft = card.kind as? DappCard.WatchNft ?: return
-    val account = store.activeRecord?.takeIf { it.network == nft.network }
+    val account = store.collectAccounts().active?.takeIf { it.network == nft.network }
     val armed = approvalArmed(card.id)
     DappApprovalSheet(card, DappCopy.watchNftTitle) {
         StatusLine(networkName(nft.network))
@@ -30,7 +32,7 @@ internal fun DappNftSheet(
             account?.let { DappAddress(it.address) }
             DappApprovalActions(
                 DappCopy.watchNftAction,
-                armed && !card.blocked && !store.busy && account != null,
+                armed && !card.blocked && !store.busy.collectAsState().value && account != null,
                 decline,
             ) {
                 account?.let { approve(it.id) }

@@ -78,7 +78,7 @@ suspend fun WalletStore.privateWriteLanded(
 
 /** Whether the last read says this account is registered (ends an activation's settle). */
 val WalletStore.privacyRegistered: Boolean
-    get() = privacy.reading == PrivacyReading.Settled(PrivacyRegistration.REGISTERED)
+    get() = privacy.reading.value == PrivacyReading.Settled(PrivacyRegistration.REGISTERED)
 
 /**
  * "Unlock anyway": clears the active account's paused private write (the core's maturity journal)

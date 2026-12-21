@@ -90,8 +90,8 @@ is approved). There is no activation-specific activity row beyond the plan's sum
 ("Activated private balances").
 
 **Shield, self-paid** (`Strk20Shield.swift` / `.kt`, `Strk20ShieldView.swift`, `Strk20ShieldScreen.kt`).
-Token detail's Shield (with the capability on) hands its token to the journey (`shieldToken` on the
-store); the journey opens the shield when the core answers `Unsupported` and either a token was
+Token detail's Shield (with the capability on) hands its token to the journey (on Android in the
+`WalletKey.Privacy` key, read by the entry's `PrivacyJourneyViewModel`); the journey opens the shield when the core answers `Unsupported` and either a token was
 handed over or the reading is settled registered. A first shield of an unregistered account also
 registers: the core sets `activates`, and the review shows the public-registration panel. The
 amount is in token units (`prepareStrk20Shield`, recipient nil, so it credits this account). The
@@ -130,9 +130,9 @@ reaches `SponsoredShieldReview` (the fixture's sponsor answers 404, so shields s
 there); the sponsored review screens and a live sponsor are unverified.
 
 **Private send and unshield** (`Strk20Spend.swift` / `.kt`, `Strk20SpendView.swift`,
-`Strk20SpendScreen.kt`). Token detail's Unshield (with `can_unshield` on) opens the spend on the
-store (`spend` on Android, so it survives recreation; the journey model on iOS), and the journey
-shows it at once. The form is the extension's
+`Strk20SpendScreen.kt`). Token detail's Unshield (with `can_unshield` on) opens the spend in the
+journey (on Android in the privacy entry's `PrivacyJourneyViewModel`, so it survives recreation and
+a lock closes it at once; the journey model on iOS), and the journey shows it at once. The form is the extension's
 Send with a private source: "Send to" (this account's address to start), a destination switch
 ("To private balance" needs `can_send_privately`, "To public balance" `can_unshield`), the amount,
 then Review. The mode is the extension's `transferModeFor`: only private → this account's own

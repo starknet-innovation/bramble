@@ -10,10 +10,10 @@ package org.bramble.wallet
  */
 suspend fun WalletStore.create(password: String) {
     val ticket = session.ticket()
-    val network = network
+    val network = network.value
     val words = calls.work(ticket) { walletCore.createWalletOnNetwork(password, 12u, network) }.words
     vaultWritten = true
-    pendingBackup = words
+    mutablePendingBackup.value = words
 }
 
 /** Writes the vault with recovery pending and no accounts; "Find your accounts" comes next. */
@@ -40,11 +40,11 @@ suspend fun WalletStore.confirmBackup() {
  * passphrase check the core applies to every reveal (throttled and counted).
  */
 suspend fun WalletStore.revealPendingBackup(password: String) {
-    pendingBackup = revealPhrase(password)
+    mutablePendingBackup.value = revealPhrase(password)
 }
 
 /** Leaves onboarding (or "Find your accounts") for the wallet; the backup words are dropped here. */
 suspend fun WalletStore.finishOnboarding() {
-    pendingBackup = emptyList()
+    mutablePendingBackup.value = emptyList()
     enterWallet(session.ticket())
 }

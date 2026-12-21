@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +49,6 @@ import org.bramble.wallet.design.FlowHeader
 import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
-import org.bramble.wallet.nft.refreshNftGallery
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -88,12 +88,12 @@ fun BrowserScreen(
     val scope = rememberCoroutineScope()
     val bridge =
         remember {
-            BrowserBridge(store.dappRequests, store.network, scope, { blockedSite = it }) {
+            BrowserBridge(store.dappRequests, store.network.value, scope, { blockedSite = it }) {
                 input = it
                 blockedSite = null
             }
         }
-    bridge.shown = store.network
+    bridge.shown = store.network.collectAsState().value
     LaunchedEffect(bridge) { bridge.run() }
     Column(
         Modifier.fillMaxSize().padding(horizontal = BrambleSpace.lg),
@@ -166,11 +166,8 @@ private fun CardSheet(
                 leave = leave,
             ) { accountId ->
                 scope.launch {
-                    val replies =
-                        sink.nftWatch.approve(card, accountId) {
-                            store.appScope.launch { store.refreshNftGallery(accountId) }
-                        }
-                    bridge.deliver(replies)
+                    // Nothing to refresh: the NFTs entry reads its gallery each time it opens.
+                    bridge.deliver(sink.nftWatch.approve(card, accountId) {})
                 }
             }
         }

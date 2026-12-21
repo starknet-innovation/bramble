@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -27,6 +28,7 @@ import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.ui.collectNetworkLabel
 import org.bramble.wallet.ui.ledger.LedgerCopy
 import org.bramble.wallet.ui.onboarding.clearClipboard
 
@@ -45,7 +47,7 @@ fun ImportAccountChooser(
     readyLedger: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
-        FlowHeader("Import an existing account", network = store.networkLabel, back = back)
+        FlowHeader("Import an existing account", network = store.collectNetworkLabel(), back = back)
         if (findAccounts != null) {
             OptionCard(
                 BrambleIconName.USERS,
@@ -91,7 +93,7 @@ fun ImportKeyForm(
 
     fun submit() {
         val privateKey = key.trim()
-        if (store.busy || submitting) return
+        if (store.busy.value || submitting) return
         if (privateKey.isEmpty()) {
             result = "Enter a private key to import"
             return
@@ -116,7 +118,7 @@ fun ImportKeyForm(
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
         FlowHeader(
             "Import private key",
-            subtitle = "Add a standalone account on ${store.networkLabel}",
+            subtitle = "Add a standalone account on ${store.collectNetworkLabel()}",
             back = back,
         )
         Text(
@@ -144,7 +146,13 @@ fun ImportKeyForm(
             kind = SecretKind.WORD,
             onSubmit = ::submit,
         )
-        PillButton("Import account", icon = BrambleIconName.WALLET, busy = store.busy || submitting, onClick = ::submit)
+        PillButton(
+            "Import account",
+            icon = BrambleIconName.WALLET,
+            busy =
+                store.busy.collectAsState().value || submitting,
+            onClick = ::submit,
+        )
         StatusLine(result, StatusTone.DANGER)
     }
 }
@@ -156,7 +164,7 @@ fun ImportKeyForm(
  * exists", `Locked`) for the form to show.
  */
 private suspend fun WalletStore.importPrivateKey(privateKey: String) {
-    val network = network
+    val network = network.value
     accountCall { it.importPrivateKey(network, privateKey) }
     showNotice("Account imported")
 }

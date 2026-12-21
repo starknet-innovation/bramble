@@ -254,7 +254,7 @@ fun WalletStore.multisigStrk20Key(id: String): MultisigStrk20Key =
         preferences = { portfolio.preferences },
         persist = { portfolio.tokensChanged() },
         signers = {
-            coordination.multisigs
+            coordination.multisigs.value
                 .firstOrNull { it.id == id }
                 ?.localSignerAccountIds
                 .orEmpty()

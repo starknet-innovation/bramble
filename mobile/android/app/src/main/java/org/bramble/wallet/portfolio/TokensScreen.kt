@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -51,6 +52,7 @@ import org.bramble.wallet.design.TokenMark
 import org.bramble.wallet.design.capsule
 import org.bramble.wallet.design.fillPress
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.ui.collectTracked
 
 /** Opacity of a token row hidden from Home (iOS `TokenListLayout.hiddenRowOpacity`). */
 private const val HIDDEN_ROW_ALPHA = 0.6f
@@ -68,8 +70,7 @@ fun TokensScreen(
     addToken: () -> Unit,
     discoverTokens: () -> Unit,
 ) {
-    val portfolio = store.portfolio
-    val tracked = portfolio.tracked
+    val tracked = store.portfolio.collectTracked()
     Page(store, "Tokens", "${tracked.size} tracked", back) {
         MenuGroup {
             MenuRow(BrambleIconName.PLUS, "Add by contract", onClick = addToken)
@@ -94,9 +95,11 @@ private fun TrackedRow(
     val skin = LocalSkin.current
     val portfolio = store.portfolio
     val token = item.token
+    val prices by portfolio.priceView.collectAsState()
+    val currency by portfolio.currency.collectAsState()
     val figures =
-        portfolio.balance(token)?.let {
-            compactAmount(it.formatted, null) to fiatValueText(it.formatted, portfolio.price(token), portfolio.currency)
+        portfolio.balances.collectAsState().value.balance(token)?.let {
+            compactAmount(it.formatted, null) to fiatValueText(it.formatted, prices.price(token), currency)
         }
     TokenRow(
         token.address to token.symbol,

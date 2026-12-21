@@ -14,6 +14,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,7 @@ import org.bramble.wallet.design.weight
 import org.bramble.wallet.refreshPageAccounts
 import org.bramble.wallet.ui.CopyButton
 import org.bramble.wallet.ui.QrCode
+import org.bramble.wallet.ui.collectNetworkInfo
 import org.bramble.wallet.ui.wallet.QrCard
 
 private const val AUTHORITY_UNVERIFIED =
@@ -89,7 +91,11 @@ internal fun SharedAccountHomeScreen(
     open: (MultisigFlow) -> Unit,
     back: () -> Unit,
 ) {
-    val record = store.coordination.multisigs.firstOrNull { it.id == id }
+    val record =
+        store.coordination.multisigs
+            .collectAsState()
+            .value
+            .firstOrNull { it.id == id }
     if (record == null) {
         Page(store, "Ready multisig", null, back) { Caption("This Ready multisig is no longer watched.") }
         return
@@ -122,10 +128,11 @@ internal fun SharedAccountHomeScreen(
             tab,
         ) { tab = it }
         if (tab == SharedTab.TOKENS) {
-            SharedTokens(store.networkInfo.tokens, balances)
+            val network = store.collectNetworkInfo()
+            SharedTokens(network.tokens, balances)
             MultisigStrk20Section(
                 strk20,
-                store.networkInfo,
+                network,
                 record.address,
                 scope,
             )
@@ -164,7 +171,7 @@ private fun Actions(
         PillButton("Receive", Modifier.weight(1f), PillKind.SECONDARY, BrambleIconName.QR_CODE) {
             open(MultisigFlow.Receive(record.id))
         }
-        val explorer = explorerAccountUrl(store.network, record.address)
+        val explorer = explorerAccountUrl(store.network.collectAsState().value, record.address)
         IconButton(BrambleIconName.EXTERNAL_LINK, "Open in explorer", tint = skin.muted, enabled = explorer != null) {
             explorer?.let { context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(it))) }
         }
@@ -265,8 +272,12 @@ private fun Intents(
     var syncing by remember { mutableStateOf(false) }
     // Null until read, so the empty line never shows ahead of the list.
     var intents by remember { mutableStateOf<List<MultisigIntent>?>(null) }
+    val open =
+        store.coordination.openIntents
+            .collectAsState()
+            .value[record.id]
     // Keyed on the open count too, so a signature or submission made one screen deeper shows here.
-    LaunchedEffect(record.id, store.coordination.openIntents[record.id], refreshed) {
+    LaunchedEffect(record.id, open, refreshed) {
         intents = store.coordination.intents(record.id).filter(::isOpen)
     }
     Column(
@@ -376,10 +387,14 @@ internal fun SharedReceiveScreen(
     id: String,
     back: () -> Unit,
 ) {
-    val record = store.coordination.multisigs.firstOrNull { it.id == id }
+    val record =
+        store.coordination.multisigs
+            .collectAsState()
+            .value
+            .firstOrNull { it.id == id }
     Page(store, "Receive", record?.let(::multisigDisplayName), back) {
         if (record != null) FundingAddress(store, record.address, "Copy address", "QR code of the address")
-        Caption("Send only Starknet assets on ${store.networkInfo.name}.")
+        Caption("Send only Starknet assets on ${store.collectNetworkInfo().name}.")
     }
 }
 

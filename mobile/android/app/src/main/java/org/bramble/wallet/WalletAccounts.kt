@@ -9,7 +9,7 @@ import org.bramble.core.AccountRecord
 
 /** "Regular account": OpenZeppelin at the next free index on this network, made active. */
 suspend fun WalletStore.addRegularAccount() {
-    val network = network
+    val network = network.value
     accountCall { it.addRegularAccount(network) }
     showNotice("Account added")
 }

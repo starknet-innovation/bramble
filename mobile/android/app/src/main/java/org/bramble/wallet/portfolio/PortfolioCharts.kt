@@ -12,9 +12,9 @@ import org.bramble.core.TokenConfig
 suspend fun PortfolioStore.chart(token: TokenConfig): List<Double> {
     val now = System.currentTimeMillis().toDouble()
     val book = priceBook
-    val currency = currency
+    val currency = currency.value
     val plan =
-        scope?.let { current ->
+        scope.value?.let { current ->
             runCatching { book.chartPlan(current.network.network, token.address, currency, now) }.getOrNull()
         }
     return when (plan) {

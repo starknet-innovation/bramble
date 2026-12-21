@@ -190,12 +190,21 @@ tasks.named("preBuild") { dependsOn(buildCore, copyOnboardingLandscape, copyProv
 dependencies {
     // UniFFI's Kotlin runtime calls the Rust core through JNA.
     implementation("net.java.dev.jna:jna:5.19.1@aar")
-    implementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    // The oldest Compose, activity and lifecycle lines Navigation 3 below accepts: its
+    // navigationevent-compose 1.1.1 needs Compose 1.11 (BOM 2026.04.01), navigation3-ui needs
+    // activity-compose 1.12, and lifecycle-viewmodel-navigation3 pins lifecycle 2.11.1.
+    implementation(platform("androidx.compose:compose-bom:2026.04.01"))
     implementation("androidx.compose.material3:material3")
     implementation("androidx.compose.ui:ui")
-    implementation("androidx.activity:activity-compose:1.9.3")
-    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")
-    implementation("androidx.lifecycle:lifecycle-process:2.8.7")
+    implementation("androidx.activity:activity-compose:1.12.4")
+    implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.11.1")
+    implementation("androidx.lifecycle:lifecycle-process:2.11.1")
+    // Navigation 3 (#1251): the app owns its back stack as a list in a ViewModel and NavDisplay
+    // renders it. No kotlinx.serialization plugin: no route key is ever serialized.
+    implementation("androidx.navigation3:navigation3-runtime:1.2.2")
+    implementation("androidx.navigation3:navigation3-ui:1.2.2")
+    // Scopes a ViewModel to each back-stack entry and clears it when the entry is popped.
+    implementation("androidx.lifecycle:lifecycle-viewmodel-navigation3:2.11.1")
     // The in-app browser's bridge (P16): `addWebMessageListener`, which reports each message's
     // origin and frame, and `addDocumentStartJavaScript`. The platform WebView has neither.
     implementation("androidx.webkit:webkit:1.12.1")
@@ -206,7 +215,7 @@ dependencies {
     // Instrumented tests. Compose finders for Compose UI; Espresso for the secret fields, which
     // are platform EditTexts inside AndroidView and so not Compose semantics nodes; the runner,
     // JUnit rules and ActivityScenario; the orchestrator for a clean process per test.
-    androidTestImplementation(platform("androidx.compose:compose-bom:2024.12.01"))
+    androidTestImplementation(platform("androidx.compose:compose-bom:2026.04.01"))
     androidTestImplementation("androidx.compose.ui:ui-test-junit4")
     debugImplementation("androidx.compose.ui:ui-test-manifest")
     androidTestImplementation("androidx.test:runner:1.7.0")

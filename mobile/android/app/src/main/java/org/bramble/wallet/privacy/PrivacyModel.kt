@@ -1,9 +1,9 @@
 package org.bramble.wallet.privacy
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.bramble.core.NetworkInfo
 import org.bramble.core.PrivacyFailure
 import org.bramble.core.PrivacyReadPlan
@@ -26,13 +26,15 @@ class PrivacyModel {
     /** The running settle poll (`settlePrivacy`); [reset] (lock, account or network change) cancels it. */
     internal var settle: Job? = null
 
+    private val _reading = MutableStateFlow<PrivacyReading>(PrivacyReading.Idle)
+
     /** The reading's phase for the UI (idle, loading, settled, failed, or unconfigured). */
-    var reading by mutableStateOf<PrivacyReading>(PrivacyReading.Idle)
-        private set
+    val reading: StateFlow<PrivacyReading> = _reading.asStateFlow()
+
+    private val _state = MutableStateFlow<PrivacyState?>(null)
 
     /** The settled public state (registration, per-token totals, pool fee); null until settled. */
-    var state by mutableStateOf<PrivacyState?>(null)
-        private set
+    val state: StateFlow<PrivacyState?> = _state.asStateFlow()
     private var generation = 0
     private var plan: PrivacyReadPlan? = null
     private var scope: Pair<org.bramble.core.NetworkId, String>? = null
@@ -54,8 +56,8 @@ class PrivacyModel {
 
     private fun clear() {
         cancelRead()
-        reading = PrivacyReading.Idle
-        state = null
+        _reading.value = PrivacyReading.Idle
+        _state.value = null
         scope = null
     }
 
@@ -83,7 +85,7 @@ class PrivacyModel {
         // A quiet re-read (the settle poll) keeps the reading on screen and applies only a success,
         // as the extension's settle poll does. It skips while an ordinary read is loading, which
         // it would otherwise discard and leave the reading at Loading.
-        if (quiet && reading == PrivacyReading.Loading) return false
+        if (quiet && reading.value == PrivacyReading.Loading) return false
         if (quiet) cancelRead() else clear()
         val scope = generation
         this.scope = Pair(network.network, accountId)
@@ -96,8 +98,8 @@ class PrivacyModel {
             }
         var finished = false
         when {
-            !configured -> reading = PrivacyReading.Unconfigured
-            prepared == null -> if (!quiet) reading = PrivacyReading.Failed
+            !configured -> _reading.value = PrivacyReading.Unconfigured
+            prepared == null -> if (!quiet) _reading.value = PrivacyReading.Failed
             else -> finished = read(prepared, network, scope, quiet)
         }
         return finished
@@ -114,7 +116,7 @@ class PrivacyModel {
         quiet: Boolean,
     ): Boolean {
         plan = prepared
-        if (!quiet) reading = PrivacyReading.Loading
+        if (!quiet) _reading.value = PrivacyReading.Loading
         val step = runCatching { PrivacyDriver(prepared, network).run() }.getOrNull()
         val current = ticket == generation
         if (current) {
@@ -129,14 +131,14 @@ class PrivacyModel {
         quiet: Boolean,
     ) {
         if (step is PrivacyStep.Finished) {
-            state = step.state
-            reading = PrivacyReading.Settled(step.state.registration)
+            _state.value = step.state
+            _reading.value = PrivacyReading.Settled(step.state.registration)
         } else if ((step as? PrivacyStep.Failed)?.failure == PrivacyFailure.OTHER_WALLET) {
             // Another wallet registered the account: a final answer, recorded even on a quiet read.
-            state = null
-            reading = PrivacyReading.OtherWallet
+            _state.value = null
+            _reading.value = PrivacyReading.OtherWallet
         } else if (!quiet) {
-            reading = PrivacyReading.Failed
+            _reading.value = PrivacyReading.Failed
         }
     }
 }

@@ -1,6 +1,5 @@
 package org.bramble.wallet.privacy
 
-import android.app.Activity
 import android.os.SystemClock
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,10 +12,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import org.bramble.core.Strk20SpendReview
 import org.bramble.wallet.WalletStore
@@ -37,6 +34,7 @@ import org.bramble.wallet.send.CopyableMessage
 import org.bramble.wallet.send.Outcome
 import org.bramble.wallet.send.RpcEndpoint
 import org.bramble.wallet.send.SendCopy
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /**
  * A private send or unshield, twin of the iOS `Strk20SpendView` (the extension's Send with a
@@ -268,8 +266,8 @@ private data class SpendWords(
 }
 
 /**
- * The journey's frame around the store's spend ([openSpend]): the header, then the spend. Leaving
- * closes it, but not a recreation (rotation), which shows the same spend again; a confirmed spend
+ * The journey's frame around the spend token detail's Unshield opened ([PrivacyJourneyViewModel]):
+ * the header, then the spend. The entry's ViewModel closes it on pop and on lock; a confirmed spend
  * keeps settling in the store's scope either way.
  */
 @Composable
@@ -279,20 +277,16 @@ fun SpendJourney(
     back: () -> Unit,
     viewActivity: () -> Unit,
 ) {
-    val activity = LocalContext.current as? Activity
-    DisposableEffect(spend) {
-        onDispose {
-            if (activity?.isChangingConfigurations != true && store.spend === spend) {
-                spend.close()
-                store.spend = null
-            }
-        }
-    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
-        FlowHeader(PrivacyCopy.headerJourney, subtitle = spend.token.symbol, network = store.networkLabel, back = back)
+        FlowHeader(
+            PrivacyCopy.headerJourney,
+            subtitle = spend.token.symbol,
+            network = store.collectNetworkLabel(),
+            back = back,
+        )
         Strk20SpendScreen(store, spend, leave = back, viewActivity = viewActivity)
     }
 }
@@ -328,14 +322,4 @@ fun WalletStore.makeSpend(tokenAddress: String): Strk20Spend? {
         },
         spent = { privateWriteLanded(account.id) },
     )
-}
-
-/**
- * Opens a spend of [tokenAddress] on the store for the journey (token detail's Unshield), closing
- * any earlier one; none without the capability. The journey shows it at once: the token's private
- * line already proved registration.
- */
-fun WalletStore.openSpend(tokenAddress: String) {
-    spend?.close()
-    spend = makeSpend(tokenAddress).takeIf { PrivacyWrites.capabilities.canUnshield }
 }

@@ -30,7 +30,7 @@ fun WalletStore.makeDeployModel(): DeployFlowModel? {
     val sponsorship =
         SponsoredRoute(
             offer = { plan ->
-                val strk = feeBalance.takeIf { portfolio.scope?.accountId == account.id }
+                val strk = feeBalance.takeIf { portfolio.scope.value?.accountId == account.id }
                 val now = System.currentTimeMillis().toULong()
                 withContext(Dispatchers.Default) { core.deploySponsorship(plan, strk, now) }
             },
@@ -39,7 +39,7 @@ fun WalletStore.makeDeployModel(): DeployFlowModel? {
             http = portfolio.transport,
             deployed = {
                 if (activeRecord?.id == account.id) refreshSendState()
-                activeRecord?.id == account.id && deployment == DeploymentState.DEPLOYED
+                activeRecord?.id == account.id && deployment.value == DeploymentState.DEPLOYED
             },
         )
     return DeployFlowModel(
@@ -93,7 +93,7 @@ suspend fun WalletStore.refreshSendState(ticket: Long = session.ticket()) {
     val network = networkInfo
     val judged = rpc.deploymentState(account.address, network)
     if (session.isCurrent(ticket) && activeRecord?.id == account.id) {
-        deployment = judged
+        mutableDeployment.value = judged
         refreshSignability(account, network, ticket)
         settlePendingActivity(account.id, network, ticket)
     }
@@ -109,7 +109,7 @@ private suspend fun WalletStore.settlePendingActivity(
     val now = System.currentTimeMillis().toULong()
     val period = activityObservationPeriodMs()
     val due =
-        portfolio.activityView
+        portfolio.activityView.value
             ?.entries
             .orEmpty()
             .filter { record ->

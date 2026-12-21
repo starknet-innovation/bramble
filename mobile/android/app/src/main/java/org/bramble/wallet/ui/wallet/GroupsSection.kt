@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +38,7 @@ import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.networkName
 import org.bramble.wallet.toggleMember
+import org.bramble.wallet.ui.collectAccounts
 import org.bramble.wallet.updateGroup
 
 /** The create panel's slot in the one-open-panel accordion (`CREATE_GROUP_PANEL`). */
@@ -55,7 +57,8 @@ private const val DELETE_CONFIRM_MS = 3_000L
 internal fun GroupsSection(store: WalletStore) {
     // Null means "not chosen yet"; "" means everything was closed on purpose.
     var expanded by remember { mutableStateOf<String?>(null) }
-    val open = expanded ?: if (store.groups.isEmpty()) CREATE_PANEL else null
+    val groups = store.collectAccounts().groups
+    val open = expanded ?: if (groups.isEmpty()) CREATE_PANEL else null
     val toggle = { id: String -> expanded = if (open == id) "" else id }
     Eyebrow("Groups")
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
@@ -65,7 +68,7 @@ internal fun GroupsSection(store: WalletStore) {
             { toggle(CREATE_PANEL) },
             icon = BrambleIconName.PLUS,
         ) { NewGroupForm(store) { expanded = null } }
-        store.groups.forEach { group ->
+        groups.forEach { group ->
             val count = group.accountIds.size
             Disclosure(
                 group.name,
@@ -88,7 +91,12 @@ private fun NewGroupForm(
     var name by remember { mutableStateOf("") }
     var icon by remember { mutableStateOf("folder") }
     GroupFields(name, { name = it }, icon, { icon = it }, label = "New group name")
-    PillButton("Create group", kind = PillKind.SECONDARY, icon = BrambleIconName.PLUS, busy = store.busy) {
+    PillButton(
+        "Create group",
+        kind = PillKind.SECONDARY,
+        icon = BrambleIconName.PLUS,
+        busy = store.busy.collectAsState().value,
+    ) {
         if (name.isBlank()) {
             store.showToast("Enter a group name")
         } else {
@@ -131,8 +139,9 @@ private fun GroupEditor(
             saving = false
         }
     }
-    if (store.allRecords.isEmpty()) StatusLine("No accounts yet. Add one above to start bucketing.")
-    store.allRecords.forEach { record ->
+    val allRecords = store.collectAccounts().allRecords
+    if (allRecords.isEmpty()) StatusLine("No accounts yet. Add one above to start bucketing.")
+    allRecords.forEach { record ->
         CheckRow(
             "${record.displayName} · ${record.shortAddress} · ${networkName(record)}",
             checked = record.id in group.accountIds,

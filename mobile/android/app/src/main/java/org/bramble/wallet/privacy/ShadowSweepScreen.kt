@@ -29,6 +29,7 @@ import org.bramble.wallet.errors.friendlyError
 import org.bramble.wallet.send.CopyableMessage
 import org.bramble.wallet.send.Outcome
 import org.bramble.wallet.send.SendCopy
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /**
  * One scope's Check balances answer, twin of the iOS `ShadowBalancesList`: each listed shadow
@@ -109,7 +110,7 @@ internal fun ShadowSweepScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
-        FlowHeader(DappCopy.shadowAccountsSweep, network = store.networkLabel, back = leave)
+        FlowHeader(DappCopy.shadowAccountsSweep, network = store.collectNetworkLabel(), back = leave)
         when (val stage = model.stage) {
             SweepStage.Proving -> {
                 SpendBusy(SendCopy.preparing) {}

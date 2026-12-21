@@ -17,6 +17,7 @@ import androidx.compose.material3.ModalBottomSheetProperties
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,7 +55,9 @@ import org.bramble.wallet.design.fillPress
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.select
 import org.bramble.wallet.setGroup
-import org.bramble.wallet.visibleRecords
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectNetworkInfo
+import org.bramble.wallet.visible
 
 /**
  * The account drawer (`shell/account-drawer.ts`, `docs/accounts.md` §2.2), port of the iOS
@@ -120,20 +123,21 @@ private fun androidx.compose.foundation.layout.ColumnScope.DrawerContent(
     val scope = rememberCoroutineScope()
     var filter by remember { mutableStateOf<String?>(null) }
     var picking by remember { mutableStateOf<String?>(null) }
-    val activeGroup = store.groups.firstOrNull { it.id == filter }
-    val shown = store.visibleRecords
+    val accounts by store.accounts.collectAsState()
+    val activeGroup = accounts.groups.firstOrNull { it.id == filter }
+    val shown = accounts.records.visible()
     val visible = activeGroup?.let { group -> shown.filter { it.id in group.accountIds } } ?: shown
     DrawerHeader(store, close)
-    if (store.groups.isNotEmpty()) GroupFilters(store, filter) { filter = it }
+    if (accounts.groups.isNotEmpty()) GroupFilters(store, filter) { filter = it }
     Column(
         Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.xs),
     ) {
         if (visible.isEmpty()) EmptyAccounts(filtered = activeGroup != null)
         visible.forEach { record ->
-            val folder = store.groups.firstOrNull { it.id == record.groupId }
+            val folder = accounts.groups.firstOrNull { it.id == record.groupId }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AccountRow(record, record.id == store.activeRecord?.id, Modifier.weight(1f)) {
+                AccountRow(record, record.id == accounts.active?.id, Modifier.weight(1f)) {
                     scope.launch { runCatching { store.select(record.id) }.onFailure(store::showError) }
                     close()
                 }
@@ -169,7 +173,7 @@ private fun DrawerHeader(
                 color = skin.text,
                 style = textStyle(BrambleTypeScale.display, BrambleWeight.bold, BrambleTracking.display),
             )
-            Text(store.networkInfo.name, color = skin.muted, style = textStyle(BrambleTypeScale.body))
+            Text(store.collectNetworkInfo().name, color = skin.muted, style = textStyle(BrambleTypeScale.body))
         }
         IconButton(BrambleIconName.X, "Close accounts", tint = skin.muted, onClick = close)
     }
@@ -187,7 +191,7 @@ private fun GroupFilters(
         horizontalArrangement = Arrangement.spacedBy(BrambleSpace.xs),
     ) {
         FilterChip("All", BrambleIconName.WALLET, filter == null) { onFilter(null) }
-        store.groups.forEach { group ->
+        store.collectAccounts().groups.forEach { group ->
             FilterChip(group.name, groupIcon(group.icon), filter == group.id) { onFilter(group.id) }
         }
     }
@@ -219,7 +223,7 @@ private fun FolderPicker(
 ) {
     MenuGroup {
         val options: List<Triple<String?, String, BrambleIconName>> =
-            store.groups.map { Triple(it.id, it.name, groupIcon(it.icon)) } +
+            store.collectAccounts().groups.map { Triple(it.id, it.name, groupIcon(it.icon)) } +
                 Triple(null, "None", BrambleIconName.FOLDER)
         options.forEachIndexed { offset, (id, name, icon) ->
             if (offset > 0) MenuDivider()

@@ -5,6 +5,7 @@ import kotlinx.coroutines.withContext
 import org.bramble.core.AccountRecord
 import org.bramble.core.NetworkInfo
 import org.bramble.core.ReadOnlyReason
+import org.bramble.core.Signability
 import org.bramble.wallet.coordination.ChainPost
 import org.bramble.wallet.coordination.readSignability
 import org.bramble.wallet.send.RecoveryFlowModel
@@ -14,11 +15,11 @@ import org.bramble.wallet.ui.wallet.recoveryStep
 // of the iOS `WalletStore+Recovery.swift`. The verdict is advisory, as the extension's: it greys
 // Send and Swap and shows the flag; the send plan keeps its own fail-closed checks. Main-thread only.
 
-/** Send and Swap are greyed while the active account is read-only. */
-val WalletStore.readOnly: Boolean get() = signability?.readOnly == true
+/** Send and Swap are greyed while [verdict] (the active account's [WalletStore.signability]) is read-only. */
+fun readOnly(verdict: Signability?): Boolean = verdict?.readOnly == true
 
 /** Shield too, except for an undeployed Braavos account, which can still reach its deploy step. */
-val WalletStore.shieldReadOnly: Boolean get() = readOnly && signability?.reason != ReadOnlyReason.UNDEPLOYED
+fun shieldReadOnly(verdict: Signability?): Boolean = readOnly(verdict) && verdict?.reason != ReadOnlyReason.UNDEPLOYED
 
 /**
  * Re-reads the verdict for [account] through the store's chain transport (bounded to the app's
@@ -33,7 +34,7 @@ internal suspend fun WalletStore.refreshSignability(
     val transport = rpc.transport
     val post = ChainPost { url, body, _ -> transport.post(url, body, false) }
     val verdict = withContext(Dispatchers.IO) { readSignability(walletCore, account.id, network, post) }
-    if (session.isCurrent(ticket) && activeRecord?.id == account.id) signability = verdict
+    if (session.isCurrent(ticket) && activeRecord?.id == account.id) mutableSignability.value = verdict
 }
 
 /**
@@ -43,7 +44,7 @@ internal suspend fun WalletStore.refreshSignability(
  */
 fun WalletStore.makeRecoveryModel(): RecoveryFlowModel? {
     val account = activeRecord
-    val step = account?.let { recoveryStep(signability, it.ledger) }
+    val step = account?.let { recoveryStep(signability.value, it.ledger) }
     return if (account == null || step == null) {
         null
     } else {

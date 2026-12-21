@@ -10,10 +10,9 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -29,7 +28,6 @@ import kotlinx.coroutines.launch
 import org.bramble.core.TokenBalance
 import org.bramble.core.portfolioAmount
 import org.bramble.core.tokenRowFiat
-import org.bramble.wallet.design.BrambleControl
 import org.bramble.wallet.design.BrambleIconName
 import org.bramble.wallet.design.BrambleLayout
 import org.bramble.wallet.design.BrambleSize
@@ -39,6 +37,7 @@ import org.bramble.wallet.design.BrambleTypeScale
 import org.bramble.wallet.design.BrambleWeight
 import org.bramble.wallet.design.EmptyState
 import org.bramble.wallet.design.ErrorPanel
+import org.bramble.wallet.design.IconSpinner
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.MenuGroup
 import org.bramble.wallet.design.MenuRow
@@ -52,19 +51,20 @@ import org.bramble.wallet.design.textStyle
 @Composable
 fun PortfolioHeroSection(store: PortfolioStore) {
     val skin = LocalSkin.current
+    val hero by store.hero.collectAsState()
     Column(Modifier.fillMaxWidth().padding(top = BrambleSpace.md), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
-            store.hero.totalText ?: "—",
+            hero.totalText ?: "—",
             color = skin.text,
             textAlign = TextAlign.Center,
             style = textStyle(BrambleTypeScale.portfolio, BrambleWeight.heavy, BrambleTracking.amount),
             modifier =
                 Modifier.semantics {
                     contentDescription =
-                        "Portfolio total ${store.hero.totalText ?: "unavailable"}"
+                        "Portfolio total ${hero.totalText ?: "unavailable"}"
                 },
         )
-        store.hero.delta?.let { delta ->
+        hero.delta?.let { delta ->
             Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.xs)) {
                 Text(
                     delta.amountText,
@@ -97,11 +97,14 @@ fun PortfolioTokenList(
     privacyRow: @Composable () -> Unit = {},
 ) {
     val skin = LocalSkin.current
-    val prices = store.priceView ?: store.emptyPrices
+    val prices = store.priceView.collectAsState().value ?: store.emptyPrices
+    val balances by store.balances.collectAsState()
+    val unified by store.unified.collectAsState()
+    val home by store.home.collectAsState()
     val scope = rememberCoroutineScope()
     var retrying by remember { mutableStateOf(false) }
     Column {
-        val error = store.balanceError
+        val error = store.balanceError.collectAsState().value
         when {
             error != null -> {
                 Box(Modifier.padding(top = BrambleSpace.sm)) {
@@ -118,30 +121,26 @@ fun PortfolioTokenList(
                 }
             }
 
-            store.balances == null -> {
+            balances == null -> {
                 Box(Modifier.fillMaxWidth().padding(vertical = BrambleSpace.lg), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        color = skin.muted,
-                        strokeWidth = BrambleLayout.checkStroke,
-                        modifier = Modifier.size(BrambleControl.icon),
-                    )
+                    IconSpinner()
                 }
             }
 
-            store.unified.isEmpty() -> {
+            unified.isEmpty() -> {
                 EmptyState("No tracked balances yet. Add or detect tokens to see them here.")
             }
 
             // Public and private summed per token (`unifiedHomeBalances`, docs/privacy.md §2.2).
             else -> {
-                store.unified.forEachIndexed { offset, row ->
+                unified.forEachIndexed { offset, row ->
                     if (offset > 0) TokenDivider(skin.hairline)
                     PortfolioTokenRow(row.balance, prices) { open(row.balance.token.id) }
                 }
             }
         }
         privacyRow()
-        store.home
+        home
             ?.notShown
             ?.takeIf { it > 0u }
             ?.let { notShown ->

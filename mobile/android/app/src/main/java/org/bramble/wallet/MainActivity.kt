@@ -9,6 +9,9 @@ import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 import org.bramble.wallet.design.BrambleTheme
 import org.bramble.wallet.design.ThemeChoice
 import org.bramble.wallet.ui.AddressClipboard
@@ -35,7 +38,7 @@ class MainActivity : ComponentActivity() {
             org.bramble.wallet.privacy.PrivacyWrites.forced = true
         }
         setContent {
-            val theme = store.theme
+            val theme by store.theme.collectAsState()
             DisposableEffect(theme) {
                 val transparent = android.graphics.Color.TRANSPARENT
                 val bars =
@@ -49,7 +52,7 @@ class MainActivity : ComponentActivity() {
                 enableEdgeToEdge(statusBarStyle = bars, navigationBarStyle = bars)
                 onDispose {}
             }
-            BrambleTheme(theme) { Root(store) }
+            BrambleTheme(theme) { Root(store, viewModel { AppViewModel(store) }) }
         }
     }
 

@@ -47,6 +47,8 @@ import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.loadAllowances
 import org.bramble.wallet.ui.CopyButton
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectNetworkLabel
 import org.bramble.wallet.ui.shortAddress
 
 /**
@@ -92,7 +94,7 @@ fun AllowancesScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
-        FlowHeader(AllowanceCopy.title, subtitle = subtitle, network = store.networkLabel, back = back)
+        FlowHeader(AllowanceCopy.title, subtitle = subtitle, network = store.collectNetworkLabel(), back = back)
         Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm), verticalAlignment = Alignment.Top) {
             Text(
                 AllowanceCopy.lede,
@@ -119,7 +121,7 @@ private fun Listing(
     revoke: (AllowanceView) -> Unit,
 ) {
     when {
-        store.activeRecord == null -> {
+        store.collectAccounts().active == null -> {
             Empty(AllowanceCopy.noAccount)
         }
 
