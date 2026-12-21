@@ -21,6 +21,16 @@ extension DappRequestSink {
         return multisigs.first { $0.id == id }
     }
 
+    /// Whether the presented multisig is on `network` but not yet in `multisigs` (the list still
+    /// loading after an unlock, a lock or a network switch): a card then waits and never falls back
+    /// to the vault account. A multisig on another network is not presented (the core shows the
+    /// active account), so that is not loading.
+    func presentedMultisigLoading(in multisigs: [MultisigRecord], network: NetworkId) -> Bool {
+        guard case let .multisig(id) = presented else { return false }
+        let label = network == .mainnet ? "SN_MAIN" : "SN_SEPOLIA"
+        return id.hasPrefix(label + ":") && !multisigs.contains { $0.id == id }
+    }
+
     /// Presents `multisigId` to sites, or the active account again when nil (which also replaces a
     /// selection file that cannot be opened). Throws the core's refusal (locked, an unknown id).
     func present(_ multisigId: String?, shown: NetworkId) throws {
@@ -59,6 +69,9 @@ extension DappRequestSink {
         case let .settled(settled):
             return (finish(settled), false)
 
+        // ponytail: `signer_account_id` is not offered here; the person co-signs from the multisig's
+        // pending list. Follow-up: offer it on the card (`multisig_intent_read`, then
+        // `sign_multisig_intent`, or `sign_multisig_intent_on_device` for a Ledger member).
         case let .multisigProposal(proposal, _):
             _ = try? await MultisigTxDriver.run(proposal, network: info, transport: rpc)
             // Ended short of storing it: closed, so the page is answered rather than left waiting.

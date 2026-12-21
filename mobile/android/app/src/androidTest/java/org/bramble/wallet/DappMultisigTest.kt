@@ -2,6 +2,8 @@ package org.bramble.wallet
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import kotlinx.coroutines.CoroutineStart
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import org.bramble.core.AccountFamily
 import org.bramble.core.ArgentMultisigConfig
@@ -27,6 +29,7 @@ import org.bramble.wallet.send.SendDriver
 import org.bramble.wallet.send.SendFailureText
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -179,6 +182,48 @@ class DappMultisigTest {
             assertEquals(163, errorCode(proposed.settled))
             assertEquals("Multisig proposal saved. It was not submitted.", dappErrorMessage(proposed.settled))
             assertEquals(listOf(IntentState.COLLECTING), core.multisigIntents(multisigId).map { it.state })
+            assertEquals(0, node.writes.get())
+        }
+
+    /** Leave site mid-proposal withdraws the page: nothing is stored for it and nothing answers twice. */
+    @Test
+    fun leavingMidProposalSavesNothing() =
+        runBlocking {
+            val multisigId = presented()
+            connect(multisigId)
+            val card = invokeCard()
+            val start = sink.decisions.invoke(card, null)
+            check(start is DappInvokeStart.MultisigRead) { "above threshold 1 approving reads the authority first" }
+            sink.pageGone()
+            val proposed = sink.multisig.propose(card, start.read, NetworkId.SEPOLIA)
+            assertEquals("the page left: nothing to answer", emptyList<DappRequestSink.Settled>(), proposed.settled)
+            assertFalse(proposed.saved)
+            assertEquals(emptyList<Any>(), core.multisigIntents(multisigId))
+            assertEquals(emptyList<DappRequestSink.Settled>(), sink.decisions.settleInvoke(card))
+            assertEquals(0, node.writes.get())
+        }
+
+    /** A proposal whose caller is cancelled (the screen left) still runs to the end and settles once. */
+    @Test
+    fun cancelledProposalStillSettles() =
+        runBlocking {
+            val multisigId = presented()
+            connect(multisigId)
+            val card = invokeCard()
+            val start = sink.decisions.invoke(card, null)
+            check(start is DappInvokeStart.MultisigRead) { "above threshold 1 approving reads the authority first" }
+            val job =
+                launch(
+                    start = CoroutineStart.UNDISPATCHED,
+                ) { sink.multisig.propose(card, start.read, NetworkId.SEPOLIA) }
+            job.cancel()
+            job.join()
+            assertEquals("the proposal ran to the end", 1, core.multisigIntents(multisigId).size)
+            assertEquals(
+                "already settled, once",
+                emptyList<DappRequestSink.Settled>(),
+                sink.decisions.settleInvoke(card),
+            )
             assertEquals(0, node.writes.get())
         }
 

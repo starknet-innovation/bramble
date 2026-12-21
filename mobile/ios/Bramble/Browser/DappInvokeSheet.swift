@@ -7,7 +7,9 @@ import SwiftUI
 /// sends nothing.
 struct DappInvokeSheet: View {
     private enum Stage {
-        case request, estimating, review, submitting, finished
+        /// `proposing`: a threshold-above-1 proposal is being stored. It has no Deny: once started it
+        /// runs to the end and answers the page (Leave site withdraws the page instead).
+        case request, estimating, proposing, review, submitting, finished
     }
 
     @Environment(WalletStore.self) private var store
@@ -55,6 +57,9 @@ struct DappInvokeSheet: View {
         case .estimating:
             StatusLine(text: DappCopy.checkingFee)
             PillButton(DappCopy.signDeny, kind: .secondary, action: close)
+
+        case .proposing:
+            StatusLine(text: DappCopy.checkingFee)
 
         case .review:
             if let review {
@@ -115,7 +120,7 @@ struct DappInvokeSheet: View {
             if bridge.sink.invoking?.id == card.id { finish(DappRequestSink.message(settled), failed: true) }
 
         case let .multisigRead(read):
-            stage = .estimating
+            stage = .proposing
             Task {
                 let proposed = await bridge.sink.propose(card, read: read, network: network)
                 bridge.deliver(proposed.settled)

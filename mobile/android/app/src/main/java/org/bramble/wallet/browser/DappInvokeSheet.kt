@@ -8,7 +8,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bramble.core.AccountRecord
 import org.bramble.core.CoreException
 import org.bramble.core.DappCard
@@ -95,6 +97,10 @@ private fun InvokeControls(
             PillButton(DappCopy.signDeny, kind = PillKind.SECONDARY, onClick = flow::close)
         }
 
+        InvokeStage.Proposing -> {
+            StatusLine(DappCopy.checkingFee)
+        }
+
         is InvokeStage.Review -> {
             if (stage.review.requiresDeployment) StatusLine(SendCopy.deployNote)
             CostBox(reviewCost(stage.review)) { scope.launch { flow.retryFee() } }
@@ -119,6 +125,12 @@ private sealed interface InvokeStage {
     data object Request : InvokeStage
 
     data object Estimating : InvokeStage
+
+    /**
+     * A threshold-above-1 proposal is being stored. It has no Deny: once started it runs to the end
+     * and answers the page (Leave site withdraws the page instead).
+     */
+    data object Proposing : InvokeStage
 
     data class Review(
         val review: TransferReview,
@@ -167,9 +179,14 @@ private class DappInvokeFlow(
             }
 
             is DappInvokeStart.MultisigRead -> {
-                stage = InvokeStage.Estimating
-                val proposed = bridge.sink.multisig.propose(card, start.read, invoke.network)
-                bridge.deliver(proposed.settled)
+                stage = InvokeStage.Proposing
+                // The page is answered even if this screen leaves meanwhile.
+                val proposed =
+                    withContext(NonCancellable) {
+                        bridge.sink.multisig.propose(card, start.read, invoke.network).also {
+                            bridge.deliver(it.settled)
+                        }
+                    }
                 stage = InvokeStage.Finished(dappErrorMessage(proposed.settled).orEmpty(), failed = !proposed.saved)
                 store.coordination.refresh()
             }

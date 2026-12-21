@@ -3,6 +3,8 @@ package org.bramble.wallet.browser
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import org.bramble.core.CoreException
 import org.bramble.core.DappInvokeStart
 import org.bramble.core.DappSession
@@ -88,9 +90,16 @@ internal class DappMultisigLane(
      * Above threshold 1, after `DappDecisions.invoke` returned `MultisigRead`: runs the authority
      * [read] on [network], then the proposal the core hands back, which stores the calls for the
      * other signers and signs and sends nothing. Returns the page's answer ("Multisig proposal
-     * saved. It was not submitted.", or the core's refusal).
+     * saved. It was not submitted.", or the core's refusal). Once started it runs to the end even if
+     * its caller is cancelled, so the core never keeps the card in flight with its page unanswered.
      */
     suspend fun propose(
+        card: Card,
+        read: MultisigAuthorityRead,
+        network: NetworkId,
+    ): Proposed = withContext(NonCancellable) { proposeNow(card, read, network) }
+
+    private suspend fun proposeNow(
         card: Card,
         read: MultisigAuthorityRead,
         network: NetworkId,
@@ -103,6 +112,9 @@ internal class DappMultisigLane(
                 Proposed(finish(start.settled), false)
             }
 
+            // ponytail: `signerAccountId` is not offered here; the person co-signs from the multisig's
+            // pending list. Follow-up: offer it on the card (`multisigIntentRead`, then
+            // `signMultisigIntent`, or `signMultisigIntentOnDevice` for a Ledger member).
             is DappInvokeStart.MultisigProposal -> {
                 try {
                     runPlan(info, rpc) { start.proposal.advance(it) }

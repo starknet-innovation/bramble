@@ -129,6 +129,24 @@ final class DappMultisigTests: XCTestCase {
         XCTAssertEqual(presented.wallet.node.writes, 0)
     }
 
+    /// Leave site mid-proposal withdraws the page: nothing is stored for it and nothing answers twice.
+    func testLeavingMidProposalSavesNothing() async throws {
+        let presented = try await presented()
+        try connect(presented)
+        let card = try invokeCard(presented)
+        guard case let .multisigRead(read) = presented.sink.invoke(card, feeBalance: nil) else {
+            XCTFail("above threshold 1 approving reads the multisig's authority first")
+            return
+        }
+        presented.sink.pageGone()
+        let proposed = await presented.sink.propose(card, read: read, network: .sepolia)
+        XCTAssertTrue(proposed.settled.isEmpty, "the page left: nothing to answer")
+        XCTAssertFalse(proposed.saved)
+        XCTAssertTrue(try presented.wallet.stored().isEmpty)
+        XCTAssertTrue(presented.sink.settleInvoke(card).isEmpty)
+        XCTAssertEqual(presented.wallet.node.writes, 0)
+    }
+
     func testThresholdOneRunsThePlan() async throws {
         let presented = try await presented(threshold: 1)
         try connect(presented)
