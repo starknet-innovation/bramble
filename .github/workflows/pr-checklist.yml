@@ -1,0 +1,71 @@
+name: PR checklist
+
+# Fails a pull request until every box in the template's Checks section is
+# ticked, or carries `N/A: <reason>` on the same line. Pull-request CI does not
+# run E2E, so this is what holds the author to reporting the local run.
+#
+# A separate workflow so it can re-run on `edited` (ticking a box is an edit)
+# without bringing `edited` into ci.yml, where a skipped re-run of a required
+# job would replace a failure with a pass. This job has no `if:`, so it never
+# skips. It reads only the event payload: no checkout, no token scopes on the
+# job, and the untrusted body is parsed in JS, never interpolated into a shell.
+# Fork PRs are safe on the `pull_request` trigger.
+#
+# A tick is a claim, not proof. The push to `main` and the nightly still run
+# the full suite, and a false tick is a review matter (AGENTS.md).
+
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+    branches: [main]
+
+concurrency:
+  group: pr-checklist-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  pr-checklist:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            // Dependabot writes its own PR body, which never has the template.
+            if (context.payload.pull_request.user.login === "dependabot[bot]") {
+              core.notice("Dependabot PR: no Checks section to enforce.");
+              return;
+            }
+            // Comments are dropped first, so neither the template's guidance nor a
+            // hidden "N/A:" counts. Every template item must be present: deleting a
+            // line, or writing it with another list marker, does not get past it.
+            const required = ["`bun run check`", "`bun run test:e2e`", "Tests are included", "No lint or type suppressions", "500-line cap"];
+            const body = (context.payload.pull_request.body || "").replace(/\r\n/g, "\n").replace(/<!--[\s\S]*?(?:-->|$)/g, "");
+            const sections = [...body.matchAll(/^## Checks[ \t]*\n([\s\S]*?)(?=^## |(?![\s\S]))/gm)];
+            if (sections.length !== 1) {
+              core.setFailed(`The PR body needs exactly one \`## Checks\` section, not ${sections.length}. Restore it from .github/PULL_REQUEST_TEMPLATE.md.`);
+              return;
+            }
+            const box = /^\s*(?:[-*+]|\d+[.)])\s+\[([ xX])\]/;
+            const boxes = sections[0][1].split("\n").filter((line) => box.test(line));
+            const missing = required.filter((item) => !boxes.some((line) => line.includes(item)));
+            for (const item of missing) {
+              core.error(`Missing Checks item: ${item}`);
+            }
+            const open = boxes.filter((line) => box.exec(line)[1] === " " && !/N\/A:\s*\S/.test(line));
+            for (const line of open) {
+              core.error(`Unticked: ${line.trim().slice(0, 200)}`);
+            }
+            if (missing.length > 0) {
+              core.setFailed("The `## Checks` section is missing template items. Restore them from .github/PULL_REQUEST_TEMPLATE.md.");
+              return;
+            }
+            if (open.length > 0) {
+              core.setFailed(
+                `${open.length} Checks item(s) are neither ticked nor marked N/A. Run each one and tick it, or add "N/A: <reason>" on the same line. Never tick a command you did not run.`,
+              );
+            }
