@@ -7,6 +7,7 @@ import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.nativePaint
 import androidx.compose.ui.graphics.toArgb
 
 /**
@@ -24,7 +25,7 @@ fun Modifier.brambleShadow(
     drawBehind {
         val outline = shape.createOutline(size, layoutDirection, this)
         val paint = Paint()
-        paint.asFrameworkPaint().apply {
+        paint.nativePaint.apply {
             isAntiAlias = true
             color = android.graphics.Color.TRANSPARENT
             setShadowLayer(style.blur.toPx() / 2f, 0f, style.y.toPx(), Color.Black.copy(alpha = style.alpha).toArgb())
