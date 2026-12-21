@@ -13,6 +13,7 @@ import { readFile } from "node:fs/promises";
 import { migrateVault } from "@bramble/vault/migrations";
 import { CURRENT_SCHEMA_VERSION, isVaultV13, isVaultV15 } from "@bramble/vault/schema";
 import {
+  asV13,
   computeImportedVaultParity,
   computeVaultParity,
   VAULT_IMPORTED_FIXTURE_PATH,
@@ -104,6 +105,16 @@ describe("mobile vault parity", () => {
     expect(named.has(payload.activeAccountId)).toBe(false);
     expect(payload.accounts).toHaveLength(4);
   }, 30_000);
+
+  test("v13 cannot carry the post-quantum vault's signers", async () => {
+    const { payload } = await read<VaultParity>(VAULT_FULL_FIXTURE_PATHS.pq);
+    const message = "the vault holds post-quantum signers, which schema 13 cannot carry";
+    expect(() => asV13(payload)).toThrow(message);
+    // Either map alone is enough to refuse.
+    const { pqPending, pqSigners, ...rest } = payload as Record<string, unknown>;
+    expect(() => asV13({ ...rest, pqSigners })).toThrow(message);
+    expect(() => asV13({ ...rest, pqPending })).toThrow(message);
+  });
 
   test("the committed 13→15 migration is what the extension's migration does", async () => {
     const fixture = await read<VaultMigrationParity>(VAULT_FULL_FIXTURE_PATHS.migration);
