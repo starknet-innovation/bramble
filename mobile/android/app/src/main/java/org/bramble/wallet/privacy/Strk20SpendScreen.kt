@@ -33,7 +33,6 @@ import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.textStyle
-import org.bramble.wallet.refreshBalances
 import org.bramble.wallet.send.CopyableMessage
 import org.bramble.wallet.send.Outcome
 import org.bramble.wallet.send.RpcEndpoint
@@ -174,7 +173,7 @@ private fun SpendForm(
 
 /** A wait: spinner, title, then [footer]. */
 @Composable
-private fun SpendBusy(
+internal fun SpendBusy(
     title: String,
     footer: @Composable () -> Unit,
 ) {
@@ -200,13 +199,15 @@ private fun SpendBusy(
  * withdraws from the private balance, what the route makes public, the note, then Confirm.
  */
 @Composable
-private fun SpendReviewCard(
+internal fun SpendReviewCard(
     review: Strk20SpendReview,
     /** This account, the "From" row. */
     sender: String,
     /** The review's kind is an unshield back to this account: Unshield's words, else Send's. */
     unshields: Boolean,
     edit: () -> Unit,
+    /** The confirm control's verb when it does not send at once (a multisig's review signs it). */
+    confirmLabel: String? = null,
     confirm: () -> Unit,
 ) {
     val skin = LocalSkin.current
@@ -239,7 +240,7 @@ private fun SpendReviewCard(
             color = skin.muted,
             style = textStyle(BrambleTypeScale.caption),
         )
-        PillButton(words.confirm, onClick = confirm)
+        PillButton(confirmLabel ?: words.confirm, onClick = confirm)
         PillButton(SendCopy.back, kind = PillKind.SECONDARY, onClick = edit)
     }
 }
@@ -325,12 +326,7 @@ fun WalletStore.makeSpend(tokenAddress: String): Strk20Spend? {
                 { SystemClock.elapsedRealtime().toULong() },
             )
         },
-        spent = {
-            // Start the poll first: a screen that leaves cancels this callback at its next suspension.
-            settlePrivacy()
-            refreshPrivacy()
-            refreshBalances()
-        },
+        spent = { privateWriteLanded(account.id) },
     )
 }
 

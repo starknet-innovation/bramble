@@ -12,6 +12,7 @@ import org.bramble.core.RecoverySelection
 import org.bramble.core.WalletCore
 import org.bramble.core.supportedNetworks
 import org.bramble.wallet.privacy.ActivationStage
+import org.bramble.wallet.privacy.PrivacyWrites
 import org.bramble.wallet.privacy.Strk20Activation
 import org.bramble.wallet.privacy.Strk20ProofDriver
 import org.bramble.wallet.privacy.strkFromFri
@@ -47,6 +48,8 @@ class Strk20ActivationTest {
                 File(context.cacheDir, UUID.randomUUID().toString()).absolutePath,
                 DeviceClock(context.contentResolver),
             )
+        // The core enforces the STRK20 capabilities itself: turn every write on, as the DEBUG switch does.
+        PrivacyWrites.apply(core, force = true)
         core.importWallet(PublicWallet.PASSPHRASE, PublicWallet.PHRASE)
         core.restoreRecoveredAccounts(
             NetworkId.MAINNET,

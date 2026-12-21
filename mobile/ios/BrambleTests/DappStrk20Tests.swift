@@ -28,10 +28,6 @@ final class DappStrk20Tests: XCTestCase {
         )
     }
 
-    private func scope(_ label: String) -> Strk20ShadowScope {
-        Strk20ShadowScope(origin: origin, label: label, anonymizer: "0xabc", current: true, nonces: [])
-    }
-
     // MARK: Copy and notices
 
     func testBalancesNameOnlyTheApprovedTokens() throws {
@@ -54,7 +50,7 @@ final class DappStrk20Tests: XCTestCase {
             "Share a private shadow account commitment for \(origin)",
             "Site-chosen scope label Market",
             "Nonce 0x7",
-            "Shadow account anonymizer 0xabc"
+            "Shadow account anonymizer 0x0000000000000000000000000000000000000000000000000000000000000abc"
         ])
         XCTAssertEqual(copy.action, "Share commitment")
         // A site label is never read as a placeholder.
@@ -62,28 +58,75 @@ final class DappStrk20Tests: XCTestCase {
         XCTAssertEqual(odd.lines[1], "Site-chosen scope label {origin}")
     }
 
-    func testShadowRequestsOffMainnetAreNotSetUp() {
-        XCTAssertEqual(DappStrk20Cards.notice(shadow(.sepolia), origin: origin) { [:] }, .servicesUnavailable)
-        let invoke = DappCard.strk20Invoke(
-            accountId: "a",
-            address: "0x1",
-            network: .sepolia,
-            actions: ["Shadow account M, nonce 0x1"],
-            addressPoisoning: false
+    func testAShadowInvokeSaysSweepCanMoveWhatItLeaves() throws {
+        func lines(_ actions: [String], shadow: Strk20ShadowInvokeReview? = nil) throws -> [String] {
+            let kind = DappCard.strk20Invoke(
+                accountId: "a",
+                address: "0x1",
+                network: .mainnet,
+                actions: actions,
+                addressPoisoning: false,
+                shadow: shadow
+            )
+            return try XCTUnwrap(DappStrk20Cards.copy(kind, origin: origin)).lines
+        }
+        let line = "Shadow account Market, nonce 0x1, collect all. Calls: 0x47.swap([])"
+        let facts = Strk20ShadowInvokeReview(
+            origin: origin, label: "Market", nonce: 1, anonymizer: "0xabc", settlements: [], collect: .all, calls: []
         )
-        XCTAssertEqual(DappStrk20Cards.notice(invoke, origin: origin) { [:] }, .servicesUnavailable)
-        XCTAssertNil(DappStrk20Cards.notice(shadow(), origin: origin) { [:] })
+        XCTAssertEqual(try lines([line], shadow: facts), [
+            line,
+            "Runs 0 calls through your shadow account #1 for \(origin)",
+            "Shadow account anonymizer 0x0000000000000000000000000000000000000000000000000000000000000abc",
+            "Nothing settles back into private notes",
+            DappCopy.strk20ShadowControl
+        ])
+        XCTAssertTrue(DappCopy.strk20ShadowControl.contains("Sweep in Settings"))
+        XCTAssertEqual(
+            try lines([], shadow: facts),
+            [DappCopy.strk20Outcome] + DappStrk20Cards.shadowLines(facts),
+            "the shadow facts stay when the core lists no action, as on Android"
+        )
+        XCTAssertEqual(try lines(["Pool call"]), ["Pool call"], "no control line without a shadow invoke")
     }
 
-    func testAFullTableRefusesOnlyANewScope() {
-        let full = (0 ..< DappStrk20Cards.shadowScopeLimit).map { scope("s\($0)") }
-        XCTAssertEqual(DappStrk20Cards.notice(shadow(), origin: origin) { ["acct": full] }, .recordLimit)
-        let spread = ["acct": Array(full.prefix(1)), "other": Array(full.dropFirst())]
-        XCTAssertEqual(DappStrk20Cards.notice(shadow(), origin: origin) { spread }, .recordLimit)
-        // A scope this account already recorded adds no record.
-        let known = ["acct": Array(full.dropFirst()) + [scope("Market")]]
-        XCTAssertNil(DappStrk20Cards.notice(shadow(), origin: origin) { known })
-        XCTAssertNil(DappStrk20Cards.notice(shadow(), origin: origin) { [:] })
+    /// The extension's `shadowInvokeSummaries` over wallet-core's own notice test batch: an own STRK
+    /// note, and ETH plus an untracked token to someone else under `collect_policy: all`.
+    func testAShadowInvokeStatesWhatSettlesAndForWhom() {
+        let call = MultisigCall(calldata: [], contractAddress: "0x123", entrypoint: "swap")
+        let token = { (address: String, symbol: String?) in Strk20SettledToken(address: address, symbol: symbol) }
+        let others = [token("0x49d3", "ETH"), token("0x777", nil)]
+        let review = Strk20ShadowInvokeReview(
+            origin: origin,
+            label: "Market",
+            nonce: 16,
+            anonymizer: "0xabc",
+            settlements: [
+                Strk20ShadowSettlement(recipient: "0x1", own: true, tokens: [token("0x4718", "STRK")]),
+                Strk20ShadowSettlement(recipient: "0x999", own: false, tokens: others)
+            ],
+            collect: .all,
+            calls: [call]
+        )
+        XCTAssertEqual(DappStrk20Cards.shadowLines(review), [
+            "Runs 1 call through your shadow account #16 for \(origin)",
+            "Shadow account anonymizer 0x0000000000000000000000000000000000000000000000000000000000000abc",
+            "Settles STRK back into private notes",
+            "Settles ETH, 0x0000…0777 into a private note for 0x0000…0999",
+            "This shadow account's whole ETH, 0x0000…0777 balance goes to 0x0000…0999",
+            DappCopy.strk20ShadowControl
+        ])
+        var diff = review
+        diff.collect = .diff
+        diff.calls = [call, call]
+        let runs = "Runs 2 calls through your shadow account #16 for \(origin)"
+        XCTAssertEqual(DappStrk20Cards.shadowLines(diff).first, runs)
+        XCTAssertFalse(DappStrk20Cards.shadowLines(diff).contains { $0.hasPrefix("This shadow account's whole") })
+    }
+
+    func testTheCoresNoticesUseTheExtensionsLines() {
+        XCTAssertEqual(DappStrk20Cards.noticeLine(.noAnonymizer), DappCopy.strk20ServicesUnavailableNotice)
+        XCTAssertEqual(DappStrk20Cards.noticeLine(.recordLimit), DappCopy.strk20RecordLimitNotice)
     }
 
     func testWritesFollowTheCapabilitiesAndReadsAreAlwaysShown() {
@@ -130,8 +173,6 @@ final class DappStrk20Tests: XCTestCase {
             XCTFail("expected a balances card, got \(held.kind)")
             return
         }
-        XCTAssertNil(sink.strk20Notice(held))
-
         var delivered: [DappRequestSink.Settled] = []
         sink.strk20.approve(held) { delivered += $0 }
         await sink.strk20.idle()
@@ -211,7 +252,8 @@ final class DappStrk20Tests: XCTestCase {
             address: "0x1",
             network: .mainnet,
             actions: ["Pool call"],
-            addressPoisoning: false
+            addressPoisoning: false,
+            shadow: nil
         )
         return DappRequestSink.Card(id: "approval", origin: origin, blocked: false, warnings: [], kind: kind)
     }

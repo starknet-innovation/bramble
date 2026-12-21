@@ -27,15 +27,4 @@ extension DappRequestSink {
             )
         }
     }
-
-    /// The close-only notice `card` shows instead of its STRK20 review, or nil.
-    func strk20Notice(_ card: Card) -> Strk20Notice? {
-        DappStrk20Cards.notice(card.kind, origin: card.origin) {
-            // An account with no private route has no records; the core refuses whatever this misses.
-            let accounts = (try? core.allAccountRecords()) ?? []
-            return Dictionary(uniqueKeysWithValues: accounts.map { account in
-                (account.id, (try? core.strk20ShadowScopes(accountId: account.id)) ?? [])
-            })
-        }
-    }
 }

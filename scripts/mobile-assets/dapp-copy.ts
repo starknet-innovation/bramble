@@ -10,7 +10,8 @@
  * `approval-cards.ts`'s private-request copy, the background's `strk20Review.*` summary lines and
  * the notice lines of `privacy-blocker.ts`; the apps fill `{count}`, `{token}`, `{origin}`,
  * `{label}`, `{nonce}` and `{address}`. Settings › Shadow accounts reads `shadow-accounts-copy.ts`'s
- * `privacy.shadow.*` strings; the apps fill `{address}`.
+ * `privacy.shadow.*` strings and its sweep review the background's `strk20Review.*` lines; the apps
+ * fill `{address}`, `{nonces}`, `{nonce}`, `{origin}`, `{tokens}`, `{fee}`, `{amount}` and `{token}`.
  */
 import { insightMessages } from "@bramble/permissions/insight-messages";
 import { strk20ReviewMessages } from "@bramble/privacy/review-messages";
@@ -24,6 +25,7 @@ import { privacyMessages } from "../../packages/presentation/wallet-ui/src/i18n/
 import { reviewApprovalMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-approvals";
 import { reviewDetailMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-details";
 import { reviewSignMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-sign";
+import { reviewStepsAccountMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/review-steps-account";
 import { settingsMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/settings";
 import { shellMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/shell";
 import { shellScreenMessages } from "../../packages/presentation/wallet-ui/src/i18n/messages/shell-screens";
@@ -99,8 +101,18 @@ const strk20Copy = (): Readonly<Record<string, string>> => {
     strk20RequestFailedNotice: PRIVATE_REQUEST_FAILED_NOTICE,
     strk20ServicesUnavailableNotice: PRIVATE_SERVICES_UNAVAILABLE_NOTICE,
     strk20ShadowAction: approvals["approval.shadow.action"],
+    strk20FeeRaw: review["strk20Review.fee.raw"],
+    strk20PlanRelay: review["strk20Review.plan.relay"],
     strk20ShadowAnonymizer: review["strk20Review.shadow.anonymizer"],
     strk20ShadowCommitment: review["strk20Review.shadowShare.commitment"],
+    strk20ShadowControl: review["strk20Review.shadow.control"],
+    strk20ShadowCollectsAllTo: review["strk20Review.shadow.collectsAllTo"],
+    strk20ShadowRunsMany: review["strk20Review.shadow.runsMany"],
+    strk20ShadowRunsOne: review["strk20Review.shadow.runsOne"],
+    strk20ShadowSettles: review["strk20Review.shadow.settles"],
+    strk20ShadowSettlesNothing: review["strk20Review.shadow.settlesNothing"],
+    strk20ShadowSettlesTo: review["strk20Review.shadow.settlesTo"],
+    strk20ShadowSweep: review["strk20Review.shadow.sweep"],
     strk20ShadowHint: approvals["approval.shadow.hint"],
     strk20ShadowLabel: review["strk20Review.shadowShare.label"],
     strk20ShadowNonce: review["strk20Review.shadowShare.nonce"],
@@ -110,13 +122,21 @@ const strk20Copy = (): Readonly<Record<string, string>> => {
   };
 };
 
-/** Settings › Shadow accounts (`shadow-accounts-copy.ts`): title, empty state, other-anonymizer line. */
+/** Settings › Shadow accounts (`shadow-accounts-copy.ts`): the list, Check balances and Sweep. */
 const shadowAccountsCopy = (): Readonly<Record<string, string>> => {
   const privacy = privacyMessages.en;
   return {
+    shadowAccountsCheck: privacy["privacy.shadow.check"],
+    shadowAccountsConfirmSweep: reviewStepsAccountMessages.en["review.privacy.confirmSweep"],
     shadowAccountsEmpty: privacy["privacy.shadow.empty"],
+    shadowAccountsNothingHeld: privacy["privacy.shadow.nothingHeld"],
     shadowAccountsOtherAnonymizer: privacy["privacy.shadow.otherAnonymizer"],
+    shadowAccountsReadReason: privacy["privacy.shadow.readReason"],
+    shadowAccountsSweep: privacy["privacy.shadow.sweep"],
+    shadowAccountsSweepSent: privacy["privacy.shadow.sweepSent"],
     shadowAccountsTitle: privacy["privacy.shadow.title"],
+    shadowAccountsUndeployed: privacy["privacy.shadow.undeployed"],
+    shadowAccountsUnlisted: privacy["privacy.shadow.unlisted"],
   };
 };
 

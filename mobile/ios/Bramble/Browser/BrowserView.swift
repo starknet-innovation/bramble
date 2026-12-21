@@ -135,6 +135,9 @@ struct BrowserView: View {
 
         case .strk20Register, .strk20Balances, .strk20ShadowCommitment, .strk20Invoke:
             DappStrk20Sheet(card: card, bridge: bridge, leave: back)
+
+        case let .strk20Notice(kind):
+            DappStrk20NoticeSheet(card: card, kind: kind, bridge: bridge)
         }
     }
 

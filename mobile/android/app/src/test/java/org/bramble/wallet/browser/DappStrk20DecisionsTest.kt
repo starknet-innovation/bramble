@@ -32,7 +32,14 @@ class DappStrk20DecisionsTest {
             "https://app.example.com",
             false,
             emptyList(),
-            DappCard.Strk20Invoke("acct", "0x1", NetworkId.MAINNET, listOf("Pool call to 0x2 with calldata []"), false),
+            DappCard.Strk20Invoke(
+                "acct",
+                "0x1",
+                NetworkId.MAINNET,
+                listOf("Pool call to 0x2 with calldata []"),
+                false,
+                null,
+            ),
         )
     private val fee = Strk20InvokeFee("0x3", "0x4", "5", 0uL)
 

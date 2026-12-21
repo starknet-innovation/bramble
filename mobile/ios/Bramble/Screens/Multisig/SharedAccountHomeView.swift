@@ -2,8 +2,9 @@ import BrambleCore
 import SwiftUI
 
 /// `multisig-home` (`journeys/multisig/multisig-portfolio.ts`): the shared account's actions and
-/// notes, then Tokens and Transactions. Transactions lists the open signing intents and imports
-/// one; "Co-signer updates" syncs gift wraps and imports every trusted package they carry.
+/// notes, then Tokens and Transactions. Tokens ends with the private-balance section; Transactions
+/// lists the open signing intents and imports one; "Co-signer updates" syncs gift wraps and imports
+/// every trusted package they carry, a co-owner's viewing key among them.
 struct SharedAccountHomeView: View {
     @Environment(WalletStore.self) private var store
     @Environment(\.skin) private var skin
@@ -22,6 +23,8 @@ struct SharedAccountHomeView: View {
     @State private var intents: [MultisigIntent] = []
     /// False until the first read, so the empty line never shows ahead of the list.
     @State private var intentsLoaded = false
+    /// The private-balance section's model, made on first appear.
+    @State private var strk20: MultisigStrk20Key?
 
     enum Tab: Hashable { case tokens, intents }
 
@@ -77,6 +80,14 @@ struct SharedAccountHomeView: View {
                 balancesAvailable = fetched != nil
             }
         }
+        .task {
+            let model = strk20 ?? store.coordination.strk20Key(id)
+            strk20 = model
+            // A proposed private intent opens its card, as a proposed transfer does.
+            model.actions.onProposed = { open(.intent(multisigId: id, intentId: $0)) }
+            await model.load()
+        }
+        .onDisappear { strk20?.cancel() }
     }
 
     private func actions(_ record: MultisigRecord) -> some View {
@@ -121,6 +132,17 @@ struct SharedAccountHomeView: View {
         + "so it can watch this account but cannot propose actions."
 
     @ViewBuilder private var tokens: some View {
+        publicTokens
+        if let strk20, let record {
+            MultisigStrk20Section(
+                model: strk20,
+                network: store.networkInfo,
+                address: record.address
+            )
+        }
+    }
+
+    @ViewBuilder private var publicTokens: some View {
         if balancesAvailable {
             MenuGroup {
                 ForEach(store.networkInfo.tokens, id: \.address) { token in
@@ -212,6 +234,8 @@ struct SharedAccountHomeView: View {
                     MultisigSetupCopy.syncUpdatedMany.replacingOccurrences(of: "{count}", with: "\(outcome.imported)")
                 }
                 await loadIntents()
+                // A sync may have stored a co-owner's viewing key, or a conflict mark.
+                await strk20?.load()
             } catch CoreError.Locked {
                 syncFailed = true
                 syncResult = "The wallet is locked"

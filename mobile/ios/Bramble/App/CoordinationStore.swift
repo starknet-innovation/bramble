@@ -11,7 +11,7 @@ final class CoordinationStore {
     @ObservationIgnored unowned let wallet: WalletStore
     @ObservationIgnored private var syncTask: Task<CoordinationSyncOutcome, Error>?
     /// A publish in flight (`share`); a lock cancels it, closing its sockets.
-    @ObservationIgnored private var publishTask: Task<NostrShareOutcome, Error>?
+    @ObservationIgnored var publishTask: Task<NostrShareOutcome, Error>?
     /// Bumped on lock; a core call that finishes after it must not write public state back.
     @ObservationIgnored private var generation = 0
     /// Shared accounts with a silent refresh in flight (`refreshShared`).
@@ -43,7 +43,7 @@ final class CoordinationStore {
         return RpcTransports.launch
     }
 
-    private var relays: RelayTransport {
+    var relays: RelayTransport {
         #if DEBUG
         if UserDefaults.standard.bool(forKey: "BrambleStubRelay") {
             let events = ProcessInfo.processInfo.environment["BRAMBLE_STUB_RELAY_EVENTS"]
@@ -298,7 +298,7 @@ final class CoordinationStore {
     }
 
     /// The extension's copy when no endpoint could read the multisig's authority.
-    private static let authorityUnverified =
+    static let authorityUnverified =
         "Argent multisig authority could not be verified. Check the network and retry"
 
     /// A refusal carrying the extension's user-facing copy.

@@ -32,14 +32,18 @@ its default port, no credentials, query, fragment or `..`);
 the sponsor route is a sibling of the gateway directory, and neither body carries the viewing key.
 The answer goes back through `answer_sponsor_quote` with the wall-clock Unix ms, the only wall
 time the flow reads. Any failure, refusal or late answer is the core's self-paid route, decided
-before review. The terminal steps the apps have no screen for (`Held` and `CallSetProved`,
-multisig) end the session as `Strk20ProofError.Refused`.
+before review. The multisig terminal steps (`Held` and `CallSetProved`) end only
+`callSet`, the multisig driver ([multisig-privacy.md](multisig-privacy.md) §12); anywhere else they are `Strk20ProofError.Refused`.
 
-**DEBUG capability switch.** `PrivacyWrites` reads `privacy_capabilities()`; a DEBUG build started
-with `-BrambleStrk20Writes` (iOS) or the boolean extra `BrambleStrk20Writes` (Android,
-`adb shell am start … --ez BrambleStrk20Writes true`) turns every write on (`can_register`,
-`can_shield`, `can_send_privately`, `can_unshield`), so the journeys can be exercised before the
-core does. Release builds ignore it.
+**DEBUG capability switch.** The core enforces the STRK20 capabilities at every write entry
+(wallet-core #361), so the apps gate on the app core's `strk20_capabilities()`, not the shipped
+`privacy_capabilities()`, and screen and core always agree. `PrivacyWrites` holds the app's core
+(set once it is opened); a DEBUG build started with `-BrambleStrk20Writes` (iOS) or the boolean
+extra `BrambleStrk20Writes` (Android, `adb shell am start … --ez BrambleStrk20Writes true`) calls
+`debug_set_privacy_capabilities` on it with every write on (`can_register`, `can_shield`,
+`can_send_privately`, `can_unshield`), so the journeys can be exercised before the core ships
+them. A release core refuses the call and changes nothing; a test that drives a write on its own
+core turns them on the same way.
 
 **Offline fixture.** `FixturePrivacyTransport` (iOS, `-BramblePrivacyFixture unregistered|registered`)
 and `androidTest/Strk20Node.kt` answer a proof session up to its review: the proving-block and
@@ -226,13 +230,14 @@ an invoke execute is in flight nothing can close the card until it settles. A st
 network, or a relay outside the gateway, is refused. The core keeps the order (scope before
 disclosure); the host does not reorder it.
 
-Gating: a card that needs a write the build does not offer (`privacy_capabilities()` and, in
-DEBUG, `BrambleStrk20Writes`) is still declined on arrival: activation needs `canRegister`, a
+Gating: a card that needs a write the build does not offer (the core's `strk20_capabilities()`,
+which `BrambleStrk20Writes` turns on in DEBUG) is still declined on arrival: activation needs `canRegister`, a
 private transaction `canSendPrivately`. Balances and the commitment are always shown. Ledger and
-multisig accounts are refused by the core as before. Two close-only notices use the extension's
-words: no anonymizer on this network (a commitment, or a shadow-account invoke, off mainnet) and
-the record limit (128 shadow scopes, the account has not recorded this site and label). Close
-answers the page with the user-rejected error (113), where the extension uses 114/163. Failure
+multisig accounts are refused by the core as before. The core (v0.20.0) holds a shadow request it
+can tell will fail on a close-only notice card (`DappCard.strk20Notice`) instead of its review:
+no anonymizer on this network (a commitment, or a shadow-account invoke, off mainnet) or the
+record limit (the vault would refuse the scope). The apps show the extension's line for it and
+Close; Close answers the page with the core's refusal (163, as the extension), expiry with 113. Failure
 shows "Couldn't prepare this private request."; an outcome no check can confirm shows the
 status-unknown line. Copy is generated from the extension's `strk20ReviewMessages` and
 privacy-blocker notices (`scripts/mobile-assets/dapp-copy.ts`).
@@ -252,10 +257,55 @@ under another anonymizer (`current == false`) stays listed in muted text with th
 any STRK20 write is on (the "Unlock private transactions" gate). A failed read shows the
 extension's "Couldn't load shadow accounts." line. The origins reveal which sites the person used
 privately, so neither screen logs or reports them. Copy is the extension's `privacy.shadow.*`
-(`scripts/mobile-assets/dapp-copy.ts`). Not yet: the extension's "Check balances" and per-account
-Sweep, which need core exports; B1's site card still leaves out the extension's
-`strk20Review.shadow.control` line, because it points at a Sweep this screen does not have yet.
+(`scripts/mobile-assets/dapp-copy.ts`).
+
+Under the title, the extension's reason line says balances are read only on request. Each scope
+under the current anonymizer has **Check balances** (`prepare_strk20_shadow_balances` →
+`Strk20ShadowBalanceRead`, `ShadowBalances` in `Privacy/Strk20Sweep.swift` and
+`privacy/Strk20Sweep.kt`): the host waits each `Read` step's `delayMs`, posts its requests on
+the active network's `RpcEndpoint` (a failed one left out) and answers with the replies; the core
+builds every body and judges every reply. The first request carries the scope's partial
+commitment, so the node can link these addresses, which is why it waits for the tap. The answer
+lists each shadow account as `#nonce`, "Not deployed" where it is not, its address, and its tracked
+balances or "No tracked tokens", then any recorded nonce the anonymizer cannot list ("Not listable
+through the anonymizer: #…"). A refusal is its friendly line. A scope under another anonymizer has
+no control.
+
+An account holding a tracked token has **Sweep** while the core can send privately
+(`strk20_capabilities().can_send_privately`). It opens `prepare_strk20_shadow_sweep` →
+`Strk20ShadowSweep` (`Strk20Sweep`), relayed by `Strk20ProofDriver.sweep` under the private
+send's terms: the shadow read and private-balance read on the proof's endpoint, the relay quote and
+execute only inside the gateway, the execute posted once where cancellation cannot reach it. The
+review shows the extension's four sentences (`strk20Review.shadow.sweep`, `.anonymizer`,
+`.settles`, `strk20Review.plan.relay`, generated; the fee in the fee token's own units, or the raw
+amount and address for an unknown token), then "Confirm sweep". Leaving before Confirm cancels the
+sweep; after it the run outlives the screen, the settle poll and a balance refresh follow the
+relay's hash, and an outcome no check can confirm shows the status-unknown line with View activity
+(the journal stays active until it settles, or "Unlock private transactions" › "Unlock anyway").
+Refusals use `FriendlyError` (the extension's shadow strings: no record, other anonymizer, holds no
+tracked token, batch rule, preparation failed). Mainnet only, as the core refuses another
+network, a Ledger or a multisig account.
+
+**B1's private-invoke card under a shadow invoke** (wallet-core #364's `Strk20ShadowInvokeReview`,
+built in Rust from the validated request, never site text): after the core's action lines it adds
+the extension's `shadowInvokeSummaries` sentences, generated as `strk20Shadow*`: "Runs {count}
+call(s) through your shadow account #{nonce} for {origin}", the anonymizer, one settlement line per
+recipient (own: "Settles … back into private notes"; anyone else: "Settles … into a private note
+for 0x…", plus "This shadow account's whole … balance goes to 0x…" under `collect: all`; none:
+"Nothing settles back into private notes"), then the control line. An untracked token reads as its
+short address, as the extension's `addressLabel`. Departure: the extension shows these sentences
+in place of the shadow invoke's own label; mobile keeps the core's action line, which lists the
+calls. Tests: `DappStrk20Tests` (iOS) and `DappStrk20CardsTest` (JVM), over wallet-core's own
+notice-test batch.
 
 Tests: `ShadowAccountsTests` (iOS: the row's gate, the nonce and other-anonymizer lines, a
 commitment approved through a real core over the offline privacy fixture, listed for its account
-only) and `ShadowAccountsTest` (JVM: the gate and the lines).
+only), `ShadowSweepTests` (iOS, real core over `extension-strk20-shadow-ops.jsonl` through
+`ShadowNode`: the read's requests and listed accounts as the extension's, the list's lines, an
+unrecorded scope refused before any read, the review sentences, a sweep to its review, and the
+gate, holds-no-tracked-token and outside-the-scan refusals), `ShadowAccountsTest` and
+`ShadowSweepTest` (JVM: the gate, the lines and the review sentences against the fixture).
+
+## 12. Argent multisig privacy
+
+Moved to [multisig-privacy.md](multisig-privacy.md).

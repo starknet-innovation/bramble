@@ -71,6 +71,34 @@ actor Strk20ProofDriver {
         }
     }
 
+    /// Runs a multisig registration or shield (`Strk20CallSetPreparation`) to `held` (the CallSet
+    /// the co-owners sign first) or, once resumed with their signatures, `callSetProved` (the
+    /// proof, kept by the core on this device). Any other terminal step is refused. Throws the
+    /// core's refusal; cancelling the task, or any failure, cancels the preparation.
+    func callSet(_ session: Strk20CallSetPreparationProtocol) async throws -> Strk20ProofStep {
+        var reply = PrivacyReply.start(nowMs: clock.monotonicMs())
+        do {
+            while true {
+                try Task.checkCancellation()
+                let step = try session.advance(reply: reply)
+                switch step {
+                case .held, .callSetProved:
+                    return step
+
+                case .review, .shieldReview, .sponsoredShieldReview:
+                    throw Strk20ProofError.Refused
+
+                default:
+                    guard let next = try await answer(step) else { throw Strk20ProofError.Refused }
+                    reply = next
+                }
+            }
+        } catch {
+            session.cancel()
+            throw error
+        }
+    }
+
     /// Relays a private send or unshield (`Strk20SpendSession`) from `first` until it needs the
     /// person (`review`) or ends (`submitted`, `outcomeUnknown`). Relay bodies go only inside the
     /// gateway, like a proof body, and are wiped; `relayExecute` is posted once and never retried,
@@ -79,7 +107,38 @@ actor Strk20ProofDriver {
     /// A throw cancels the session; if that abandons a dispatched write, the result is
     /// `outcomeUnknown`, never a refusal.
     func spend(_ session: Strk20SpendSessionProtocol, from first: Strk20SpendStep) async throws -> Strk20SpendStep {
+        try await relay(from: first, advance: session.advance) { _ in session.cancel() }
+    }
+
+    /// A multisig's proved send or unshield (`Strk20RelaySubmission`), relayed as `spend` relays its
+    /// last leg: the window reads on `endpoint`, then `relayExecute` once. The submission has no
+    /// cancel; a throw after its write was handed off is `outcomeUnknown`.
+    func submit(_ submission: Strk20RelaySubmissionProtocol) async throws -> Strk20SpendStep {
+        let first = try submission.advance(reply: .start(nowMs: clock.monotonicMs()))
+        return try await relay(from: first, advance: submission.advance) { posted in posted }
+    }
+
+    /// Checks a held relay proof's window (`Strk20ProofRefresh`): true while it can still be sent.
+    /// Throws the core's `heldProofExpired` once it was forgotten.
+    func refresh(_ check: Strk20ProofRefreshProtocol) async throws -> Bool {
+        var step = try check.advance(reply: .start(nowMs: clock.monotonicMs()))
+        while let current = step {
+            try Task.checkCancellation()
+            guard let reply = try await answer(current) else { throw Strk20ProofError.Refused }
+            step = try check.advance(reply: reply)
+        }
+        return true
+    }
+
+    /// The relay loop from `first`. On a throw, `abandoned` is told whether the write was posted and
+    /// answers whether that leaves its outcome unknown.
+    private func relay(
+        from first: Strk20SpendStep,
+        advance: (PrivacyReply) throws -> Strk20SpendStep,
+        abandoned: (_ posted: Bool) -> Bool
+    ) async throws -> Strk20SpendStep {
         var step = first
+        var posted = false
         do {
             while true {
                 let reply: PrivacyReply
@@ -107,17 +166,73 @@ actor Strk20ProofDriver {
                 case let .relayExecute(id, url, body, deadlineMs, maxResponseBytes):
                     // Handed off: an unstructured task does not inherit cancellation, so the write
                     // is never aborted and its reply always reaches the core, which settles it.
+                    posted = true
                     reply = await Task {
                         await self.post(id: id, url: url, body: body, deadline: deadlineMs, maxBytes: maxResponseBytes)
                     }.value
                 }
-                step = try session.advance(reply: reply)
+                step = try advance(reply)
             }
         } catch {
             // A cancel that abandons a dispatched relay write is an unknown outcome, never a refusal.
-            if session.cancel() { return .outcomeUnknown }
+            if abandoned(posted) { return .outcomeUnknown }
             throw error
         }
+    }
+
+    /// Relays a shadow account sweep (`Strk20ShadowSweep`) from `first` until it needs the person
+    /// (`review`) or ends, under `spend`'s terms: the shadow read and the private-balance read on
+    /// `endpoint`, relay bodies only inside the gateway, `relayExecute` posted once in a task
+    /// cancellation cannot reach. A throw cancels the sweep; one that abandons a dispatched write
+    /// is `outcomeUnknown`, never a refusal.
+    func sweep(_ sweep: Strk20ShadowSweepProtocol, from first: Strk20ShadowSweepStep) async throws
+        -> Strk20ShadowSweepStep {
+        var step = first
+        do {
+            while true {
+                let reply: PrivacyReply
+                switch step {
+                case .review, .submitted, .outcomeUnknown, .failed:
+                    return step
+
+                case let .shadowRead(requests, delayMs):
+                    try Task.checkCancellation()
+                    let replies = try await ShadowBalances.send(requests, delayMs: delayMs, endpoint: endpoint)
+                    step = try sweep.answerShadowRead(responses: replies)
+                    continue
+
+                case let .balanceRead(read, deadlineMs):
+                    try Task.checkCancellation()
+                    reply = try await answer(read, deadline: deadlineMs)
+
+                case let .prepare(proof):
+                    try Task.checkCancellation()
+                    guard let next = try await answer(proof) else { throw Strk20ProofError.Refused }
+                    reply = next
+
+                case let .relayQuote(request):
+                    try Task.checkCancellation()
+                    reply = await relay(request)
+
+                case let .relayExecute(request):
+                    reply = await Task { await self.relay(request) }.value
+                }
+                step = try sweep.advance(reply: reply)
+            }
+        } catch {
+            if sweep.cancel() { return .outcomeUnknown }
+            throw error
+        }
+    }
+
+    private func relay(_ request: Strk20RelayRequest) async -> PrivacyReply {
+        await post(
+            id: request.id,
+            url: request.url,
+            body: request.body,
+            deadline: request.deadlineMs,
+            maxBytes: request.maxResponseBytes
+        )
     }
 
     /// Relays a confirmed sponsored shield from `first` (`plan.advance(.confirm)`) until it ends
@@ -199,7 +314,7 @@ actor Strk20ProofDriver {
             return nil
 
         case .held, .callSetProved:
-            // Multisig outcomes have no screen here: fail closed.
+            // A multisig outcome ends only `callSet`; anywhere else, fail closed.
             throw Strk20ProofError.Refused
         }
     }

@@ -108,7 +108,7 @@ final class AccountVisibilityTests: XCTestCase {
     }
 
     func testEveryKeptReasonHasItsOwnLine() {
-        let reasons: [UnusableReason] = [.ledger, .importedPhrase, .otherNetwork, .notDerivedHere]
+        let reasons: [UnusableReason] = [.ledger, .importedPhrase, .otherNetwork, .notDerivedHere, .quantumProtected]
         let lines = reasons.map { reason in
             unusableReasonText(UnusableAccount(
                 id: "SN_DEVNET:0x1",

@@ -135,11 +135,17 @@ targets:
         buildPhase: resources
       - path: ../core/tests/fixtures/extension-address-import.jsonl
         buildPhase: resources
+      # The shadow account balance read and sweep's scripted node (ShadowSweepTests).
+      - path: ../core/tests/fixtures/extension-strk20-shadow-ops.jsonl
+        buildPhase: resources
     dependencies:
       # Hosted in the app so `@testable import Bramble` reaches the Keychain, clock and copy code,
       # and the host-side account code (Clipboard, the discovery driver, routing).
       - target: Bramble
+      # Not linked: the host app already carries this static library, and a second copy makes the
+      # app's `as? CoreError` miss errors thrown through the tests' copy.
       - target: BrambleCore
+        link: false
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: org.bramble.wallet.tests

@@ -216,8 +216,8 @@ dependencies = [
 
 [[package]]
 name = "bramble-core"
-version = "0.19.0"
-source = "git+https://github.com/starknet-innovation/wallet-core?tag=v0.19.0#7befddf346ac42bc135c04e30e1d84406cc25119"
+version = "0.21.0"
+source = "git+https://github.com/starknet-innovation/wallet-core?tag=v0.21.0#b618770e2b707bab70c002ee1f7aa149dd685864"
 dependencies = [
  "bip39",
  "serde",
@@ -1863,8 +1863,8 @@ dependencies = [
 
 [[package]]
 name = "starknet-wallet-core"
-version = "0.19.0"
-source = "git+https://github.com/starknet-innovation/wallet-core?tag=v0.19.0#7befddf346ac42bc135c04e30e1d84406cc25119"
+version = "0.21.0"
+source = "git+https://github.com/starknet-innovation/wallet-core?tag=v0.21.0#b618770e2b707bab70c002ee1f7aa149dd685864"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
