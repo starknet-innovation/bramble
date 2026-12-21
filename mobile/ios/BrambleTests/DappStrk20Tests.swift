@@ -50,7 +50,7 @@ final class DappStrk20Tests: XCTestCase {
             "Share a private shadow account commitment for \(origin)",
             "Site-chosen scope label Market",
             "Nonce 0x7",
-            "Shadow account anonymizer 0xabc"
+            "Shadow account anonymizer 0x0000000000000000000000000000000000000000000000000000000000000abc"
         ])
         XCTAssertEqual(copy.action, "Share commitment")
         // A site label is never read as a placeholder.
@@ -77,7 +77,7 @@ final class DappStrk20Tests: XCTestCase {
         XCTAssertEqual(try lines([line], shadow: facts), [
             line,
             "Runs 0 calls through your shadow account #1 for \(origin)",
-            "Shadow account anonymizer 0xabc",
+            "Shadow account anonymizer 0x0000000000000000000000000000000000000000000000000000000000000abc",
             "Nothing settles back into private notes",
             DappCopy.strk20ShadowControl
         ])
@@ -110,7 +110,7 @@ final class DappStrk20Tests: XCTestCase {
         )
         XCTAssertEqual(DappStrk20Cards.shadowLines(review), [
             "Runs 1 call through your shadow account #16 for \(origin)",
-            "Shadow account anonymizer 0xabc",
+            "Shadow account anonymizer 0x0000000000000000000000000000000000000000000000000000000000000abc",
             "Settles STRK back into private notes",
             "Settles ETH, 0x0000…0777 into a private note for 0x0000…0999",
             "This shadow account's whole ETH, 0x0000…0777 balance goes to 0x0000…0999",

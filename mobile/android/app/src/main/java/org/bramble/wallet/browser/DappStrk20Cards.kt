@@ -5,6 +5,7 @@ import org.bramble.core.PrivacyCapabilities
 import org.bramble.core.Strk20CollectPolicy
 import org.bramble.core.Strk20NoticeKind
 import org.bramble.core.Strk20ShadowInvokeReview
+import org.bramble.wallet.coordination.MultisigStrk20CardText
 import org.bramble.wallet.ui.shortAddress
 
 private const val COUNT = "{count}"
@@ -102,7 +103,7 @@ internal fun strk20Copy(
                     DappCopy.strk20ShadowCommitment.replace("{origin}", origin),
                     DappCopy.strk20ShadowLabel.replace("{label}", kind.label),
                     kind.nonce?.let { DappCopy.strk20ShadowNonce.replace("{nonce}", it) },
-                    DappCopy.strk20ShadowAnonymizer.replace("{address}", kind.anonymizer),
+                    strk20AnonymizerLine(kind.anonymizer),
                 ),
                 DappCopy.strk20ShadowHint,
                 DappCopy.strk20DisclosureConstraints,
@@ -144,25 +145,32 @@ internal fun strk20ShadowLines(
             .replace("{nonce}", "${review.nonce}")
             .replace("{origin}", review.origin)
     val settles =
-        review.settlements.ifEmpty { null }?.flatMap { settlement ->
-            val tokens = settlement.tokens.joinToString(", ") { it.symbol ?: short(it.address) }
-            val to = { template: String ->
-                template.replace("{tokens}", tokens).replace("{recipient}", short(settlement.recipient))
-            }
-            when {
-                settlement.own -> {
-                    listOf(DappCopy.strk20ShadowSettles.replace("{tokens}", tokens))
+        if (review.settlements.isEmpty()) {
+            listOf(DappCopy.strk20ShadowSettlesNothing)
+        } else {
+            review.settlements.flatMap { settlement ->
+                val tokens = settlement.tokens.joinToString(", ") { it.symbol ?: short(it.address) }
+                val to = { template: String ->
+                    template.replace("{tokens}", tokens).replace("{recipient}", short(settlement.recipient))
                 }
+                when {
+                    settlement.own -> {
+                        listOf(DappCopy.strk20ShadowSettles.replace("{tokens}", tokens))
+                    }
 
-                review.collect is Strk20CollectPolicy.All -> {
-                    listOf(to(DappCopy.strk20ShadowSettlesTo), to(DappCopy.strk20ShadowCollectsAllTo))
-                }
+                    review.collect is Strk20CollectPolicy.All -> {
+                        listOf(to(DappCopy.strk20ShadowSettlesTo), to(DappCopy.strk20ShadowCollectsAllTo))
+                    }
 
-                else -> {
-                    listOf(to(DappCopy.strk20ShadowSettlesTo))
+                    else -> {
+                        listOf(to(DappCopy.strk20ShadowSettlesTo))
+                    }
                 }
             }
-        } ?: listOf(DappCopy.strk20ShadowSettlesNothing)
-    val anonymizer = DappCopy.strk20ShadowAnonymizer.replace("{address}", review.anonymizer)
-    return listOf(runs, anonymizer) + settles + DappCopy.strk20ShadowControl
+        }
+    return listOf(runs, strk20AnonymizerLine(review.anonymizer)) + settles + DappCopy.strk20ShadowControl
 }
+
+/** The anonymizer line, its address at full width as the extension's `addressText` writes it. */
+internal fun strk20AnonymizerLine(address: String): String =
+    DappCopy.strk20ShadowAnonymizer.replace("{address}", MultisigStrk20CardText.padded(address))

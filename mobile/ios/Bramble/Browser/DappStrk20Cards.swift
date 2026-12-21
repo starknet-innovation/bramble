@@ -104,7 +104,7 @@ enum DappStrk20Cards {
                 DappCopy.strk20ShadowCommitment.replacingOccurrences(of: "{origin}", with: origin),
                 DappCopy.strk20ShadowLabel.replacingOccurrences(of: "{label}", with: label),
                 nonce.map { DappCopy.strk20ShadowNonce.replacingOccurrences(of: "{nonce}", with: $0) },
-                DappCopy.strk20ShadowAnonymizer.replacingOccurrences(of: "{address}", with: anonymizer)
+                anonymizerLine(anonymizer)
             ].compactMap(\.self)
             return Strk20CardCopy(
                 title: DappCopy.strk20ShadowTitle,
@@ -153,7 +153,13 @@ enum DappStrk20Cards {
                 let all = review.collect == .all ? [named(DappCopy.strk20ShadowCollectsAllTo)] : []
                 return [named(DappCopy.strk20ShadowSettlesTo)] + all
             }
-        let anonymizer = DappCopy.strk20ShadowAnonymizer.replacingOccurrences(of: "{address}", with: review.anonymizer)
-        return [runs, anonymizer] + settles + [DappCopy.strk20ShadowControl]
+        return [runs, anonymizerLine(review.anonymizer)] + settles + [DappCopy.strk20ShadowControl]
+    }
+
+    /// The anonymizer line, its address at full width as the extension's `addressText` writes it.
+    static func anonymizerLine(_ address: String) -> String {
+        DappCopy.strk20ShadowAnonymizer.replacingOccurrences(
+            of: "{address}", with: MultisigStrk20CardText.padded(address)
+        )
     }
 }
