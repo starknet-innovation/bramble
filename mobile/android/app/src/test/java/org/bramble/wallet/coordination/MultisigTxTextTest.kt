@@ -256,6 +256,18 @@ class MultisigTxTextTest {
             "This may already have been sent by another signer. Press again to send it anyway.",
             MultisigTxText.failure(MultisigTxFailure.RESEND_UNCONFIRMED),
         )
+        assertEquals(
+            "The wallet is locked or unavailable. Unlock it and try again.",
+            MultisigTxText.failure(MultisigTxFailure.LOCKED),
+        )
+        assertEquals(
+            "This transaction could not be saved for the signers.",
+            MultisigTxText.failure(MultisigTxFailure.NOT_STORED),
+        )
+        assertEquals(
+            "The network refused this version: the fee rose above what was signed.",
+            MultisigTxText.failure(MultisigTxFailure.FEE_EXPIRED),
+        )
         assertEquals(SendCopy.failureIndeterminate, MultisigTxText.failure(MultisigTxFailure.SUBMISSION_INDETERMINATE))
         assertEquals(SendCopy.failureDefault, MultisigTxText.failure(MultisigTxFailure.NODE_ERROR))
     }
