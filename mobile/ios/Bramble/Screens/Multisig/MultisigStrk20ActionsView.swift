@@ -147,11 +147,10 @@ struct MultisigStrk20ActionsView: View {
             }
             // A co-owner signs only what the card shows; without its action and change lines there is
             // nothing to read.
-            if canWrite {
-                let action = MultisigStrk20CardText.action(card, tokens: tokens, address: address)
-                let change = MultisigStrk20CardText.change(card, tokens: tokens)
-                cardControl(card, reviewed: action != nil && !change.contains(nil))
-            }
+            // Discard only forgets this device's copy, so it stays when the write controls are withheld.
+            let action = MultisigStrk20CardText.action(card, tokens: tokens, address: address)
+            let change = MultisigStrk20CardText.change(card, tokens: tokens)
+            cardControl(card, writes: canWrite, reviewed: action != nil && !change.contains(nil))
         }
         .padding(BrambleSpace.md)
         .background(skin.sunken, in: RoundedRectangle(cornerRadius: BrambleRadius.md, style: .continuous))
@@ -186,10 +185,12 @@ struct MultisigStrk20ActionsView: View {
     }
 
     @ViewBuilder
-    private func cardControl(_ card: Strk20CallSetReview, reviewed: Bool) -> some View {
+    private func cardControl(_ card: Strk20CallSetReview, writes: Bool, reviewed: Bool) -> some View {
         let busy = model.busy == .card(card.id)
         HStack(spacing: BrambleSpace.sm) {
-            if MultisigStrk20Actions.continues(card, live: model.live) {
+            if !writes {
+                EmptyView()
+            } else if MultisigStrk20Actions.continues(card, live: model.live) {
                 PillButton(MultisigSetupCopy.strk20Continue, kind: .secondary, busy: busy, small: true) {
                     model.resume(card)
                 }
@@ -207,7 +208,7 @@ struct MultisigStrk20ActionsView: View {
                 }
             }
             // ponytail: Refresh only for a relay; an account proof's expiry (wallet-core #366) has no line yet.
-            if card.refresh, !card.submitted, MultisigStrk20Actions.relayed(card.kind) {
+            if writes, card.refresh, !card.submitted, MultisigStrk20Actions.relayed(card.kind) {
                 PillButton(MultisigSetupCopy.strk20Refresh, kind: .ghost, icon: .refresh, small: true) {
                     model.refresh(card)
                 }

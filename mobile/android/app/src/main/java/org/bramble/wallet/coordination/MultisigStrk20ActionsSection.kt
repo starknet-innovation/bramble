@@ -253,7 +253,8 @@ private fun Card(
         val reviewed =
             MultisigStrk20CardText.action(card, tokens, address) != null &&
                 null !in MultisigStrk20CardText.change(card, tokens)
-        if (strk20Writes(card, PrivacyWrites.capabilities, tokens)) CardControl(model, card, reviewed, scope)
+        // Discard only forgets this device's copy, so it stays when the write controls are withheld.
+        CardControl(model, card, strk20Writes(card, PrivacyWrites.capabilities, tokens), reviewed, scope)
     }
 }
 
@@ -261,6 +262,7 @@ private fun Card(
 private fun CardControl(
     model: MultisigStrk20Actions,
     card: Strk20CallSetReview,
+    writes: Boolean,
     reviewed: Boolean,
     scope: CoroutineScope,
 ) {
@@ -269,6 +271,10 @@ private fun CardControl(
     Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
         val control: Triple<String, BrambleIconName?, suspend () -> Unit>? =
             when {
+                !writes -> {
+                    null
+                }
+
                 strk20Continues(card, model.live) -> {
                     Triple(MultisigSetupCopy.strk20Continue, null) { model.resume(card) }
                 }
@@ -295,7 +301,7 @@ private fun CardControl(
             }
         }
         // ponytail: Refresh only for a relay; an account proof's expiry (wallet-core #366) has no line yet.
-        if (card.refresh && !card.submitted && strk20Relayed(card.kind)) {
+        if (writes && card.refresh && !card.submitted && strk20Relayed(card.kind)) {
             PillButton(
                 MultisigSetupCopy.strk20Refresh,
                 Modifier.weight(1f),
