@@ -2,6 +2,9 @@ import BrambleCore
 import SwiftUI
 
 /// The dapp card opens a core transfer plan. Only the fee review's Confirm can sign and submit it.
+/// A presented multisig's card (wallet-core `docs/dapp-host.md`) runs the same plan at threshold 1,
+/// signed by this wallet's member; above 1, approving stores the calls for the other signers and
+/// sends nothing.
 struct DappInvokeSheet: View {
     private enum Stage {
         case request, estimating, review, submitting, finished
@@ -24,6 +27,7 @@ struct DappInvokeSheet: View {
                 StatusLine(text: networkName(network))
                 Text(address).brambleText(BrambleTypeScale.mono, mono: true).textSelection(.enabled)
                 ForEach(Array(calls.enumerated()), id: \.offset) { _, call in StatusLine(text: call) }
+                if proposes { StatusLine(text: DappCopy.invokeProposal) }
                 ForEach(driver?.plan.riskFlags() ?? flags, id: \.self) { StatusLine(text: $0.message, tone: .danger) }
                 controls(accountId, network: network, blocked: flags.contains { $0.code == .addressPoisoning })
             }
@@ -36,14 +40,14 @@ struct DappInvokeSheet: View {
 
     @ViewBuilder
     private func controls(_ accountId: String, network: NetworkId, blocked: Bool) -> some View {
-        let canAct = armed && !card.blocked && !blocked && !store.busy && store.activeRecord?.id == accountId
+        let canAct = armed && !card.blocked && !blocked && !store.busy && presents(accountId)
         switch stage {
         case .request:
             if blocked { StatusLine(text: DappCopy.signWontSend, tone: .danger) }
             HStack(spacing: BrambleSpace.sm) {
                 PillButton(DappCopy.signDeny, kind: .secondary) { bridge.deny(card) }
-                PillButton(DappCopy.reviewFee, icon: .check) {
-                    if let account = store.activeRecord, account.id == accountId { start(account, network: network) }
+                PillButton(proposes ? DappCopy.invokeSaveForSigners : DappCopy.reviewFee, icon: .check) {
+                    if presents(accountId) { start(accountId, network: network) }
                 }
                 .disabled(!canAct)
             }
@@ -80,15 +84,47 @@ struct DappInvokeSheet: View {
         }
     }
 
-    private func start(_ account: AccountRecord, network: NetworkId) {
+    /// Above threshold 1 approving saves a proposal rather than sending.
+    private var proposes: Bool { (DappRequestSink.multisigThreshold(card.kind) ?? 0) > 1 }
+
+    /// Whether `accountId` is the account sites see now: the presented multisig for its card, else
+    /// the active account.
+    private func presents(_ accountId: String) -> Bool {
+        guard DappRequestSink.multisigThreshold(card.kind) != nil else { return store.activeRecord?.id == accountId }
+        return bridge.sink.presented == .multisig(accountId)
+    }
+
+    /// The account a plan signs with: the active one, or for a multisig this wallet's member (for
+    /// a Ledger member's device sheet; the core picks and checks the member itself).
+    private func signer(for accountId: String) -> AccountRecord? {
+        guard DappRequestSink.multisigThreshold(card.kind) != nil else { return store.activeRecord }
+        let members = store.coordination.multisigs.first { $0.id == accountId }?.localSignerAccountIds ?? []
+        return store.records.first { members.contains($0.id) }
+    }
+
+    private func start(_ accountId: String, network: NetworkId) {
         guard stage == .request else { return }
-        let feeBalance = store.portfolio.scope?.accountId == account.id ? store.balances["STRK"] : nil
+        let account = signer(for: accountId)
+        // ponytail: a multisig's STRK is not read here; nil is "unknown" to the core.
+        let feeBalance = store.portfolio.scope?.accountId == accountId ? store.balances["STRK"] : nil
         switch bridge.sink.invoke(card, feeBalance: feeBalance) {
         case let .settled(replies):
-            bridge.deliver(bridge.sink.finish(replies))
+            let settled = bridge.sink.finish(replies)
+            bridge.deliver(settled)
+            // A multisig's card stays up to show why (no member held, a refusal).
+            if bridge.sink.invoking?.id == card.id { finish(DappRequestSink.message(settled), failed: true) }
 
-        case .multisigRead, .multisigProposal:
-            // Only for a presented multisig's card, which the sink declines on arrival.
+        case let .multisigRead(read):
+            stage = .estimating
+            Task {
+                let proposed = await bridge.sink.propose(card, read: read, network: network)
+                bridge.deliver(proposed.settled)
+                finish(DappRequestSink.message(proposed.settled), failed: !proposed.saved)
+                await store.coordination.refresh()
+            }
+
+        case .multisigProposal:
+            // Only `propose` returns it.
             break
 
         case let .plan(plan):
@@ -106,7 +142,7 @@ struct DappInvokeSheet: View {
     }
 
     private func confirm(_ accountId: String) {
-        guard stage == .review, review?.canConfirm == true, store.activeRecord?.id == accountId else { return }
+        guard stage == .review, review?.canConfirm == true, presents(accountId) else { return }
         if bridge.sink.isBlockedSite(card.origin) {
             close()
         } else {
@@ -183,8 +219,12 @@ struct DappInvokeSheet: View {
     }
 
     private func showFailure(_ failure: SendFailure) {
-        failed = true
-        status = SendFailureText.message(failure)
+        finish(SendFailureText.message(failure), failed: true)
+    }
+
+    private func finish(_ message: String?, failed: Bool) {
+        self.failed = failed
+        status = message
         stage = .finished
     }
 

@@ -435,8 +435,8 @@ extension DappRequestSinkTests {
         XCTAssertTrue(sink.cards.isEmpty)
     }
 
-    /// A presented multisig's invoke has no screen yet: declined on arrival.
-    func testAMultisigInvokeCardIsDeclinedOnArrivalAndAPlainOneIsShown() {
+    /// A presented multisig's invoke card is shown like a vault account's (`DappMultisigTests`).
+    func testAMultisigInvokeCardIsShownOnArrival() {
         func invoke(_ threshold: UInt32?) -> DappCard {
             .invoke(
                 accountId: "a",
@@ -447,8 +447,8 @@ extension DappRequestSinkTests {
                 multisigThreshold: threshold
             )
         }
-        XCTAssertTrue(DappRequestSink.isUnshown(invoke(2)) { Self.writesOff })
-        XCTAssertTrue(DappRequestSink.isUnshown(invoke(1)) { Self.writesOff })
+        XCTAssertFalse(DappRequestSink.isUnshown(invoke(2)) { Self.writesOff })
+        XCTAssertFalse(DappRequestSink.isUnshown(invoke(1)) { Self.writesOff })
         XCTAssertFalse(DappRequestSink.isUnshown(invoke(nil)) { Self.writesOff })
     }
 }
