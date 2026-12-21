@@ -50,19 +50,14 @@ fun WalletStore.tokenDetailPrivacyFor(tokenAddress: String): TokenDetailPrivacy 
 fun TokenPrivacySection(
     store: WalletStore,
     tokenAddress: String,
-    journey: () -> Unit,
+    journey: (token: String?, unshield: Boolean) -> Unit,
     actions: @Composable () -> Unit = {},
 ) {
     val skin = LocalSkin.current
     val detail = store.tokenDetailPrivacyFor(tokenAddress)
     // Hands this token to the journey: its shield, or (spend) its unshield.
-    val handOff = { spend: Boolean ->
-        if (spend) store.openSpend(tokenAddress)
-        // A spend that cannot open (a token this network does not bundle) ends on the shield's
-        // blocker for the same token, never on a STRK shield.
-        if (!spend || store.spend == null) store.shieldToken = tokenAddress
-        journey()
-    }
+    val handOff = { spend: Boolean -> journey(tokenAddress, spend) }
+    val open = { journey(null, false) }
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
         DetailSummaryLine(store, detail.summary)
         // The token's own actions sit between its private line and the privacy action, as the
@@ -74,11 +69,11 @@ fun TokenPrivacySection(
             }
 
             DetailAction.SHIELD -> {
-                PillButton(PrivacyCopy.detailShield, icon = BrambleIconName.SHIELD, onClick = journey)
+                PillButton(PrivacyCopy.detailShield, icon = BrambleIconName.SHIELD, onClick = open)
             }
 
             DetailAction.GO_PRIVATE -> {
-                PillButton(PrivacyCopy.detailGoPrivate, icon = BrambleIconName.SHIELD, onClick = journey)
+                PillButton(PrivacyCopy.detailGoPrivate, icon = BrambleIconName.SHIELD, onClick = open)
             }
 
             DetailAction.SHIELD_FIRST -> {

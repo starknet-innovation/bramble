@@ -20,7 +20,7 @@ internal fun FlowScreen(
     val pop = app::pop
     when (key) {
         WalletKey.Receive -> {
-            ReceiveScreen(store, back = pop, openPrivacy = { app.push(WalletKey.Privacy) })
+            ReceiveScreen(store, back = pop, openPrivacy = { app.push(WalletKey.Privacy()) })
         }
 
         is WalletKey.Send -> {
@@ -62,7 +62,7 @@ internal fun FlowScreen(
             ExploreFlowScreen(key, store, app)
         }
 
-        WalletKey.Privacy, WalletKey.Deploy, is WalletKey.TokenDetail, WalletKey.Tokens, WalletKey.AddToken,
+        is WalletKey.Privacy, WalletKey.Deploy, is WalletKey.TokenDetail, WalletKey.Tokens, WalletKey.AddToken,
         WalletKey.DiscoverTokens,
         -> {
             PortfolioFlowScreen(key, store, app)
@@ -158,7 +158,7 @@ private fun PortfolioFlowScreen(
                 back = pop,
                 send = { app.push(WalletKey.Send(it)) },
                 swap = { app.push(WalletKey.Swap(it)) },
-                journey = { app.push(WalletKey.Privacy) },
+                journey = { token, unshield -> app.push(WalletKey.Privacy(token, unshield)) },
                 stake = { app.push(WalletKey.Staking) },
             )
         }
@@ -182,14 +182,18 @@ private fun PortfolioFlowScreen(
                 .DiscoverTokensScreen(store, back = pop)
         }
 
-        else -> {
+        is WalletKey.Privacy -> {
             org.bramble.wallet.privacy
                 .PrivacyJourneyScreen(
                     store,
                     chooseNetwork = { app.push(WalletKey.Network) },
                     back = pop,
                     viewActivity = app::showActivity,
+                    token = key.token,
+                    unshield = key.unshield,
                 )
         }
+
+        else -> {}
     }
 }

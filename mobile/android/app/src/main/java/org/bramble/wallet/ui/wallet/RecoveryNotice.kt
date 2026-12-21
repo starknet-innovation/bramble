@@ -17,6 +17,7 @@ import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.launch
 import org.bramble.core.ReadOnlyReason
 import org.bramble.core.RecoveryReview
@@ -312,20 +313,21 @@ private fun atInstant(
 
 /**
  * The flag on Home, and its confirmation in place of the flag's body while armed (Cancel and a
- * danger confirm). The action lives on the store and runs on its app scope, so a submission
- * outlives Home; an armed one is dropped on any change of account, network or verdict, and when
- * Home goes away.
+ * danger confirm). The action lives in [RecoveryNoticeViewModel] and runs on the store's app
+ * scope, so a submission outlives Home; an armed one is dropped on any change of account, network
+ * or verdict, and when Home goes away.
  */
 @Composable
 internal fun RecoveryNoticeCard(store: WalletStore) {
+    val held = viewModel { RecoveryNoticeViewModel(store) }
     // Held above the early return, so a verdict that hides the card still drops (and closes) it.
     LaunchedEffect(store.signability, store.activeRecord?.id, store.network) {
-        store.recovery = droppedRecovery(store.recovery)
+        held.model = droppedRecovery(held.model)
     }
     // Leaving Home drops an armed confirmation, as the side panel's re-render does.
-    DisposableEffect(Unit) { onDispose { store.recovery = droppedRecovery(store.recovery) } }
+    DisposableEffect(Unit) { onDispose { held.model = droppedRecovery(held.model) } }
     val content = recoveryNotice(store.signability, store.activeRecord?.ledger == true) ?: return
-    val model = store.recovery
+    val model = held.model
     val skin = LocalSkin.current
     Column(
         Modifier
@@ -365,7 +367,7 @@ internal fun RecoveryNoticeCard(store: WalletStore) {
                 PillButton(label, kind = PillKind.SECONDARY, busy = busy, enabled = !busy) {
                     model?.cancel()
                     val next = store.makeRecoveryModel()
-                    store.recovery = next
+                    held.model = next
                     next?.let { store.appScope.launch { it.review()?.let { text -> store.showToast(text) } } }
                 }
             }

@@ -21,6 +21,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.viewmodel.compose.viewModel
 import org.bramble.core.DeploymentState
 import org.bramble.core.NetworkId
 import org.bramble.core.PrivacyBlocker
@@ -253,7 +254,8 @@ suspend fun WalletStore.privacyJourney(): PrivacyJourneyBlock {
 
 /**
  * The privacy flow screen, twin of the iOS `PrivacyJourneyView`: the preparing wait while the
- * journey reads, then one blocker with its next step. Retry runs the journey again.
+ * journey reads, then one blocker with its next step. Retry runs the journey again. [token] and
+ * [unshield] are token detail's hand-off: Unshield opens the token's spend, Shield its shield.
  */
 @Composable
 fun PrivacyJourneyScreen(
@@ -261,8 +263,11 @@ fun PrivacyJourneyScreen(
     chooseNetwork: () -> Unit,
     back: () -> Unit,
     viewActivity: () -> Unit = back,
+    token: String? = null,
+    unshield: Boolean = false,
 ) {
-    store.spend?.let { return SpendJourney(store, it, back, viewActivity) }
+    val journey = viewModel { PrivacyJourneyViewModel(store, token, unshield) }
+    journey.spend?.let { return SpendJourney(store, it, back, viewActivity) }
     var attempt by remember { mutableIntStateOf(0) }
     var block by remember { mutableStateOf<PrivacyJourneyBlock?>(null) }
     var activation by remember { mutableStateOf<Strk20Activation?>(null) }
@@ -275,10 +280,8 @@ fun PrivacyJourneyScreen(
     }
     LaunchedEffect(attempt) {
         block = null
-        val token = store.shieldToken
-        store.shieldToken = null
         val stop = store.privacyJourney()
-        shield = store.shieldFor(stop, token)
+        shield = store.shieldFor(stop, journey.shieldToken)
         // The core folds "activate" into Unsupported (docs/privacy.md §11): an unregistered
         // reading there is activation, offered when the build allows it.
         val started =

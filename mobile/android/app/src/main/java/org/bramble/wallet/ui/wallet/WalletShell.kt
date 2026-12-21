@@ -84,7 +84,6 @@ fun WalletShell(
     val scope = rememberCoroutineScope()
     var accountsOpen by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
-    CloseStaleSpend(store)
     NavDisplay(
         backStack = app.stack,
         onBack = app::pop,
@@ -154,7 +153,7 @@ private fun DockScreen(
                     receive = { app.push(WalletKey.Receive) },
                     send = { app.push(WalletKey.Send(null)) },
                     swap = { app.push(WalletKey.Swap(null)) },
-                    privacy = { app.push(WalletKey.Privacy) },
+                    privacy = { app.push(WalletKey.Privacy()) },
                     openToken = { app.push(WalletKey.TokenDetail(it)) },
                     manageTokens = { app.push(WalletKey.Tokens) },
                     staking = { app.push(WalletKey.Staking) },

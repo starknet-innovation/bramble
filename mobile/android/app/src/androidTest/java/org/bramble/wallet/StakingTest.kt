@@ -56,7 +56,9 @@ class StakingTest {
         assertFalse(onMainThread { stakingAvailable })
         val strk = onMainThread { portfolio.tracked.first { it.token.symbol == "STRK" }.token }
         rule.setContent {
-            BrambleTheme { TokenDetailScreen(appStore, strk.id, back = {}, send = {}, journey = {}, stake = {}) }
+            BrambleTheme {
+                TokenDetailScreen(appStore, strk.id, back = {}, send = {}, journey = { _, _ -> }, stake = {})
+            }
         }
         waitFor(hasText("Send") and hasClickAction())
         assertTrue(rule.onAllNodes(hasText(StakingCopy.actionStake)).fetchSemanticsNodes().isEmpty())
