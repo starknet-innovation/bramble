@@ -21,9 +21,9 @@ import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.swap.SwapCopy
 import org.bramble.wallet.ui.shortAddress
 import org.bramble.wallet.ui.wallet.WalletKey
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
-import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.TestName
@@ -76,7 +76,6 @@ class RecreationTest {
         rule.waitForIdle()
     }
 
-    @Ignore("#1251 step 6: Send's stack survives; its typed input moves from remember to a per-flow ViewModel")
     @Test
     fun sendInputSurvivesRecreation() {
         val r = open(FixtureNode(deployed = true, funded = true))
@@ -91,7 +90,6 @@ class RecreationTest {
      * "View activity". The fixture answers at once, so the recreation lands right after the tap
      * rather than strictly mid-flight.
      */
-    @Ignore("#1251: the swap journey and its Confirm move to a ViewModel that outlives the activity")
     @Test
     fun swapConfirmSurvivesRecreation() {
         val node = FixtureNode(deployed = true, funded = true)
@@ -107,6 +105,21 @@ class RecreationTest {
         r.tap(SwapCopy.confirm, timeoutMs = TIMEOUT_MS)
         recreate()
         r.waitForButton(SwapCopy.viewActivity, timeoutMs = TIMEOUT_MS)
+    }
+
+    /**
+     * Navigation 3 refuses two entries with one key, so pushing a key already on the stack closes
+     * the screens above it instead (single-top), and the journey under it keeps its input.
+     */
+    @Test
+    fun pushIsSingleTop() {
+        val r = open(FixtureNode(deployed = true, funded = true))
+        r.typeSend()
+        val app = r.app
+        rule.runOnUiThread { app.push(WalletKey.Tokens) }
+        rule.runOnUiThread { app.push(WalletKey.Send(null)) }
+        r.assertSendDetails()
+        assertEquals(listOf(WalletKey.Dock, WalletKey.Send(null)), rule.runOnUiThread { app.stack.toList() })
     }
 
     /** The stack is held in AppViewModel, so the open flow outlives the activity. */
