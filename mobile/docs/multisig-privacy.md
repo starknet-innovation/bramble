@@ -183,8 +183,9 @@ The core call sequence follows wallet-core `privacy/multisig_spend_tests.rs`
 4. **Outcome unknown.** A lost answer is the single-signer's "submission indeterminate" line, and
    the section adds the extension's risk ("Unlocking does not cancel it") with **Unlock anyway**
    (`unlock_multisig_strk20_pending_write`: "Unlocked. Check Activity before you send again." or
-   "Nothing to unlock."). A Send refused because an earlier private write of the multisig is
-   unresolved shows the unlock body and the same control.
+   "Nothing to unlock."). A Send refused with `Strk20PriorWriteUnresolved` (an earlier write
+   that may still land) shows the unlock body and the same control. `Strk20PriorWriteInFlight`
+   (a write being prepared or sent now) shows the unlock body without it: unlock refuses that case.
 5. **Expired.** Send refused with `ProofExpired`, or Refresh ending in `HeldProofExpired`: the core
    forgot the proof, and mobile reviews the card's own token, amount and recipient again (a fresh
    quote), the review shown in the section. Refresh within the window reads "Send it when the

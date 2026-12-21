@@ -28,9 +28,6 @@ import org.bramble.wallet.send.SendFailureText
 // offers "Unlock anyway". An expired proof is forgotten by the core and the same action reviewed
 // afresh. See mobile/docs/multisig-privacy.md §12.3.
 
-/** The core's refusal while an earlier private write of this multisig is unresolved. */
-private const val HELD_SCOPE = "an earlier private transaction"
-
 /**
  * The spend form's Review: the core's frozen review of sending ([Strk20CallSetKind.TRANSFER]) or
  * unshielding ([Strk20CallSetKind.WITHDRAW]) [amount] token units of [token] to [recipient].
@@ -85,8 +82,9 @@ suspend fun MultisigStrk20Actions.send(card: Strk20CallSetReview) =
         } catch (expired: Strk20SpendException.ProofExpired) {
             reviewAgain(card)
             friendlyError(rawStrk20Spend(expired, unshield = false).orEmpty())
-        } catch (held: CoreException.InvalidInput) {
-            if (HELD_SCOPE !in held.reason) throw held
+        } catch (_: CoreException.Strk20PriorWriteUnresolved) {
+            // Only a write that may still land is one unlock clears; one in flight reads the same
+            // line through `describe`, with no unlock.
             unlockOffered = true
             throw CoordinationStore.Refusal(PrivacyCopy.unlockBody)
         }
