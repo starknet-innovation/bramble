@@ -48,7 +48,6 @@ import org.bramble.wallet.design.FlowHeader
 import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
-import org.bramble.wallet.nft.refreshNftGallery
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.IOException
@@ -166,11 +165,8 @@ private fun CardSheet(
                 leave = leave,
             ) { accountId ->
                 scope.launch {
-                    val replies =
-                        sink.nftWatch.approve(card, accountId) {
-                            store.appScope.launch { store.refreshNftGallery(accountId) }
-                        }
-                    bridge.deliver(replies)
+                    // Nothing to refresh: the NFTs entry reads its gallery each time it opens.
+                    bridge.deliver(sink.nftWatch.approve(card, accountId) {})
                 }
             }
         }

@@ -52,8 +52,14 @@ sealed interface WalletKey : NavKey {
     /** The Ready Multisig gateway. */
     data object ReadyMultisig : WalletKey
 
-    /** The privacy journey: the preparing wait, then the core's blocker. */
-    data object Privacy : WalletKey
+    /**
+     * The privacy journey: the preparing wait, then the core's blocker. Token detail hands it
+     * [token] (its address) to shield, or with [unshield] to spend; null shields STRK.
+     */
+    data class Privacy(
+        val token: String? = null,
+        val unshield: Boolean = false,
+    ) : WalletKey
 
     /** The standalone Deploy account flow, from Settings' "This account" row. */
     data object Deploy : WalletKey

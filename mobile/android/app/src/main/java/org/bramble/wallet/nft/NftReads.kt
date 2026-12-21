@@ -1,7 +1,13 @@
 package org.bramble.wallet.nft
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.launch
 import org.bramble.core.AccountRecord
 import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
@@ -97,18 +103,47 @@ internal data class AccountNftGallery(
     val view: NftGalleryView? = null,
 )
 
-/** A save or manual refresh replaces the snapshot, discarding overtaken reads. */
-internal suspend fun WalletStore.refreshNftGallery(accountId: String) {
-    val account = activeRecord?.takeIf { nftsVisible && it.id == accountId } ?: return
-    val ticket = ++nftGalleryRevision
-    nftGallery = AccountNftGallery(accountId)
-    val view =
-        try {
-            loadNftGallery(account)
-        } catch (_: org.bramble.core.NftException) {
-            null
+/**
+ * The NFTs entry's gallery snapshot, held in its Navigation 3 entry's ViewModelStore so a
+ * configuration change keeps it instead of reading again. Public chain data only. A lock drops it
+ * in the same frame through [org.bramble.wallet.SessionGuard.onEnd] (the composed entry's store is
+ * only marked for clearing), and the read itself is cancelled when the entry is cleared.
+ * Main-thread only.
+ */
+internal class NftGalleryViewModel(
+    private val store: WalletStore,
+) : ViewModel() {
+    /** The last snapshot, for the account it was read for; null until read and after a lock. */
+    var gallery by mutableStateOf<AccountNftGallery?>(null)
+        private set
+
+    private var revision = 0
+
+    private val sessionEnd =
+        store.session.onEnd {
+            revision++
+            gallery = null
         }
-    if (ticket == nftGalleryRevision && activeRecord?.id == accountId && nftsVisible) {
-        nftGallery = AccountNftGallery(accountId, loading = false, view = view)
+
+    /** A save or manual refresh replaces the snapshot, discarding overtaken reads. */
+    fun refresh(accountId: String) {
+        val account = store.activeRecord?.takeIf { store.nftsVisible && it.id == accountId } ?: return
+        val ticket = ++revision
+        gallery = AccountNftGallery(accountId)
+        viewModelScope.launch {
+            val view =
+                try {
+                    store.loadNftGallery(account)
+                } catch (_: org.bramble.core.NftException) {
+                    null
+                }
+            if (ticket == revision && store.activeRecord?.id == accountId && store.nftsVisible) {
+                gallery = AccountNftGallery(accountId, loading = false, view = view)
+            }
+        }
+    }
+
+    override fun onCleared() {
+        sessionEnd.close()
     }
 }

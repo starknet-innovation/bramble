@@ -49,6 +49,21 @@ under 500 lines.
   recreation is not lost. The view model also holds the wallet's back stack (section 2.5) and
   registers `session.onEnd`, so every lock resets `tab` to HOME and clears the stack in the same
   frame.
+- The store holds wallet data and the session, and no journey's state: the core's account state,
+  the deployment and signability verdicts, the portfolio, the privacy reading, coordination, the
+  preferences (network, theme), the security mirror, the route, `pendingBackup`, and the session's
+  open-plan registry (`plans`, `shieldPlans`). The registry stays here on purpose: every flow
+  registers its transfer or shield plan in it, and `lock()` voids them all in the same call, even
+  while the flow's ViewModel is still waiting for its entry to leave the composition. A journey's
+  own state (a private spend, the recovery flag's action, the NFT gallery) lives in its entry's
+  ViewModel (section 2.5).
+- `lock()`, in one main-thread call: moves the lock epoch on and runs every `session.onEnd`
+  listener (`AppViewModel` resets the tab, clears the stack and marks the entry stores for
+  clearing; `OnboardingViewModel` resets its stack; the privacy, recovery-flag and NFT ViewModels
+  close or drop what they hold), then voids every open plan, closes the Ledger signer, clears the
+  deployment and signability verdicts, stops activity observation and the idle timer, resets
+  coordination and privacy, wipes `pendingBackup`, the account state and the portfolio, routes to
+  LOCKED (ONBOARDING without a vault), and locks the core off the main thread.
 - Core calls run on `Dispatchers.Default` behind `busy`; the UI never calls `WalletCore` directly.
 - **Lock epoch** (`SessionGuard.kt`). `unlock` and `reveal_recovery_phrase` run PBKDF2 in the core
   without holding its session mutex, and `unlock` installs the session only when PBKDF2 ends, so a
@@ -219,6 +234,21 @@ posted write is never cut off by a pop. Clearing the entry (pop or lock) closes 
 voids it first through `store.plans` (T3). No secret ever goes into a ViewModel: the input is
 public, and the core signs by account id. `push` is single-top: a key already on the stack closes
 the screens above it, since Navigation 3 refuses two entries with one key.
+
+Three more journeys hold their state in a ViewModel rather than on the store. Each also registers
+`session.onEnd`, because a lock only marks a composed entry's store for clearing, so `onCleared`
+alone would run a frame after the lock:
+- The privacy journey (`PrivacyJourneyViewModel`, in the `WalletKey.Privacy` entry). Token detail
+  hands it the token in the key (`Privacy(token, unshield)`: a public address and a flag); the view
+  model opens Unshield's private spend once, or keeps the token for the shield. A recreation keeps
+  the spend and its typed form; a pop or a lock closes it (a confirmed spend still settles on the
+  store's scope). The spend holds the public form and the core's session handle, never the viewing
+  key. Since the stack survives recreation, the old `CloseStaleSpend` guard is gone.
+- Home's read-only flag (`RecoveryNoticeViewModel`, in the `Dock` entry): the recovery action in
+  progress, so a submission outlives a tab switch or a pushed flow. A lock cancels it; its plans
+  are in the registry.
+- The NFT gallery (`NftGalleryViewModel`, in the `Nfts` entry): the snapshot for one account, so a
+  recreation does not read it again. A lock drops it, and the entry's clearing cancels a read.
 
 The app's two other stacks follow the same rules. Onboarding (`ui/onboarding/OnboardingKey.kt`) is
 a `NavDisplay` over `OnboardingViewModel.stack`, one view model per route (welcome, resumed
@@ -448,7 +478,7 @@ migration.
 |---|---|---|---|
 | T1 | Screenshots, screen recording, the Recents thumbnail showing the phrase | `FLAG_SECURE` on the activity window (kept). Sheets and dialogs pass `SecureFlagPolicy.Inherit` explicitly. No `Popup` is used for secrets. | `SecurityTest.flagSecureIsSet`; `SourceHygieneTest` fails on `SecureOff`, `Popup(` and `clearFlags(` |
 | T2 | Vault copied off-device by Auto Backup or device transfer | Vault in `noBackupFilesDir`; `allowBackup=false`, `fullBackupContent=false`, extraction rules exclude every domain (kept) | `SecurityTest.vaultLivesInNoBackupFilesDir`, `SecurityTest.backupIsOff` |
-| T3 | Unlocked session left behind the lock screen or in Recents, including by a core call still running when the app leaves the foreground | `ProcessLifecycleOwner.onStop` → `store.lock()` (kept): wipes `pendingBackup`, accounts and route state on the main thread, clears the wallet's back stack and marks its entries' ViewModelStores for clearing (`AppViewModel`), resets the onboarding stack (`OnboardingViewModel`), locks the core on `Dispatchers.Default`, and moves the lock epoch on so a late unlock, reveal or create result is dropped and the core re-locked (section 2.1). Reveal words live only in the reveal screen, which leaves the composition on lock. The per-flow ViewModels (Send, Swap, Staking; section 2.5) hold only public input and are cleared with their entries, which closes their plans. | `LockOnBackgroundTest`: press Home then return to "Welcome back"; start an unlock, a reveal and a create, lock before they finish, and assert the core is LOCKED, the route is LOCKED and no words are held; background mid-onboarding and recover the phrase through Reveal; `RecreationTest.lockClearsRestoredStack` (a stack kept across recreation is cleared by the next lock) and `lockClearsEntryViewModels` (a lock clears the per-flow ViewModels holding Send, Swap and Staking, which never hold a secret); `OnboardingRecreationTest.lockRestartsAtWelcome` |
+| T3 | Unlocked session left behind the lock screen or in Recents, including by a core call still running when the app leaves the foreground | `ProcessLifecycleOwner.onStop` → `store.lock()` (kept): wipes `pendingBackup`, accounts and route state on the main thread, clears the wallet's back stack and marks its entries' ViewModelStores for clearing (`AppViewModel`), resets the onboarding stack (`OnboardingViewModel`), locks the core on `Dispatchers.Default`, and moves the lock epoch on so a late unlock, reveal or create result is dropped and the core re-locked (section 2.1). Reveal words live only in the reveal screen, which leaves the composition on lock. The per-flow ViewModels (Send, Swap, Staking; section 2.5) hold only public input and are cleared with their entries, which closes their plans; the privacy, recovery-flag and NFT ViewModels close or drop what they hold through `session.onEnd` in the same call. | `LockOnBackgroundTest`: press Home then return to "Welcome back"; start an unlock, a reveal and a create, lock before they finish, and assert the core is LOCKED, the route is LOCKED and no words are held; background mid-onboarding and recover the phrase through Reveal; `RecreationTest.lockClearsRestoredStack` (a stack kept across recreation is cleared by the next lock) and `lockClearsEntryViewModels` (a lock clears the per-flow ViewModels holding Send, Swap and Staking, which never hold a secret) and `unshieldSurvivesThenLockCloses` (an Unshield's spend survives recreation and the lock drops it in the same call); `OnboardingRecreationTest.lockRestartsAtWelcome` |
 | T4 | The keyboard learns phrase words or passphrases | One `SecretField` used by every secret input. Details below. | `SecretFieldTest` asserts the full `EditorInfo.inputType` (class bits included) and `imeOptions` |
 | T5 | An autofill service captures or offers the passphrase | `window.decorView.importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS` in `MainActivity`; `SecretField` sets the same on its view | `SecurityTest.blocksAutofillAndObscuredTouch`, `SecretFieldTest.autofillIsExcluded` |
 | T6 | Tapjacking over Reveal, Remove, Unlock | `View.filterTouchesWhenObscured = true` on the decor view (a `ViewGroup` drops filtered events before dispatching to children), and `window.setHideOverlayWindows(true)` on API 31+ (needs `HIDE_OVERLAY_WINDOWS`, a normal permission) | `SecurityTest.blocksAutofillAndObscuredTouch` |

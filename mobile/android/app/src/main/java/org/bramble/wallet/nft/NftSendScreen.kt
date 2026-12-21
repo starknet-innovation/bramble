@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -53,6 +54,8 @@ internal fun NftSendScreen(
     viewActivity: () -> Unit,
     done: (Boolean) -> Unit,
 ) {
+    // The gallery's own ViewModel in this entry, so a sent NFT leaves the list.
+    val gallery = viewModel { NftGalleryViewModel(store) }
     val model = remember(account.id, item.id) { store.makeSendModel() } ?: return
     val input = remember(model) { NftRecipient(store, item, model) }
     val scope = rememberCoroutineScope()
@@ -62,7 +65,7 @@ internal fun NftSendScreen(
     BackHandler(onBack = back)
     LaunchedEffect(model.stage) {
         if (model.stage == Stage.SUBMITTED) {
-            store.appScope.launch { store.refreshNftGallery(account.id) }
+            gallery.refresh(account.id)
         }
     }
 

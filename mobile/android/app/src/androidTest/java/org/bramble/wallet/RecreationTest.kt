@@ -17,12 +17,16 @@ import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.espresso.matcher.ViewMatchers.withText
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.bramble.wallet.privacy.PrivacyCopy
+import org.bramble.wallet.privacy.PrivacyJourneyViewModel
+import org.bramble.wallet.privacy.PrivacyWrites
 import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.swap.SwapCopy
 import org.bramble.wallet.ui.shortAddress
 import org.bramble.wallet.ui.wallet.WalletKey
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -175,6 +179,45 @@ class RecreationTest {
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         r.waitForText("Welcome back")
         assertTrue("a lock clears the entry's ViewModels", probe!!.cleared)
+    }
+
+    /**
+     * Token detail's Unshield hands its spend to the privacy journey's entry
+     * ([PrivacyJourneyViewModel]): a recreation keeps the same spend and its typed amount, and a
+     * lock closes and drops it in the same call, before the entry leaves the composition (T3).
+     */
+    @Test
+    fun unshieldSurvivesThenLockCloses() {
+        val r = open(FixtureNode(deployed = true, funded = true))
+        PrivacyWrites.apply(checkNotNull(PrivacyWrites.core), force = true)
+        val strk = r.onMain { networkInfo.tokens.first { it.symbol == "STRK" }.address }
+        val key = WalletKey.Privacy(strk, unshield = true)
+        val app = r.app
+        rule.runOnUiThread { app.push(key) }
+        r.typeSecret(PrivacyCopy.unshieldAmount, AMOUNT)
+        val opened = checkNotNull(journey(key).spend) { "Unshield opened no spend" }
+        recreate()
+        onView(withContentDescription(PrivacyCopy.unshieldAmount)).check(matches(withText(AMOUNT)))
+        val held = journey(key)
+        assertSame("a recreation keeps the spend", opened, held.spend)
+        val dropped =
+            r.onMain {
+                lock()
+                held.spend == null
+            }
+        assertTrue("a lock drops the spend at once", dropped)
+    }
+
+    /** The privacy journey's ViewModel in [key]'s entry; fails rather than make a new one. */
+    private fun journey(key: WalletKey.Privacy): PrivacyJourneyViewModel {
+        var held: PrivacyJourneyViewModel? = null
+        rule.activityRule.scenario.onActivity { activity ->
+            val app = ViewModelProvider(activity)[AppViewModel::class.java]
+            val store = app.entryStores.getOrCreate("$key:${key::class}")
+            val factory = viewModelFactory { initializer<PrivacyJourneyViewModel> { error("not the entry's") } }
+            held = ViewModelProvider.create(store, factory)[PrivacyJourneyViewModel::class]
+        }
+        return checkNotNull(held)
     }
 
     /** Stands in for a per-flow ViewModel; records [onCleared]. */

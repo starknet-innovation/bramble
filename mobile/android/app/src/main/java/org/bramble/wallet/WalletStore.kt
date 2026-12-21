@@ -29,7 +29,6 @@ import org.bramble.wallet.design.BrambleCopy
 import org.bramble.wallet.design.ThemeChoice
 import org.bramble.wallet.ledger.LedgerSigner
 import org.bramble.wallet.security.BiometricVault
-import org.bramble.wallet.send.RecoveryFlowModel
 
 /**
  * UI state over the Rust `WalletCore`, mirroring the iOS `WalletStore`. Everything secret stays in
@@ -96,22 +95,17 @@ class WalletStore(
     /** Shows the unlock screen at the core's idle deadline (the core refuses work past it anyway). */
     private var idleTimer: Job? = null
 
-    /** Open transfer plans, closed on lock (defence in depth: the core voids them on any lock). */
-    internal var nftGalleryRevision by mutableStateOf(0)
-    internal var nftGallery by mutableStateOf<org.bramble.wallet.nft.AccountNftGallery?>(null)
+    /**
+     * The session's open-plan registry: every transfer plan a flow opens (Send, Swap, staking, a
+     * dapp invoke, the recovery action), voided by [lock] in the same call (defence in depth: the
+     * core voids them on any lock too). Session state, not a journey's: it is how a lock reaches a
+     * plan whose flow's ViewModel is only cleared a frame later, after its entry leaves the
+     * composition. Each flow still closes its own plan when it ends.
+     */
     internal val plans = mutableListOf<TransferPlan>()
 
-    /** Open STRK20 shield plans, closed on lock like [plans]. */
+    /** Open STRK20 shield plans, voided on lock like [plans]. */
     internal val shieldPlans = mutableListOf<Strk20ShieldPlan>()
-
-    /** The token a token screen's Shield hands to the privacy journey; null shields STRK. */
-    internal var shieldToken: String? = null
-
-    /**
-     * The private spend a token screen's Unshield opened ([openSpend]). Held here, not in the
-     * screen, so it survives recreation; the journey shows it while set. Closed on lock.
-     */
-    internal var spend: org.bramble.wallet.privacy.Strk20Spend? by mutableStateOf(null)
 
     /**
      * Chain reads for deployment state, deployment and activity observation. HTTPS in the app;
@@ -138,13 +132,6 @@ class WalletStore(
      */
     var signability by mutableStateOf<Signability?>(null)
         internal set
-
-    /**
-     * The read-only flag's recovery action in progress (`RecoveryNotice.kt`). Held here, not by the
-     * card, so a submission outlives Home and the flag stays busy until it ends. Dropped on lock
-     * (its plans are closed with the others).
-     */
-    var recovery by mutableStateOf<RecoveryFlowModel?>(null)
 
     /** When each observed activity record was last read (wall ms), for the extension's cadence. */
     internal val observedAtMs = mutableMapOf<String, ULong>()
@@ -295,22 +282,14 @@ class WalletStore(
      * Any action still running when this is called drops its result ([SessionGuard]).
      */
     fun lock() {
-        nftGalleryRevision++
-        nftGallery = null
         session.end()
         plans.forEach { it.cancel() }
         plans.clear()
         shieldPlans.forEach { it.cancel() }
         shieldPlans.clear()
-        spend?.close()
-        spend = null
         LedgerSigner.shared?.close()
         deployment = DeploymentState.UNKNOWN
         signability = null
-        // Cancelled, not only dropped: a review in flight then ends quietly instead of toasting
-        // "Couldn't review the recovery" over the lock screen. A submission is left to finish.
-        recovery?.cancel()
-        recovery = null
         observationTicker?.cancel()
         observationTicker = null
         observedAtMs.clear()

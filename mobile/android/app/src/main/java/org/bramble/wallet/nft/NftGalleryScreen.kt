@@ -16,12 +16,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
-import kotlinx.coroutines.launch
+import androidx.lifecycle.viewmodel.compose.viewModel
 import org.bramble.core.AccountRecord
 import org.bramble.core.NftCoverage
 import org.bramble.core.NftGalleryItem
@@ -62,7 +61,9 @@ private fun AccountGallery(
     var sending by remember { mutableStateOf(false) }
     val item = selected
     val closeItem = { selected = null }
-    LaunchedEffect(account.id) { store.refreshNftGallery(account.id) }
+    val held = viewModel { NftGalleryViewModel(store) }
+    // A recreation keeps the snapshot (or the read in flight) for this account: no second read.
+    LaunchedEffect(account.id) { if (held.gallery?.accountId != account.id) held.refresh(account.id) }
     BackHandler(enabled = item != null && !sending, onBack = closeItem)
     key(item?.id, sending) {
         Column(
@@ -71,7 +72,7 @@ private fun AccountGallery(
         ) {
             when {
                 item == null -> {
-                    GalleryList(store, account, back) { selected = it }
+                    GalleryList(store, held, account, back) { selected = it }
                 }
 
                 sending -> {
@@ -92,12 +93,12 @@ private fun AccountGallery(
 @Composable
 private fun GalleryList(
     store: WalletStore,
+    held: NftGalleryViewModel,
     account: AccountRecord,
     back: () -> Unit,
     select: (NftGalleryItem) -> Unit,
 ) {
-    val scope = rememberCoroutineScope()
-    val state = store.nftGallery?.takeIf { it.accountId == account.id }
+    val state = held.gallery?.takeIf { it.accountId == account.id }
     FlowHeader("NFTs", network = store.networkLabel, back = back)
     if (state?.loading != false) {
         CircularProgressIndicator(
@@ -116,7 +117,7 @@ private fun GalleryList(
             }
         }
         PillButton("Refresh", icon = BrambleIconName.REFRESH, kind = PillKind.SECONDARY) {
-            scope.launch { store.refreshNftGallery(account.id) }
+            held.refresh(account.id)
         }
     }
 }

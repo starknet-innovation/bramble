@@ -75,7 +75,7 @@ fun TokenDetailScreen(
     back: () -> Unit,
     send: (String) -> Unit,
     swap: (String) -> Unit = {},
-    journey: () -> Unit,
+    journey: (token: String?, unshield: Boolean) -> Unit,
     stake: () -> Unit = {},
 ) {
     val portfolio = store.portfolio
