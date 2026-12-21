@@ -31,6 +31,7 @@ import {
 const read = async <T>(path: string): Promise<T> => JSON.parse(await readFile(path, "utf8")) as T;
 const plain = <T>(value: T): T => JSON.parse(JSON.stringify(value)) as T;
 
+// Each case writes a whole wallet through Krusty (and SLH-DSA keys for the v15 ones).
 describe("mobile vault parity", () => {
   test("the committed v13 vault is what the extension writes today", async () => {
     const fixture = await read<VaultParity>(VAULT_PARITY_FIXTURE_PATH);
@@ -38,13 +39,13 @@ describe("mobile vault parity", () => {
     // The extension writes v15; G4 stays at 13, the base wallet-core's own v13 and v15 tests build on.
     expect(CURRENT_SCHEMA_VERSION).toBe(15);
     expect(isVaultV13(fixture.payload)).toBe(true);
-  });
+  }, 30_000);
 
   test("the committed imported-key vault (P3) is what the extension writes today", async () => {
     const fixture = await read<VaultParity>(VAULT_IMPORTED_FIXTURE_PATH);
     expect(fixture).toEqual(plain(await computeImportedVaultParity(fixture.sealed)));
     expect(isVaultV13(fixture.payload)).toBe(true);
-  });
+  }, 30_000);
 
   test("the full v13 vault (G7b) fills every collection", async () => {
     const fixture = await read<VaultParity>(VAULT_FULL_FIXTURE_PATHS.v13);
@@ -61,7 +62,7 @@ describe("mobile vault parity", () => {
     expect(new Set(kinds)).toEqual(
       new Set(["starknet-bip44", "argentx-bip44", "imported-raw-key", "imported-phrase", "ledger"]),
     );
-  });
+  }, 30_000);
 
   test("the full v15 vault (G7b) is the service's own payload", async () => {
     const fixture = await read<VaultParity>(VAULT_FULL_FIXTURE_PATHS.v15);
@@ -80,7 +81,7 @@ describe("mobile vault parity", () => {
     // The reverted turn-on leaves both maps present and empty.
     expect(payload.pqPending).toEqual({});
     expect(payload.pqSigners).toEqual({});
-  });
+  }, 30_000);
 
   test("the post-quantum vault (P18) names protected and pending accounts", async () => {
     const fixture = await read<VaultParity>(VAULT_FULL_FIXTURE_PATHS.pq);
@@ -102,7 +103,7 @@ describe("mobile vault parity", () => {
     expect(named.size).toBe(3);
     expect(named.has(payload.activeAccountId)).toBe(false);
     expect(payload.accounts).toHaveLength(4);
-  });
+  }, 30_000);
 
   test("the committed 13→15 migration is what the extension's migration does", async () => {
     const fixture = await read<VaultMigrationParity>(VAULT_FULL_FIXTURE_PATHS.migration);
@@ -113,5 +114,5 @@ describe("mobile vault parity", () => {
     for (const key of ["accountProvenance", "pqPending", "pqSigners"]) {
       expect(fixture.output.payload).not.toHaveProperty(key);
     }
-  });
+  }, 30_000);
 });
