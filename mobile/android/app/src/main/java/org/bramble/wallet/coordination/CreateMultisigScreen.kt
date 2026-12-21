@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -128,7 +129,9 @@ private enum class Declared { YES, NO, UNVERIFIED }
 private fun knownParticipants(store: WalletStore): List<MultisigParticipant> =
     MultisigSignerSources.participants(
         store.collectAccounts().records,
-        store.coordination.contacts,
+        store.coordination.contacts
+            .collectAsState()
+            .value,
     )
 
 /**
@@ -237,11 +240,15 @@ private suspend fun load(
     resumeId: String?,
 ) {
     store.coordination.refresh()
-    val record = resumeId?.let { id -> store.coordination.multisigs.firstOrNull { it.id == id } }
+    val record =
+        resumeId?.let { id ->
+            store.coordination.multisigs.value
+                .firstOrNull { it.id == id }
+        }
     val deployment = record?.deployment
     if (MultisigSignerSources.resumesAtApproval(record) && record != null && deployment != null) {
         val keys = deployment.config.signerPublicKeys
-        val known = MultisigSignerSources.participants(store.records, store.coordination.contacts, keys)
+        val known = MultisigSignerSources.participants(store.records, store.coordination.contacts.value, keys)
         draft.participants =
             keys.map { key ->
                 known.firstOrNull { it.publicKeyX == key } ?: MultisigSignerSources.setupParticipant(key)

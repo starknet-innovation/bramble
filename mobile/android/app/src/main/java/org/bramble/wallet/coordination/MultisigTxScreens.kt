@@ -3,6 +3,7 @@ package org.bramble.wallet.coordination
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -66,7 +67,11 @@ private fun ProposalScreen(
     form: @Composable ColumnScope.(MultisigRecord, ProposalControl) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val record = store.coordination.multisigs.firstOrNull { it.id == multisigId }
+    val record =
+        store.coordination.multisigs
+            .collectAsState()
+            .value
+            .firstOrNull { it.id == multisigId }
     var busy by remember { mutableStateOf(false) }
     var armed by remember { mutableStateOf<MultisigProposalRequest?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -228,7 +233,11 @@ internal fun MultisigImportScreen(
     back: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val record = store.coordination.multisigs.firstOrNull { it.id == multisigId }
+    val record =
+        store.coordination.multisigs
+            .collectAsState()
+            .value
+            .firstOrNull { it.id == multisigId }
     var pkg by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -271,7 +280,11 @@ internal fun MultisigIntentScreen(
     intentId: String,
     back: () -> Unit,
 ) {
-    val record = store.coordination.multisigs.firstOrNull { it.id == multisigId }
+    val record =
+        store.coordination.multisigs
+            .collectAsState()
+            .value
+            .firstOrNull { it.id == multisigId }
     var intent by remember { mutableStateOf<MultisigIntent?>(null) }
     var loaded by remember { mutableStateOf(false) }
     LaunchedEffect(intentId) {

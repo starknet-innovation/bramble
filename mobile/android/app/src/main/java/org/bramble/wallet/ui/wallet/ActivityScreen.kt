@@ -64,7 +64,7 @@ import org.bramble.wallet.portfolio.refilter
 import org.bramble.wallet.refreshSendState
 import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.ui.CopyButton
-import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectActivityContacts
 import org.bramble.wallet.ui.collectNetworkInfo
 
 /** Milliseconds between feed re-checks while the Activity tab is visible (the iOS 60 s poll). */
@@ -86,8 +86,7 @@ fun ActivityScreen(store: WalletStore) {
     val scope = rememberCoroutineScope()
     val portfolio = store.portfolio
     val current by portfolio.scope.collectAsState()
-    val network by store.network.collectAsState()
-    val contacts = activityContacts(store.collectAccounts().records, network, store.coordination.contacts)
+    val contacts = store.collectActivityContacts()
     LaunchedEffect(current?.accountId) { store.coordination.refresh() }
     // Keyed on the scope too: a switch locks the portfolio (dropping the feed's names) before it
     // loads, and the names themselves are often unchanged.

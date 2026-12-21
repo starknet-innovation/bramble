@@ -90,8 +90,8 @@ fun ReceiveScreen(
     val coordination = store.coordination
     var showCard by remember { mutableStateOf(false) }
     LaunchedEffect(active?.publicKey) { if (active != null) coordination.loadNostrKey() }
-    val card = contactCard(network, active, coordination.nostrKey)
-    val offersCard = active != null && !coordination.nostrUnavailable
+    val card = contactCard(network, active, coordination.nostrKey.collectAsState().value)
+    val offersCard = active != null && !coordination.nostrUnavailable.collectAsState().value
     val qrText = card?.takeIf { showCard } ?: address
     val matrix = remember(qrText) { if (qrText.isEmpty()) null else QrCode.matrix(qrText) }
     Column(
@@ -293,12 +293,13 @@ private fun WalletIdentity(
                 CopyButton(store, active.publicKey, "Copy signer public key")
             }
             val coordination = store.coordination
-            val nostr = coordination.nostrKey
+            val nostr = coordination.nostrKey.collectAsState().value
+            val unavailable by coordination.nostrUnavailable.collectAsState()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BrambleLayout.rowTextGap)) {
                     Text("Coordination public key", color = skin.muted, style = textStyle(BrambleTypeScale.label))
                     when {
-                        coordination.nostrUnavailable -> {
+                        unavailable -> {
                             Text(
                                 "Coordination is unavailable. Share the account address instead.",
                                 color = skin.muted,

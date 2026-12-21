@@ -91,7 +91,11 @@ internal fun SharedAccountHomeScreen(
     open: (MultisigFlow) -> Unit,
     back: () -> Unit,
 ) {
-    val record = store.coordination.multisigs.firstOrNull { it.id == id }
+    val record =
+        store.coordination.multisigs
+            .collectAsState()
+            .value
+            .firstOrNull { it.id == id }
     if (record == null) {
         Page(store, "Ready multisig", null, back) { Caption("This Ready multisig is no longer watched.") }
         return
@@ -268,8 +272,12 @@ private fun Intents(
     var syncing by remember { mutableStateOf(false) }
     // Null until read, so the empty line never shows ahead of the list.
     var intents by remember { mutableStateOf<List<MultisigIntent>?>(null) }
+    val open =
+        store.coordination.openIntents
+            .collectAsState()
+            .value[record.id]
     // Keyed on the open count too, so a signature or submission made one screen deeper shows here.
-    LaunchedEffect(record.id, store.coordination.openIntents[record.id], refreshed) {
+    LaunchedEffect(record.id, open, refreshed) {
         intents = store.coordination.intents(record.id).filter(::isOpen)
     }
     Column(
@@ -379,7 +387,11 @@ internal fun SharedReceiveScreen(
     id: String,
     back: () -> Unit,
 ) {
-    val record = store.coordination.multisigs.firstOrNull { it.id == id }
+    val record =
+        store.coordination.multisigs
+            .collectAsState()
+            .value
+            .firstOrNull { it.id == id }
     Page(store, "Receive", record?.let(::multisigDisplayName), back) {
         if (record != null) FundingAddress(store, record.address, "Copy address", "QR code of the address")
         Caption("Send only Starknet assets on ${store.collectNetworkInfo().name}.")

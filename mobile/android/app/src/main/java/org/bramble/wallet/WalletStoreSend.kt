@@ -97,7 +97,7 @@ internal suspend fun <T> switchThenOpen(
  * written.
  */
 fun WalletStore.sendRecipients(): RecipientBook {
-    val contacts = coordination.contacts.map { it.copy(address = validateRecipient(it.address) ?: it.address) }
+    val contacts = coordination.contacts.value.map { it.copy(address = validateRecipient(it.address) ?: it.address) }
     return recipientBook(visibleRecords, groups, contacts, activeRecord?.id)
 }
 
