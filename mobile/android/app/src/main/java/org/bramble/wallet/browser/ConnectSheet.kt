@@ -49,13 +49,16 @@ private const val ARM_DELAY_MS = 500L
  * The connection card (the extension's `approval-connect-card.ts`), as iOS `ConnectSheet`: the
  * site, its warnings, the account it would see, and Cancel before Connect. The core shares the
  * active account, so choosing another account switches to it first. A blocked site can only be
- * cancelled; only a decision closes the sheet. [decide] gets the approved account's id, or null;
- * [leave] cancels and closes the browser, so a site that keeps asking cannot hold the person here.
+ * cancelled; only a decision closes the sheet. [decide] gets the approved account's id (echoed as
+ * `reviewed_account_id`), or null; [leave] cancels and closes the browser, so a site that keeps
+ * asking cannot hold the person here. With a multisig presented, the card shows it and Connect
+ * shares it; while the saved choice cannot be opened, Connect waits until the person picks one.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ConnectSheet(
     store: WalletStore,
+    sink: DappRequestSink,
     card: DappRequestSink.Card,
     leave: () -> Unit,
     decide: (String?) -> Unit,
@@ -66,7 +69,8 @@ internal fun ConnectSheet(
         delay(ARM_DELAY_MS)
         armed = true
     }
-    val active = store.activeRecord
+    val multisig = sink.multisig.presented.presentedMultisig(store.coordination.multisigs)
+    val shared = sharedAccountId(store, sink)
     ModalBottomSheet(
         onDismissRequest = { /* Only Cancel or Connect closes it. */ },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { false }),
@@ -94,14 +98,28 @@ internal fun ConnectSheet(
                 style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold, mono = true),
             )
             card.warnings.forEach { StatusLine(it, if (card.blocked) StatusTone.DANGER else StatusTone.MUTED) }
-            AccountChoices(store)
+            PresentedAccountPicker(store, sink)
+            multisig?.let { DappAddress(it.address) } ?: AccountChoices(store)
             StatusLine(DappCopy.connectShares)
             StatusLine(DappCopy.connectNoFee)
-            Decisions(connectable = armed && !card.blocked && active != null && !store.busy, leave = leave) { connect ->
-                decide(if (connect) active?.id else null)
+            Decisions(connectable = armed && !card.blocked && shared != null && !store.busy, leave = leave) { connect ->
+                decide(if (connect) shared else null)
             }
         }
     }
+}
+
+/**
+ * The account Connect shares and echoes as `reviewed_account_id`: the presented multisig, else the
+ * active account; none while the saved choice cannot be opened.
+ */
+private fun sharedAccountId(
+    store: WalletStore,
+    sink: DappRequestSink,
+): String? {
+    val presented = sink.multisig.presented
+    if (presented == DappPresented.Unreadable) return null
+    return presented.presentedMultisig(store.coordination.multisigs)?.id ?: store.activeRecord?.id
 }
 
 /** The accounts on this network; choosing one makes it active, the one the core shares. */

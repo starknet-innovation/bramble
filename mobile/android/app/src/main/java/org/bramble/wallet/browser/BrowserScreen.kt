@@ -95,6 +95,8 @@ fun BrowserScreen(
         }
     bridge.shown = store.network
     LaunchedEffect(bridge) { bridge.run() }
+    // This network's multisigs, for the presented-account choice.
+    LaunchedEffect(store.network) { store.coordination.refresh() }
     Column(
         Modifier.fillMaxSize().padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
@@ -105,6 +107,7 @@ fun BrowserScreen(
             invalid = url == null
             if (url != null) page = url
         }
+        PresentedAccountPicker(store, bridge.sink)
         blockedSite?.let { BlockedSitePanel(it, back) }
         val open = page
         if (script == null) {
@@ -132,7 +135,7 @@ private fun CardSheet(
     }
     when (card.kind) {
         DappCard.Connect -> {
-            ConnectSheet(store, card, leave) { accountId ->
+            ConnectSheet(store, sink, card, leave) { accountId ->
                 if (accountId == null) {
                     bridge.deliver(sink.deny(card))
                 } else {
