@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -248,9 +249,13 @@ private fun Card(
             style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold),
         )
         MultisigStrk20CardText.lines(card, model.network, tokens, address).forEach { Caption(it) }
-        // A co-owner signs only what the card shows; without its action line there is nothing to read.
-        val reviewed = MultisigStrk20CardText.action(card, tokens, address) != null
-        if (strk20Writes(card, PrivacyWrites.capabilities, tokens)) CardControl(model, card, reviewed, scope)
+        // A co-owner signs only what the card shows; without its action and change lines there is
+        // nothing to read.
+        val reviewed =
+            MultisigStrk20CardText.action(card, tokens, address) != null &&
+                null !in MultisigStrk20CardText.change(card, tokens)
+        // Discard only forgets this device's copy, so it stays when the write controls are withheld.
+        CardControl(model, card, strk20Writes(card, PrivacyWrites.capabilities, tokens), reviewed, scope)
     }
 }
 
@@ -258,49 +263,70 @@ private fun Card(
 private fun CardControl(
     model: MultisigStrk20Actions,
     card: Strk20CallSetReview,
+    writes: Boolean,
+    reviewed: Boolean,
+    scope: CoroutineScope,
+) {
+    Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
+        if (writes) WriteControls(model, card, reviewed, scope)
+        if (strk20Discards(card, model.live)) {
+            PillButton(
+                MultisigSetupCopy.strk20Discard,
+                Modifier.weight(1f),
+                PillKind.GHOST,
+                enabled = model.busy == null,
+            ) { scope.launch { model.discard(card) } }
+        }
+    }
+}
+
+/** A card's Continue, Sign, Share, Send and Refresh: the controls that need the write capability. */
+@Composable
+private fun RowScope.WriteControls(
+    model: MultisigStrk20Actions,
+    card: Strk20CallSetReview,
     reviewed: Boolean,
     scope: CoroutineScope,
 ) {
     val busy = model.busy == Strk20Busy.Card(card.id)
     val enabled = model.busy == null
-    Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
-        val control: Triple<String, BrambleIconName?, suspend () -> Unit>? =
-            when {
-                strk20Continues(card, model.proposed) -> {
-                    Triple(MultisigSetupCopy.strk20Continue, null) { model.resume(card) }
-                }
-
-                card.offer == Strk20CallSetOffer.SIGN && reviewed -> {
-                    Triple(MultisigSetupCopy.reviewStrk20Sign, null) { model.sign(card) }
-                }
-
-                card.offer == Strk20CallSetOffer.SHARE -> {
-                    Triple(MultisigSetupCopy.strk20Share, BrambleIconName.SEND) { model.share(card) }
-                }
-
-                card.offer == Strk20CallSetOffer.SEND && !card.submitted -> {
-                    Triple(MultisigSetupCopy.homeSend, BrambleIconName.SEND) { model.send(card) }
-                }
-
-                else -> {
-                    null
-                }
+    val control: Triple<String, BrambleIconName?, suspend () -> Unit>? =
+        when {
+            strk20Continues(card, model.live) -> {
+                Triple(MultisigSetupCopy.strk20Continue, null) { model.resume(card) }
             }
-        control?.let { (label, icon, act) ->
-            PillButton(label, Modifier.weight(1f), PillKind.SECONDARY, icon, busy, enabled) {
-                scope.launch { act() }
+
+            card.offer == Strk20CallSetOffer.SIGN && reviewed -> {
+                Triple(MultisigSetupCopy.reviewStrk20Sign, null) { model.sign(card) }
+            }
+
+            card.offer == Strk20CallSetOffer.SHARE -> {
+                Triple(MultisigSetupCopy.strk20Share, BrambleIconName.SEND) { model.share(card) }
+            }
+
+            card.offer == Strk20CallSetOffer.SEND && !card.submitted -> {
+                Triple(MultisigSetupCopy.homeSend, BrambleIconName.SEND) { model.send(card) }
+            }
+
+            else -> {
+                null
             }
         }
-        if (card.refresh && !card.submitted) {
-            PillButton(
-                MultisigSetupCopy.strk20Refresh,
-                Modifier.weight(1f),
-                PillKind.GHOST,
-                BrambleIconName.REFRESH,
-                enabled = enabled,
-            ) {
-                scope.launch { model.refresh(card) }
-            }
+    control?.let { (label, icon, act) ->
+        PillButton(label, Modifier.weight(1f), PillKind.SECONDARY, icon, busy, enabled) {
+            scope.launch { act() }
+        }
+    }
+    // ponytail: Refresh only for a relay; an account proof's expiry (wallet-core #366) has no line yet.
+    if (card.refresh && !card.submitted && strk20Relayed(card.kind)) {
+        PillButton(
+            MultisigSetupCopy.strk20Refresh,
+            Modifier.weight(1f),
+            PillKind.GHOST,
+            BrambleIconName.REFRESH,
+            enabled = enabled,
+        ) {
+            scope.launch { model.refresh(card) }
         }
     }
 }
@@ -345,7 +371,10 @@ internal object MultisigStrk20CardText {
         return IntentCardText.fill(template, VALUE to value, RECIPIENT to padded(recipient))
     }
 
-    /** The generated `reviewStrk20*` lines filled in: account, network, [action], then a relay's [fee]. */
+    /**
+     * The generated `reviewStrk20*` lines filled in: account, network, [action], its [change], then a
+     * relay's [fee].
+     */
     fun lines(
         card: Strk20CallSetReview,
         network: NetworkInfo,
@@ -356,8 +385,22 @@ internal object MultisigStrk20CardText {
             IntentCardText.fill(MultisigSetupCopy.reviewStrk20Account, "account" to padded(address)),
             IntentCardText.fill(MultisigSetupCopy.reviewStrk20Network, "network" to network.name),
             action(card, tokens, address),
-            fee(card, tokens)?.takeIf { strk20Relayed(card.kind) },
-        )
+        ) +
+            (change(card, tokens) + fee(card, tokens)?.takeIf { strk20Relayed(card.kind) }).filterNotNull()
+
+    /**
+     * One "Keep {value} in this multisig" per note the CallSet returns to the multisig, in the core's
+     * order; null for one that does not decode (a token this wallet does not track).
+     */
+    fun change(
+        card: Strk20CallSetReview,
+        tokens: List<TokenConfig>,
+    ): List<String?> =
+        card.change.map { note ->
+            amount(note.amount, note.tokenAddress, tokens)?.let {
+                IntentCardText.fill(MultisigSetupCopy.reviewStrk20Keep, VALUE to it)
+            }
+        }
 
     /** The action line; null when its token or recipient does not decode, as the extension refuses it. */
     fun action(

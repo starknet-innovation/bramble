@@ -221,7 +221,7 @@ final class Strk20Sweep {
             DappCopy.strk20ShadowSweep
                 .replacingOccurrences(of: "{nonce}", with: review.nonce)
                 .replacingOccurrences(of: "{origin}", with: review.origin),
-            DappCopy.strk20ShadowAnonymizer.replacingOccurrences(of: "{address}", with: review.anonymizer),
+            DappStrk20Cards.anonymizerLine(review.anonymizer),
             DappCopy.strk20ShadowSettles
                 .replacingOccurrences(of: "{tokens}", with: review.tokens.joined(separator: ", ")),
             DappCopy.strk20PlanRelay.replacingOccurrences(of: "{fee}", with: fee(review.fee, tokens: tokens))

@@ -1,10 +1,13 @@
 package org.bramble.wallet.browser
 
 import org.bramble.core.DappCard
+import org.bramble.core.MultisigCall
 import org.bramble.core.NetworkId
 import org.bramble.core.Strk20CollectPolicy
 import org.bramble.core.Strk20NoticeKind
+import org.bramble.core.Strk20SettledToken
 import org.bramble.core.Strk20ShadowInvokeReview
+import org.bramble.core.Strk20ShadowSettlement
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -35,7 +38,7 @@ class DappStrk20CardsTest {
                 "Share a private shadow account commitment for $origin",
                 "Site-chosen scope label Market",
                 "Nonce 0x7",
-                "Shadow account anonymizer 0xabc",
+                "Shadow account anonymizer 0x0000000000000000000000000000000000000000000000000000000000000abc",
             ),
             copy.lines,
         )
@@ -64,12 +67,58 @@ class DappStrk20CardsTest {
             )
         val card = DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, listOf(line), false, facts)
         val copy = strk20Copy(card, origin)!!
-        assertEquals(listOf(line, DappCopy.strk20ShadowControl), copy.lines)
+        assertEquals(
+            listOf(
+                line,
+                "Runs 0 calls through your shadow account #1 for $origin",
+                "Shadow account anonymizer 0x0000000000000000000000000000000000000000000000000000000000000abc",
+                "Nothing settles back into private notes",
+                DappCopy.strk20ShadowControl,
+            ),
+            copy.lines,
+        )
         val bare = DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, emptyList(), false, facts)
-        assertEquals(listOf(DappCopy.strk20Outcome, DappCopy.strk20ShadowControl), strk20Copy(bare, origin)!!.lines)
+        assertEquals(listOf(DappCopy.strk20Outcome) + copy.lines.drop(1), strk20Copy(bare, origin)!!.lines)
         assertEquals(DappCopy.strk20Constraints, copy.constraints)
         val pool = DappCard.Strk20Invoke("a", "0x1", NetworkId.MAINNET, listOf("Pool call"), false, null)
         assertEquals("no control line without a shadow invoke", listOf("Pool call"), strk20Copy(pool, origin)!!.lines)
+    }
+
+    /**
+     * The extension's `shadowInvokeSummaries` over wallet-core's own notice test batch: an own STRK
+     * note, and ETH plus an untracked token to someone else under `collect_policy: all`.
+     */
+    @Test
+    fun shadowInvokeSettlements() {
+        // The core's `accountLabel` for these two felts (JVM tests have no native core).
+        val short = { address: String -> "0x0000…" + address.removePrefix("0x").padStart(4, '0') }
+        val call = MultisigCall(contractAddress = "0x123", entrypoint = "swap", calldata = emptyList())
+        val settlements =
+            listOf(
+                Strk20ShadowSettlement("0x1", true, listOf(Strk20SettledToken("0x4718", "STRK"))),
+                Strk20ShadowSettlement(
+                    "0x999",
+                    false,
+                    listOf(Strk20SettledToken("0x49d3", "ETH"), Strk20SettledToken("0x777", null)),
+                ),
+            )
+        val all = Strk20CollectPolicy.All
+        val review = Strk20ShadowInvokeReview(origin, "Market", 16UL, "0xabc", settlements, all, listOf(call))
+        assertEquals(
+            listOf(
+                "Runs 1 call through your shadow account #16 for $origin",
+                "Shadow account anonymizer 0x0000000000000000000000000000000000000000000000000000000000000abc",
+                "Settles STRK back into private notes",
+                "Settles ETH, 0x0000…0777 into a private note for 0x0000…0999",
+                "This shadow account's whole ETH, 0x0000…0777 balance goes to 0x0000…0999",
+                DappCopy.strk20ShadowControl,
+            ),
+            strk20ShadowLines(review, short),
+        )
+        val diff = review.copy(collect = Strk20CollectPolicy.Diff, calls = listOf(call, call))
+        val lines = strk20ShadowLines(diff, short)
+        assertEquals("Runs 2 calls through your shadow account #16 for $origin", lines[0])
+        assertEquals("no whole-balance line without all", 5, lines.size)
     }
 
     @Test

@@ -3,7 +3,7 @@
 Companion to [privacy-writes.md](privacy-writes.md), the single-signer STRK20 writes (§11); this
 is its multisig section (§12).
 
-## 12. Argent multisig: private balances (wallet-core `v0.19.0`)
+## 12. Argent multisig: private balances (wallet-core `v0.20.0`)
 
 A shared account's home ends its Tokens tab with "Private balances", the extension's
 `multisig-strk20-key-view.ts` / `-key-ui.ts` (`MultisigStrk20Key.swift` / `.kt`,
@@ -80,13 +80,15 @@ authorization and its fragments to the saved co-signers, `share_multisig_strk20_
 and lock-cancelled as the key's share is; "Shared with {count} co-signers." or the partial-share
 line), or, on this wallet's own request once signed to its threshold and not submitted,
 **Continue**: round 2 before the proof; after it, `propose_multisig_strk20_account` again over the
-proof the core keeps (a failed or interrupted proposal), unless a live (not stale or rejected)
-intent of that kind is stored. The core keeps no link from a CallSet to its intent and a repeat
-propose stores a second intent with a different fee and hash, so mobile matches stored intents on
-the core's summaries ("Register the multisig viewing key", "Shield into the multisig").
-Register and Deposit are hidden while an unsubmitted request of their kind is listed: the core
-accepts a second one beside it, but has no way to discard either, and both would spend the same
-nonce. A relayed send's `Send` and `Refresh` are §12.3's. Co-owners
+proof the core keeps (a failed or interrupted proposal), unless the intent it was proposed as
+(`proposed_intent_id`, wallet-core #366) is live (not stale or rejected); the core refuses that
+repeat too. Register and Deposit are hidden while an unsubmitted request of their kind is listed:
+the core accepts a second one beside it, and both would spend the same nonce.
+
+**Discard** (mobile-only; `discard_multisig_strk20_callset`, wallet-core #366) forgets this
+device's copy of a CallSet: its authorization, held request and proof. It shows on any card the
+relay has not accepted whose proposed intent is not live, as the core allows, and frees the kind's
+entry ("Discarded."). A co-owner's copy is untouched. A relayed send's `Send` and `Refresh` are §12.3's. Co-owners
 receive authorizations and fragments through the coordination sync, as they receive the key.
 
 **Intent card.** The frozen intent is an ordinary multisig intent (its summary is the core's, e.g.
@@ -99,16 +101,16 @@ mobile's.
 **Departures and gaps.** The extension re-runs Register or Deposit to resume a signed request;
 mobile names that **Continue** on the card (the core never resumes from a fresh preparation).
 **Known gap (needs a core change):**
-wallet-core `v0.19.0`'s `refresh_multisig_strk20` covers relay proofs only and nothing marks an
-account intent stale with `StaleReason::Proof`: an expired proof window fails at Submit
-(`PreparationUnavailable`) and the person registers or deposits again. The stale card already reads
-`staleProofExpired` when a core sets it. A request that is never finished keeps its kind's entry
-hidden, since v0.19.0 cannot discard a CallSet. The deposit form lists token symbols without their
-public balances. The form, the cards' amounts and a card's review again all read the wallet's
-tracked tokens on the multisig's network (`MultisigStrk20Actions.tokens`), the extension's
-`multisigStrk20ReviewScope`; v0.19.0's `prepare_multisig_strk20_shield` still accepts only a bundled
-token, so a custom token's deposit prepared here is refused by the core; a card for one that reaches
-this wallet still names its amount.
+wallet-core #366 lets `refresh_multisig_strk20` mark an expired account intent
+`Stale { Proof }`, and sets the card's `refresh` for any proved row. Mobile does not call it yet: the
+card's Refresh stays a relay's, and an expired proof window still fails at the intent's Submit
+(`PreparationUnavailable`); the person discards and registers or deposits again. The stale card
+already reads `staleProofExpired` when a core sets it. The deposit form lists token symbols without
+their public balances. The form, the cards' amounts and change, and a card's review again all read
+the wallet's tracked tokens on the multisig's network (`MultisigStrk20Actions.tokens`), the
+extension's `multisigStrk20ReviewScope`; the core's `prepare_multisig_strk20_shield` still accepts
+only a bundled token, so a custom token's deposit prepared here is refused by the core; a card for
+one that reaches this wallet still names its amount.
 
 Tests: `MultisigStrk20ActionsTests` (iOS, two real cores: a 2-of-2 registration held and signed
 here, shared, signed and shared back by the co-owner through their sync, then Continue up to the
@@ -209,10 +211,14 @@ before the review: the single-signer's "preparation failed" line through `Friend
 originating side of that round exists in neither the extension nor the core; the co-owner invite
 card is §12.4's.
 
+**Change.** A transfer or withdraw card adds the extension's "Keep {value} in this multisig" for
+each note the CallSet returns to the multisig (`change`, wallet-core #366, decoded from what the
+digest covers), after the action and before the fee. A change in a token this network does not
+bundle does not decode, and the card is then not offered for signing, as with its action line.
+
 **Departures and gaps.** The extension prepares and collects in one step; mobile shows the review
-first. A request whose proof expired stays listed (v0.19.0 cannot discard a CallSet) and keeps its
-kind's entry hidden; the fresh review is reached from the card's Send or Refresh. The extension's
-change-note line ("Keep … in this multisig") has no core fact, so the card does not show it.
+first. A request whose proof expired stays listed until it is discarded and keeps its kind's entry
+hidden; the fresh review is reached from the card's Send or Refresh.
 Ledger: as §12.2.
 
 Tests: `MultisigStrk20SpendTests` (iOS: the entries, the card words and gates with and without a

@@ -34,6 +34,7 @@ import org.bramble.core.TokenInfo
 import org.bramble.core.formatTokenAmount
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.browser.DappCopy
+import org.bramble.wallet.browser.strk20AnonymizerLine
 import org.bramble.wallet.errors.friendlyError
 import org.bramble.wallet.refreshBalances
 import org.bramble.wallet.send.RpcEndpoint
@@ -285,7 +286,7 @@ fun sweepLines(
 ): List<String> =
     listOf(
         DappCopy.strk20ShadowSweep.replace("{nonce}", review.nonce).replace("{origin}", review.origin),
-        DappCopy.strk20ShadowAnonymizer.replace("{address}", review.anonymizer),
+        strk20AnonymizerLine(review.anonymizer),
         DappCopy.strk20ShadowSettles.replace("{tokens}", review.tokens.joinToString(", ")),
         DappCopy.strk20PlanRelay.replace("{fee}", fee),
     )

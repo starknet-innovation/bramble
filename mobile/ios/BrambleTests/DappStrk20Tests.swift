@@ -50,7 +50,7 @@ final class DappStrk20Tests: XCTestCase {
             "Share a private shadow account commitment for \(origin)",
             "Site-chosen scope label Market",
             "Nonce 0x7",
-            "Shadow account anonymizer 0xabc"
+            "Shadow account anonymizer 0x0000000000000000000000000000000000000000000000000000000000000abc"
         ])
         XCTAssertEqual(copy.action, "Share commitment")
         // A site label is never read as a placeholder.
@@ -74,14 +74,54 @@ final class DappStrk20Tests: XCTestCase {
         let facts = Strk20ShadowInvokeReview(
             origin: origin, label: "Market", nonce: 1, anonymizer: "0xabc", settlements: [], collect: .all, calls: []
         )
-        XCTAssertEqual(try lines([line], shadow: facts), [line, DappCopy.strk20ShadowControl])
+        XCTAssertEqual(try lines([line], shadow: facts), [
+            line,
+            "Runs 0 calls through your shadow account #1 for \(origin)",
+            "Shadow account anonymizer 0x0000000000000000000000000000000000000000000000000000000000000abc",
+            "Nothing settles back into private notes",
+            DappCopy.strk20ShadowControl
+        ])
         XCTAssertTrue(DappCopy.strk20ShadowControl.contains("Sweep in Settings"))
         XCTAssertEqual(
             try lines([], shadow: facts),
-            [DappCopy.strk20Outcome, DappCopy.strk20ShadowControl],
-            "the control line stays when the core lists no action, as on Android"
+            [DappCopy.strk20Outcome] + DappStrk20Cards.shadowLines(facts),
+            "the shadow facts stay when the core lists no action, as on Android"
         )
         XCTAssertEqual(try lines(["Pool call"]), ["Pool call"], "no control line without a shadow invoke")
+    }
+
+    /// The extension's `shadowInvokeSummaries` over wallet-core's own notice test batch: an own STRK
+    /// note, and ETH plus an untracked token to someone else under `collect_policy: all`.
+    func testAShadowInvokeStatesWhatSettlesAndForWhom() {
+        let call = MultisigCall(calldata: [], contractAddress: "0x123", entrypoint: "swap")
+        let token = { (address: String, symbol: String?) in Strk20SettledToken(address: address, symbol: symbol) }
+        let others = [token("0x49d3", "ETH"), token("0x777", nil)]
+        let review = Strk20ShadowInvokeReview(
+            origin: origin,
+            label: "Market",
+            nonce: 16,
+            anonymizer: "0xabc",
+            settlements: [
+                Strk20ShadowSettlement(recipient: "0x1", own: true, tokens: [token("0x4718", "STRK")]),
+                Strk20ShadowSettlement(recipient: "0x999", own: false, tokens: others)
+            ],
+            collect: .all,
+            calls: [call]
+        )
+        XCTAssertEqual(DappStrk20Cards.shadowLines(review), [
+            "Runs 1 call through your shadow account #16 for \(origin)",
+            "Shadow account anonymizer 0x0000000000000000000000000000000000000000000000000000000000000abc",
+            "Settles STRK back into private notes",
+            "Settles ETH, 0x0000…0777 into a private note for 0x0000…0999",
+            "This shadow account's whole ETH, 0x0000…0777 balance goes to 0x0000…0999",
+            DappCopy.strk20ShadowControl
+        ])
+        var diff = review
+        diff.collect = .diff
+        diff.calls = [call, call]
+        let runs = "Runs 2 calls through your shadow account #16 for \(origin)"
+        XCTAssertEqual(DappStrk20Cards.shadowLines(diff).first, runs)
+        XCTAssertFalse(DappStrk20Cards.shadowLines(diff).contains { $0.hasPrefix("This shadow account's whole") })
     }
 
     func testTheCoresNoticesUseTheExtensionsLines() {

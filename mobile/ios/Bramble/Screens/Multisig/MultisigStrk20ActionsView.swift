@@ -140,15 +140,17 @@ struct MultisigStrk20ActionsView: View {
         VStack(alignment: .leading, spacing: BrambleSpace.xs) {
             Text(MultisigStrk20CardText.title(card)).brambleText(BrambleTypeScale.body, weight: BrambleWeight.semibold)
                 .foregroundStyle(skin.text)
+            // By position: a send to this multisig and its change can read the same.
             let lines = MultisigStrk20CardText.lines(card, network: network, tokens: tokens, address: address)
-            ForEach(lines, id: \.self) { line in
+            ForEach(Array(lines.enumerated()), id: \.offset) { _, line in
                 Text(line).brambleText(BrambleTypeScale.caption).foregroundStyle(skin.muted)
             }
-            // A co-owner signs only what the card shows; without its action line there is nothing to read.
-            if canWrite {
-                let action = MultisigStrk20CardText.action(card, tokens: tokens, address: address)
-                cardControl(card, reviewed: action != nil)
-            }
+            // A co-owner signs only what the card shows; without its action and change lines there is
+            // nothing to read.
+            // Discard only forgets this device's copy, so it stays when the write controls are withheld.
+            let action = MultisigStrk20CardText.action(card, tokens: tokens, address: address)
+            let change = MultisigStrk20CardText.change(card, tokens: tokens)
+            cardControl(card, writes: canWrite, reviewed: action != nil && !change.contains(nil))
         }
         .padding(BrambleSpace.md)
         .background(skin.sunken, in: RoundedRectangle(cornerRadius: BrambleRadius.md, style: .continuous))
@@ -183,10 +185,22 @@ struct MultisigStrk20ActionsView: View {
     }
 
     @ViewBuilder
-    private func cardControl(_ card: Strk20CallSetReview, reviewed: Bool) -> some View {
-        let busy = model.busy == .card(card.id)
+    private func cardControl(_ card: Strk20CallSetReview, writes: Bool, reviewed: Bool) -> some View {
         HStack(spacing: BrambleSpace.sm) {
-            if MultisigStrk20Actions.continues(card, proposed: model.proposed) {
+            if writes { writeControls(card, reviewed: reviewed) }
+            if MultisigStrk20Actions.discards(card, live: model.live) {
+                PillButton(MultisigSetupCopy.strk20Discard, kind: .ghost, small: true) { model.discard(card) }
+            }
+        }
+        .disabled(model.busy != nil)
+    }
+
+    /// A card's Continue, Sign, Share, Send and Refresh: the controls that need the write capability.
+    @ViewBuilder
+    private func writeControls(_ card: Strk20CallSetReview, reviewed: Bool) -> some View {
+        let busy = model.busy == .card(card.id)
+        Group {
+            if MultisigStrk20Actions.continues(card, live: model.live) {
                 PillButton(MultisigSetupCopy.strk20Continue, kind: .secondary, busy: busy, small: true) {
                     model.resume(card)
                 }
@@ -203,13 +217,13 @@ struct MultisigStrk20ActionsView: View {
                     model.send(card)
                 }
             }
-            if card.refresh, !card.submitted {
+            // ponytail: Refresh only for a relay; an account proof's expiry (wallet-core #366) has no line yet.
+            if card.refresh, !card.submitted, MultisigStrk20Actions.relayed(card.kind) {
                 PillButton(MultisigSetupCopy.strk20Refresh, kind: .ghost, icon: .refresh, small: true) {
                     model.refresh(card)
                 }
             }
         }
-        .disabled(model.busy != nil)
     }
 }
 
@@ -236,7 +250,7 @@ enum MultisigStrk20CardText {
     }
 
     /// The generated `reviewStrk20*` lines with their placeholders filled: account, network,
-    /// `action`, then a relay's `fee`.
+    /// `action`, its `change`, then a relay's `fee`.
     static func lines(
         _ card: Strk20CallSetReview, network: NetworkInfo, tokens: [TokenConfig], address: String
     ) -> [String] {
@@ -245,9 +259,17 @@ enum MultisigStrk20CardText {
         return [
             fill(MultisigSetupCopy.reviewStrk20Account, ["account": padded(address)]),
             fill(MultisigSetupCopy.reviewStrk20Network, ["network": network.name]),
-            action(card, tokens: tokens, address: address),
-            fee
-        ].compactMap(\.self)
+            action(card, tokens: tokens, address: address)
+        ].compactMap(\.self) + (change(card, tokens: tokens) + [fee]).compactMap(\.self)
+    }
+
+    /// One "Keep {value} in this multisig" per note the CallSet returns to the multisig, in the
+    /// core's order; nil for one that does not decode (a token this wallet does not track).
+    static func change(_ card: Strk20CallSetReview, tokens: [TokenConfig]) -> [String?] {
+        card.change.map { note in
+            amount(note.amount, token: note.tokenAddress, tokens: tokens)
+                .map { MultisigTxText.fill(MultisigSetupCopy.reviewStrk20Keep, ["value": $0]) }
+        }
     }
 
     /// The action line; nil when its token or recipient does not decode, as the extension refuses it.
