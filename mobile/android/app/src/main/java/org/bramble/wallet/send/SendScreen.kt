@@ -20,7 +20,6 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
@@ -31,6 +30,10 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleControl
@@ -74,8 +77,8 @@ internal val capsule = RoundedCornerShape(percent = 50)
  * `WalletKey.Send`, opening on [startToken]); [openAddressBook] takes the recipient stage's Save to the
  * address book, [manageTokens] opens the token list from the asset stage, and [viewActivity] leaves
  * every flow for the Activity tab. [prepared] is a journey its caller already set up (Fund's "Fund
- * from this wallet"). The plan is closed when
- * the screen leaves, and on lock by `WalletStore`.
+ * from this wallet"). A routed journey is held by [SendViewModel], so a configuration change keeps
+ * it; its plan is closed when the entry is popped, and on lock by `WalletStore`.
  */
 @Composable
 fun SendScreen(
@@ -87,13 +90,17 @@ fun SendScreen(
     startToken: String? = null,
     prepared: SendFlowModel? = null,
 ) {
-    val model = remember { prepared ?: store.makeSendModel(startToken) }
+    // A routed Send lives in its entry's ViewModel, so a configuration change keeps its input and
+    // stage; a prepared one belongs to its caller's screen and closes with it.
+    val held = if (prepared == null) viewModel { SendViewModel(store, startToken) } else null
+    val model = held?.model ?: prepared
     if (model == null) {
         // Locked, or an account the core will not sign for (Home says why): nothing to show.
         LaunchedEffect(Unit) { back() }
         return
     }
-    DisposableEffect(model) { onDispose { model.close() } }
+    if (prepared != null) DisposableEffect(model) { onDispose { model.close() } }
+    val scope = held?.viewModelScope ?: rememberCoroutineScope()
     // A journey its caller set up (Fund's funding Send) is drawn inside that caller's screen, so
     // system Back takes the header's rule: a step back, nothing while the plan is mid-flight.
     BackHandler(enabled = prepared != null) { stepBack(model, back) }
@@ -115,32 +122,30 @@ fun SendScreen(
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
         FlowHeader(model.title, network = store.networkLabel, back = { stepBack(model, back) })
-        StageContent(store, model, saveContact, back, viewActivity, manageTokens)
+        when (model.stage) {
+            SendFlowModel.Stage.RECIPIENT -> RecipientStage(store, model, saveContact)
+            SendFlowModel.Stage.ASSET -> AssetStage(store, model, manageTokens)
+            else -> StageContent(store, model, scope, back, viewActivity)
+        }
         Spacer(Modifier.height(BrambleSpace.lg))
     }
 }
 
-/** The body of [model]'s current stage; [back] and [viewActivity] are the outcomes' ways off it. */
+/**
+ * The body of [model]'s current stage from the amount on; [back] and [viewActivity] are the
+ * outcomes' ways off it. Review, fee retry and status checks run on [scope], the journey's own, so
+ * a recreation does not strand a stage mid-step.
+ */
 @Composable
 private fun StageContent(
     store: WalletStore,
     model: SendFlowModel,
-    saveContact: ((String) -> Unit)?,
+    scope: CoroutineScope,
     back: () -> Unit,
     viewActivity: () -> Unit,
-    manageTokens: (() -> Unit)? = null,
 ) {
-    val scope = rememberCoroutineScope()
     val view = LocalView.current
     when (model.stage) {
-        SendFlowModel.Stage.RECIPIENT -> {
-            RecipientStage(store, model, saveContact)
-        }
-
-        SendFlowModel.Stage.ASSET -> {
-            AssetStage(store, model, manageTokens)
-        }
-
         SendFlowModel.Stage.DETAILS, SendFlowModel.Stage.REVIEWING -> {
             DetailsStage(store, model) {
                 // The amount field is a platform view: close its keyboard so Review is not covered.
@@ -172,6 +177,10 @@ private fun StageContent(
 
         SendFlowModel.Stage.PENDING, SendFlowModel.Stage.SUBMITTED, SendFlowModel.Stage.FAILED -> {
             SendOutcomeStage(store, model, scope, back, viewActivity)
+        }
+
+        SendFlowModel.Stage.RECIPIENT, SendFlowModel.Stage.ASSET -> {
+            // Drawn by SendScreen, which holds their exits.
         }
     }
 }
@@ -366,5 +375,24 @@ private fun Shortcut(
             color = if (enabled) skin.text else skin.muted,
             style = textStyle(BrambleTypeScale.caption, BrambleWeight.semibold),
         )
+    }
+}
+
+/**
+ * A routed Send journey ([SendFlowModel]: the typed recipient and amount, the token, the stage and
+ * the open plan), held in its Navigation 3 entry's ViewModelStore so a configuration change keeps
+ * it. Never a secret: the input is public, and signing happens in the core by account id. Cleared
+ * on pop and on lock (`AppViewModel.entryStores`), which closes the plan; null [model] while
+ * locked or for an account the core will not sign for.
+ */
+class SendViewModel(
+    store: WalletStore,
+    startToken: String?,
+) : ViewModel() {
+    /** The journey, made once for the entry. */
+    val model: SendFlowModel? = store.makeSendModel(startToken)
+
+    override fun onCleared() {
+        model?.close()
     }
 }
