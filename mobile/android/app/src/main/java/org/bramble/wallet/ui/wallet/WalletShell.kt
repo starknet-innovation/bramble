@@ -244,6 +244,7 @@ private fun WalletHeader(
             portfolio.balances.collectAsState().value,
             portfolio.priceView.collectAsState().value,
         )
+    val spoken = headerStatus(store, account?.displayName.orEmpty(), label, issue, balanceError == null)
     Row(
         Modifier.fillMaxWidth().padding(top = BrambleSpace.sm),
         horizontalArrangement = Arrangement.spacedBy(BrambleSpace.md),
@@ -256,8 +257,7 @@ private fun WalletHeader(
                     contentDescription = "Accounts"
                     role = Role.Button
                     // `aria-describedby="network-status-detail"`: the header's data-freshness copy.
-                    stateDescription =
-                        headerStatus(store, account?.displayName.orEmpty(), label, issue, balanceError == null)
+                    stateDescription = spoken
                 }.clickable(onClick = openAccounts),
             horizontalArrangement = Arrangement.spacedBy(BrambleSpace.md),
             verticalAlignment = Alignment.CenterVertically,
@@ -326,6 +326,7 @@ private fun HeaderActions(
  * The account trigger's spoken value (iOS `WalletShell` header): the name, the network, then the
  * portfolio's data issue (else a degraded-network note) and the private-balance status.
  */
+@Composable
 private fun headerStatus(
     store: WalletStore,
     name: String,
@@ -334,6 +335,13 @@ private fun headerStatus(
     healthy: Boolean,
 ): String {
     val network = issue?.let { ", $it" } ?: if (healthy) "" else ", network degraded"
-    val privacy = store.privacyStatusText?.let { ", $it" }.orEmpty()
+    val status =
+        privacyStatusText(
+            store.network.collectAsState().value,
+            store.privacy.reading
+                .collectAsState()
+                .value,
+        )
+    val privacy = status?.let { ", $it" }.orEmpty()
     return "$name, $label$network$privacy"
 }

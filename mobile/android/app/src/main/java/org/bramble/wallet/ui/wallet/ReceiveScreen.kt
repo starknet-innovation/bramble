@@ -113,7 +113,9 @@ fun ReceiveScreen(
                         .collectAsState()
                         .value,
                 ),
-                store.privacy.reading,
+                store.privacy.reading
+                    .collectAsState()
+                    .value,
             ),
             journey = openPrivacy,
         )

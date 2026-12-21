@@ -5,9 +5,11 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import org.bramble.core.ActivityContact
+import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
 import org.bramble.core.TrackedToken
 import org.bramble.wallet.AccountsSnapshot
+import org.bramble.wallet.FeatureFlagStore
 import org.bramble.wallet.NetworkPreference
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.endpointNetwork
@@ -45,3 +47,10 @@ fun WalletStore.collectActivityContacts(): List<ActivityContact> =
         network.collectAsState().value,
         coordination.contacts.collectAsState().value,
     )
+
+/** [FeatureFlagStore.enabled] over the collected snapshots, so a screen redraws when a flag flips. */
+@Composable
+fun FeatureFlagStore.collectEnabled(
+    flag: String,
+    network: NetworkId,
+): Boolean = enabled(flag, network, snapshots.collectAsState().value)

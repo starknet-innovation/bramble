@@ -17,6 +17,8 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.launch
 import org.bramble.core.HomePrivateRow
+import org.bramble.core.NetworkId
+import org.bramble.core.PrivacyReading
 import org.bramble.core.PrivacyStatus
 import org.bramble.core.homePrivateRow
 import org.bramble.core.privacyStatus
@@ -37,26 +39,32 @@ import org.bramble.wallet.ui.collectTracked
 // Home's private-balance surfaces, port of the iOS `ShieldedHeroLabel`, `PrivacyRetryRow` and the
 // header's `privacyStatusText`. The core decides each (`privacyStatus`, `shieldedBalancesIncluded`).
 
-/** `privacyDataIssue`: the core's private-balance status for the active reading. */
-val WalletStore.privacyHeaderStatus: PrivacyStatus get() = privacyStatus(network.value, privacy.reading)
-
-/** The header's spoken private-balance status, or null while the reading is current. */
-val WalletStore.privacyStatusText: String?
-    get() =
-        when (privacyHeaderStatus) {
-            PrivacyStatus.CURRENT -> null
-            PrivacyStatus.REFRESHING -> PrivacyCopy.statusRefreshing
-            PrivacyStatus.UNAVAILABLE -> PrivacyCopy.statusUnavailable
-            PrivacyStatus.OTHER_WALLET -> PrivacyCopy.otherWallet
-        }
+/**
+ * The header's spoken private-balance status (`privacyDataIssue`: the core's status for the
+ * [reading] on [network]), or null while the reading is current.
+ */
+fun privacyStatusText(
+    network: NetworkId,
+    reading: PrivacyReading,
+): String? =
+    when (privacyStatus(network, reading)) {
+        PrivacyStatus.CURRENT -> null
+        PrivacyStatus.REFRESHING -> PrivacyCopy.statusRefreshing
+        PrivacyStatus.UNAVAILABLE -> PrivacyCopy.statusUnavailable
+        PrivacyStatus.OTHER_WALLET -> PrivacyCopy.otherWallet
+    }
 
 /** `.hero-stale`: "Includes shielded balances" under the total, when the total counts any. */
 @Composable
 fun ShieldedHeroLabel(store: WalletStore) {
     val included =
         shieldedBalancesIncluded(
-            store.privacy.reading,
-            store.privacy.state,
+            store.privacy.reading
+                .collectAsState()
+                .value,
+            store.privacy.state
+                .collectAsState()
+                .value,
             hiddenTokenAddresses(store.portfolio.collectTracked()),
         )
     if (!included) return
@@ -78,7 +86,13 @@ fun ShieldedHeroLabel(store: WalletStore) {
 @Composable
 fun PrivacyRetryRow(store: WalletStore) {
     // Home's private-balances row under the token list: the retry, the no-pool answer, or none.
-    val row = homePrivateRow(store.network.collectAsState().value, store.privacy.reading)
+    val row =
+        homePrivateRow(
+            store.network.collectAsState().value,
+            store.privacy.reading
+                .collectAsState()
+                .value,
+        )
     if (row == HomePrivateRow.NONE) return
     val retry = row == HomePrivateRow.RETRY
     val value = if (retry) PrivacyCopy.retry else PrivacyCopy.blockedNetworkTitle

@@ -57,6 +57,7 @@ import org.bramble.wallet.staking.StakingCopy
 import org.bramble.wallet.swap.SwapCopy
 import org.bramble.wallet.ui.CopyButton
 import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectEnabled
 import org.bramble.wallet.ui.collectNetworkInfo
 import org.bramble.wallet.ui.collectNetworkLabel
 import org.bramble.wallet.ui.collectTracked
@@ -104,7 +105,7 @@ fun TokenDetailScreen(
             if (canSend(active, network, token.address)) {
                 PillButton("Send", icon = BrambleIconName.SEND) { send(token.address) }
             }
-            if (store.flags.enabled(FeatureFlagStore.SWAP, network.network)) {
+            if (store.flags.collectEnabled(FeatureFlagStore.SWAP, network.network)) {
                 PillButton(
                     SwapCopy.homeAction,
                     kind = PillKind.SECONDARY,

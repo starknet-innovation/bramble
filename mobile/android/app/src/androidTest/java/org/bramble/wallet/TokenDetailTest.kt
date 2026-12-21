@@ -53,7 +53,13 @@ class TokenDetailTest {
         waitFor(hasText(PrivacyCopy.detailShield) and hasClickAction())
         val assumed =
             onMainThread {
-                tokenDetailPrivacy(network.value, DeploymentState.UNKNOWN, privacy.reading, strk.address, privacy.state)
+                tokenDetailPrivacy(
+                    network.value,
+                    DeploymentState.UNKNOWN,
+                    privacy.reading.value,
+                    strk.address,
+                    privacy.state.value,
+                )
             }
         assertNotEquals("the real deployment changes the answer", action, assumed.action)
     }

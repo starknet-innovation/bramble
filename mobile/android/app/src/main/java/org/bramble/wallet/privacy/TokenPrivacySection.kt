@@ -20,6 +20,8 @@ import org.bramble.core.DeploymentState
 import org.bramble.core.DetailAction
 import org.bramble.core.DetailSummary
 import org.bramble.core.NetworkId
+import org.bramble.core.PrivacyReading
+import org.bramble.core.PrivacyState
 import org.bramble.core.TokenDetailPrivacy
 import org.bramble.core.tokenDetailPrivacy
 import org.bramble.wallet.WalletStore
@@ -38,13 +40,15 @@ import org.bramble.wallet.design.textStyle
 /**
  * The core's answer for [tokenAddress]'s private half on token detail (`tokenDetailPrivacy`),
  * from the store's real deployment judgement and privacy reading; a screen passes the [network]
- * and [deployment] it collected.
+ * [deployment] and privacy [reading] and [state] it collected.
  */
 fun WalletStore.tokenDetailPrivacyFor(
     tokenAddress: String,
     network: NetworkId = this.network.value,
     deployment: DeploymentState = this.deployment.value,
-): TokenDetailPrivacy = tokenDetailPrivacy(network, deployment, privacy.reading, tokenAddress, privacy.state)
+    reading: PrivacyReading = privacy.reading.value,
+    state: PrivacyState? = privacy.state.value,
+): TokenDetailPrivacy = tokenDetailPrivacy(network, deployment, reading, tokenAddress, state)
 
 /**
  * Token detail's private half, twin of the iOS `TokenPrivacySection`: the "Private balance" line
@@ -64,7 +68,9 @@ fun TokenPrivacySection(
     val skin = LocalSkin.current
     val network by store.network.collectAsState()
     val deployment by store.deployment.collectAsState()
-    val detail = store.tokenDetailPrivacyFor(tokenAddress, network, deployment)
+    val reading by store.privacy.reading.collectAsState()
+    val state by store.privacy.state.collectAsState()
+    val detail = store.tokenDetailPrivacyFor(tokenAddress, network, deployment, reading, state)
     // Hands this token to the journey: its shield, or (spend) its unshield.
     val handOff = { spend: Boolean -> journey(tokenAddress, spend) }
     val open = { journey(null, false) }

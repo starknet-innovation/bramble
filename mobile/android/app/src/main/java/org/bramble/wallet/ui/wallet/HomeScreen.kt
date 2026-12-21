@@ -43,6 +43,7 @@ import org.bramble.wallet.staking.StakingCopy
 import org.bramble.wallet.stakingAvailable
 import org.bramble.wallet.strkFunded
 import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectEnabled
 
 /**
  * `homeView()` from `portfolio/home-view.ts`, port of the iOS `HomeView`: hero total, the four
@@ -133,7 +134,7 @@ private fun ActionRow(
             actions.send()
         }
         // Hidden while the remote `swap.enabled` kill switch is on for this network.
-        if (store.flags.enabled(FeatureFlagStore.SWAP, network)) {
+        if (store.flags.collectEnabled(FeatureFlagStore.SWAP, network)) {
             ActionTile(
                 org.bramble.wallet.swap.SwapCopy.homeAction,
                 BrambleIconName.SWAP,
@@ -151,7 +152,9 @@ private fun ActionRow(
                         .collectAsState()
                         .value,
                 ),
-                store.privacy.reading,
+                store.privacy.reading
+                    .collectAsState()
+                    .value,
             ),
             readOnly = shieldReadOnly(signability),
             journey = actions.privacy,
