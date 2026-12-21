@@ -14,6 +14,7 @@ import kotlinx.coroutines.CancellationException
  */
 class SessionGuard {
     private var epoch = 0L
+    private val listeners = mutableListOf<() -> Unit>()
 
     /** The current epoch, taken by an action before its first core call. */
     fun ticket(): Long = epoch
@@ -21,9 +22,26 @@ class SessionGuard {
     /** True while no lock has ended the session since [ticket] was taken. */
     fun isCurrent(ticket: Long): Boolean = ticket == epoch
 
-    /** Moves the epoch on (every lock), so every earlier ticket stops being current. */
+    /**
+     * Moves the epoch on (every lock), so every earlier ticket stops being current, then runs every
+     * [onEnd] listener synchronously, in registration order. Runs on a snapshot, so a listener may
+     * close its own (or another) registration during dispatch.
+     */
     fun end() {
         epoch += 1
+        listeners.toList().forEach { it() }
+    }
+
+    /**
+     * Registers [listener] to run synchronously inside every [end], on the main thread, after the
+     * epoch has moved on. This is how UI state held outside the store (an activity-scoped ViewModel)
+     * drops session state in the same frame as the lock (threat T3), rather than a frame later from
+     * a flow collector. Register in `init`, close the returned handle in `onCleared`. A listener
+     * must not throw: it would stop the listeners after it.
+     */
+    fun onEnd(listener: () -> Unit): AutoCloseable {
+        listeners += listener
+        return AutoCloseable { listeners.remove(listener) }
     }
 }
 
