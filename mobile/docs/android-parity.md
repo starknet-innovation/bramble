@@ -42,7 +42,12 @@ under 500 lines.
   instrumentation input, and the orchestrator gives every test a fresh process on the default,
   mainnet (section 8.4).
 - `pendingBackup` (words for the save/confirm steps) is cleared on finish and on `lock()`, which also
-  resets `tab` to HOME and routes to LOCKED once a vault exists (ONBOARDING otherwise).
+  routes to LOCKED once a vault exists (ONBOARDING otherwise).
+- App-level UI state lives in the activity-scoped `AppViewModel`, not the store: the dock `tab`, the
+  toast and Unlock's `biometricNotice`. Store actions raise toasts and the notice through
+  `WalletStore.events`, an unlimited `Channel` the view model collects, so one raised during
+  recreation is not lost. The view model registers `session.onEnd`, so every lock resets `tab` to
+  HOME in the same frame.
 - Core calls run on `Dispatchers.Default` behind `busy`; the UI never calls `WalletCore` directly.
 - **Lock epoch** (`SessionGuard.kt`). `unlock` and `reveal_recovery_phrase` run PBKDF2 in the core
   without holding its session mutex, and `unlock` installs the session only when PBKDF2 ends, so a

@@ -71,7 +71,10 @@ internal const val HEADLINE_TRACKING = -0.035f
  * counts down (the core refuses early attempts regardless).
  */
 @Composable
-fun UnlockScreen(store: WalletStore) {
+fun UnlockScreen(
+    store: WalletStore,
+    biometricNotice: String?,
+) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
     val activity = LocalContext.current
@@ -80,7 +83,7 @@ fun UnlockScreen(store: WalletStore) {
     val now = rememberThrottleClock(store)
     LaunchedEffect(Unit) {
         store.refreshSecurity()
-        if (store.security.biometricEnabled && store.biometricNotice == null) store.unlockWithBiometric(activity)
+        if (store.security.biometricEnabled && biometricNotice == null) store.unlockWithBiometric(activity)
     }
     val remaining = store.retryRemainingMs(now)
     val unlock: () -> Unit = {
@@ -105,7 +108,7 @@ fun UnlockScreen(store: WalletStore) {
             onValueChange = { passphrase = it },
             onSubmit = { if (passphrase.isNotEmpty() && store.retryRemainingMs() == 0L) unlock() },
         )
-        StatusLine(store.biometricNotice, StatusTone.DANGER)
+        StatusLine(biometricNotice, StatusTone.DANGER)
         StatusLine(if (remaining > 0) throttledText(remaining) else failure, StatusTone.DANGER)
         FlexSpacer()
         // The foot action: toasts stack above it (`toastAnchor`), never between it and the status.

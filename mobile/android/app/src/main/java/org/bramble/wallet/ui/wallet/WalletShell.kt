@@ -42,6 +42,7 @@ import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
 import kotlinx.coroutines.launch
 import org.bramble.core.explorerAccountUrl
+import org.bramble.wallet.AppViewModel
 import org.bramble.wallet.Tab
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.AccountAvatar
@@ -67,7 +68,10 @@ import org.bramble.wallet.send.SendScreen
  * Flow screens replace it (the system back gesture pops them); the accounts sheet opens over it.
  */
 @Composable
-fun WalletShell(store: WalletStore) {
+fun WalletShell(
+    store: WalletStore,
+    app: AppViewModel,
+) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
     var flows by remember { mutableStateOf(listOf<Flow>()) }
@@ -81,17 +85,15 @@ fun WalletShell(store: WalletStore) {
     val push = { next: Flow -> flows = flows + next }
     // A receipt's "View in Activity tab": every flow closes, whatever opened the journey.
     val showActivity = {
-        store.tab = Tab.ACTIVITY
+        app.tab = Tab.ACTIVITY
         flows = emptyList()
     }
-    val openSend = { token: String? ->
+    // Send on a token (by address), or Swap selling one (by tracked id); null is STRK, or ETH → STRK.
+    val open = { journey: Flow, token: String? ->
         sendToken = token
-        push(Flow.SEND)
+        push(journey)
     }
-    val openSwap = { token: String? ->
-        sendToken = token
-        push(Flow.SWAP)
-    }
+    val arguments = FlowArguments(tokenId, sendToken, { open(Flow.SEND, it) }, { open(Flow.SWAP, it) }, showActivity)
     BackHandler(enabled = flows.isNotEmpty()) { pop() }
     CloseStaleSpend(store)
 
@@ -99,14 +101,14 @@ fun WalletShell(store: WalletStore) {
     if (flow != null) {
         Box(Modifier.fillMaxSize().background(skin.bg).safeDrawingPadding()) {
             CompositionLocalProvider(LocalShowActivity provides showActivity) {
-                FlowScreen(flow, store, FlowArguments(tokenId, sendToken, openSend, openSwap, showActivity), pop, push)
+                FlowScreen(flow, store, arguments, pop, push)
             }
         }
         return
     }
 
     DockFrame(
-        store = store,
+        app = app,
         refreshing = refreshing,
         refresh = {
             scope.launch {
@@ -117,7 +119,7 @@ fun WalletShell(store: WalletStore) {
         },
     ) {
         WalletHeader(store, openAccounts = { accountsOpen = true }, openBrowser = { push(Flow.BROWSER) })
-        DockScreen(store, push, openSend = { openSend(null) }, openSwap = { openSwap(null) }) { id ->
+        DockScreen(store, app, push, arguments) { id ->
             tokenId = id
             push(Flow.TOKEN_DETAIL)
         }
@@ -219,30 +221,31 @@ private fun FlowScreen(
 }
 
 /**
- * The dock screen for the selected tab; [openSend] opens the Send journey on STRK, [openSwap] the
- * Swap journey on ETH → STRK, [openToken] a tracked token's detail by id.
+ * The dock screen for [AppViewModel.tab]; [arguments] opens Send on STRK and Swap on ETH → STRK,
+ * [openToken] a tracked token's detail by id.
  */
 @Composable
 private fun DockScreen(
     store: WalletStore,
+    app: AppViewModel,
     push: (Flow) -> Unit,
-    openSend: () -> Unit,
-    openSwap: () -> Unit,
+    arguments: FlowArguments,
     openToken: (String) -> Unit,
 ) {
-    when (store.tab) {
+    when (app.tab) {
         Tab.HOME -> {
             HomeScreen(
                 store,
                 HomeActions(
                     receive = { push(Flow.RECEIVE) },
-                    send = openSend,
-                    swap = openSwap,
+                    send = { arguments.openSend(null) },
+                    swap = { arguments.openSwap(null) },
                     privacy = { push(Flow.PRIVACY) },
                     openToken = openToken,
                     manageTokens = { push(Flow.TOKENS) },
                     staking = { push(Flow.STAKING) },
                     nfts = { push(Flow.NFTS) },
+                    settings = { app.tab = Tab.SETTINGS },
                 ),
             )
         }
@@ -261,7 +264,7 @@ private fun DockScreen(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun DockFrame(
-    store: WalletStore,
+    app: AppViewModel,
     refreshing: Boolean,
     refresh: () -> Unit,
     content: @Composable () -> Unit,
@@ -294,8 +297,8 @@ private fun DockFrame(
             }
         }
         FloatingDock(
-            tab = store.tab,
-            onSelect = { store.tab = it },
+            tab = app.tab,
+            onSelect = { app.tab = it },
             modifier = Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = BrambleSpace.lg),
         )
     }

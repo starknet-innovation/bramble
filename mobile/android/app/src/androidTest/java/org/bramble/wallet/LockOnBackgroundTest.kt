@@ -49,8 +49,12 @@ class LockOnBackgroundTest {
         val r = robot()
         r.importPublicWalletDirectly()
         r.waitForHome()
+        val app = r.app
+        rule.runOnUiThread { app.tab = Tab.SETTINGS }
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
         rule.waitUntil(5_000) { r.onMain { route } == Route.LOCKED }
+        // The lock resets the tab in the same frame (SessionGuard.onEnd), not on the next unlock.
+        assertEquals(Tab.HOME, rule.runOnUiThread { app.tab })
         r.awaitCoreStatus(WalletStatus.LOCKED)
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         r.waitForText("Welcome back")

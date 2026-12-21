@@ -39,7 +39,7 @@ fun WalletStore.onForeground() {
 private fun WalletStore.invalidateBiometric() {
     runCatching { walletCore.biometricInvalidated() }
     biometrics.delete()
-    biometricNotice = securityCopy(BrambleCopy.biometricInvalidated)
+    events.trySend(StoreEvent.BiometricNotice(securityCopy(BrambleCopy.biometricInvalidated)))
     lock()
 }
 
@@ -71,7 +71,7 @@ suspend fun WalletStore.unlockWithBiometric(activity: Context) {
 
         is BiometricVault.Read.Secret -> {
             if (unlockWithSecret(read.bytes, ticket)) {
-                biometricNotice = null
+                events.trySend(StoreEvent.BiometricNotice(null))
                 refreshSecurity()
                 enterWallet(ticket)
             }
