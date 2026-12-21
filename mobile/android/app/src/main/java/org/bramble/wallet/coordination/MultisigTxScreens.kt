@@ -26,6 +26,7 @@ import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
+import org.bramble.wallet.ui.collectTracked
 import org.bramble.wallet.ui.shortAddress
 
 // Multisig transaction screens (M18), port of the iOS `MultisigProposeView.swift` and
@@ -111,7 +112,7 @@ internal fun MultisigProposeScreen(
     var amount by remember { mutableStateOf("") }
     val copy = ProposalCopy(MultisigTxText.NEW_TRANSACTION, MultisigTxText.READY)
     ProposalScreen(store, copy, multisigId, back) { _, control ->
-        val tokens = store.portfolio.tracked.map { it.token }
+        val tokens = store.portfolio.collectTracked().map { it.token }
         val selected = tokenId ?: tokens.firstOrNull()?.id
         val request = selected?.let { MultisigProposalRequest.Transfer(it, recipient, amount) }
         if (tokens.isEmpty()) {

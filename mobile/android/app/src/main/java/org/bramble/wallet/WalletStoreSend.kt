@@ -48,7 +48,7 @@ fun WalletStore.makeSendModel(startToken: String? = null): SendFlowModel? {
         startToken,
         trackedTokens = portfolio.preferences.trustedTokenAddresses(networkInfo.network),
         transport = rpc.transport,
-        pricing = portfolio.priceBook to portfolio.currency,
+        pricing = portfolio.priceBook to portfolio.currency.value,
         gasless = GaslessDriver(portfolio.transport),
     )
 }
@@ -107,7 +107,7 @@ fun WalletStore.sendRecipients(): RecipientBook {
  */
 suspend fun WalletStore.refreshBalances(ticket: Long = session.ticket()) {
     val account = activeRecord?.takeIf { session.isCurrent(ticket) } ?: return
-    if (portfolio.scope?.accountId != account.id) {
+    if (portfolio.scope.value?.accountId != account.id) {
         portfolio.load(account, networkInfo)
     } else {
         portfolio.refresh(force = true)

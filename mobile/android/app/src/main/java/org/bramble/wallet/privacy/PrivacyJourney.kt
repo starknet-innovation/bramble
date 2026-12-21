@@ -244,7 +244,7 @@ suspend fun WalletStore.privacyJourney(): PrivacyJourneyBlock {
     return resolvePrivacyJourney(
         network.value,
         deployment.value,
-        strkFunded,
+        strkFunded(),
         PrivacyJourneyReads(
             reading = { privacy.reading },
             checkDeployment = { rpc.deploymentState(account.address, info) },

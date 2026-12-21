@@ -2,11 +2,15 @@ package org.bramble.wallet.ui
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import org.bramble.core.NetworkInfo
+import org.bramble.core.TrackedToken
 import org.bramble.wallet.AccountsSnapshot
 import org.bramble.wallet.NetworkPreference
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.endpointNetwork
+import org.bramble.wallet.portfolio.PortfolioStore
 
 // Compose reads of values the store derives from its flows (#1251). The store exposes StateFlow, so
 // a screen that shows a derived value collects the flow it comes from, and recomposes on a change.
@@ -22,3 +26,11 @@ fun WalletStore.collectNetworkInfo(): NetworkInfo = endpointNetwork(network.coll
 /** [WalletStore.accounts] as last read; recomposes when the core's account state changes. */
 @Composable
 fun WalletStore.collectAccounts(): AccountsSnapshot = accounts.collectAsState().value
+
+/** [PortfolioStore.tracked], recomposing on a scope change and on Show or Add (its preferences revision). */
+@Composable
+fun PortfolioStore.collectTracked(): List<TrackedToken> {
+    val scope by scope.collectAsState()
+    val revision by preferencesRevision.collectAsState()
+    return remember(scope, revision) { tracked }
+}

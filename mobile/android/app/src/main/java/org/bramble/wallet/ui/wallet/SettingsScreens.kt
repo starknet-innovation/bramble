@@ -264,7 +264,9 @@ fun AppearanceScreen(
                 "EUR" to org.bramble.core.DisplayCurrency.EUR,
                 "GBP" to org.bramble.core.DisplayCurrency.GBP,
             ),
-            store.portfolio.currency,
+            store.portfolio.currency
+                .collectAsState()
+                .value,
         ) { next -> scope.launch { store.portfolio.setCurrency(next) } }
         Text(
             "Prices and portfolio totals use this display currency. Token balances remain unchanged.",
@@ -278,5 +280,5 @@ fun AppearanceScreen(
 @Composable
 private fun appearanceSummary(store: WalletStore): String {
     val theme = if (store.theme.collectAsState().value == ThemeChoice.LIGHT) "Light" else "Dark"
-    return "$theme · ${store.portfolio.currency.name.uppercase()}"
+    return "$theme · ${store.portfolio.currency.collectAsState().value.name.uppercase()}"
 }

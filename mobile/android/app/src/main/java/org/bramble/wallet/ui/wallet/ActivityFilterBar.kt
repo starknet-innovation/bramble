@@ -14,6 +14,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -72,7 +73,7 @@ fun activityContacts(
 @Composable
 internal fun ActivityToolbar(store: WalletStore) {
     val portfolio = store.portfolio
-    val feed = portfolio.feed
+    val feed by portfolio.feed.collectAsState()
     val filter = feed.filter
     val apply = { next: ActivityFilter -> portfolio.refilter(filter = next) }
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {

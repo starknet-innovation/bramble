@@ -218,7 +218,12 @@ private class NftRecipient(
         )
         currentCoroutineContext().ensureActive()
         if (!canSend) return null
-        return transfer.plan(store.feeBalance.takeIf { store.portfolio.scope?.accountId == account.id })
+        return transfer.plan(
+            store.feeBalance.takeIf {
+                store.portfolio.scope.value
+                    ?.accountId == account.id
+            },
+        )
     }
 
     suspend fun confirm() {

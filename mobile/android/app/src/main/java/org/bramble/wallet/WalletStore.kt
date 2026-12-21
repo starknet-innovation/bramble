@@ -172,9 +172,6 @@ class WalletStore(
      */
     val onboardingGeneration: StateFlow<Int> = _onboardingGeneration.asStateFlow()
 
-    /** False while the portfolio's last balance read failed. */
-    val networkHealthy: Boolean get() = portfolio.balanceError == null
-
     /** True while a core call runs ([CoreCalls]); the screens disable their actions on it. */
     val busy: StateFlow<Boolean> = calls.busy
 

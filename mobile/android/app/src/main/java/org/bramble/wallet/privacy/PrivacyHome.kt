@@ -31,6 +31,8 @@ import org.bramble.wallet.design.BrambleTypeScale
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.fillPress
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.portfolio.hiddenTokenAddresses
+import org.bramble.wallet.ui.collectTracked
 
 // Home's private-balance surfaces, port of the iOS `ShieldedHeroLabel`, `PrivacyRetryRow` and the
 // header's `privacyStatusText`. The core decides each (`privacyStatus`, `shieldedBalancesIncluded`).
@@ -52,7 +54,11 @@ val WalletStore.privacyStatusText: String?
 @Composable
 fun ShieldedHeroLabel(store: WalletStore) {
     val included =
-        shieldedBalancesIncluded(store.privacy.reading, store.privacy.state, store.portfolio.hiddenTokenAddresses)
+        shieldedBalancesIncluded(
+            store.privacy.reading,
+            store.privacy.state,
+            hiddenTokenAddresses(store.portfolio.collectTracked()),
+        )
     if (!included) return
     val skin = LocalSkin.current
     Row(

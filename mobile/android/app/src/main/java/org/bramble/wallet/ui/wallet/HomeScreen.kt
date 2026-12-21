@@ -146,7 +146,11 @@ private fun ActionRow(
             org.bramble.core.shieldTile(
                 network,
                 deployment,
-                store.strkFunded,
+                store.strkFunded(
+                    store.portfolio.balances
+                        .collectAsState()
+                        .value,
+                ),
                 store.privacy.reading,
             ),
             readOnly = shieldReadOnly(signability),

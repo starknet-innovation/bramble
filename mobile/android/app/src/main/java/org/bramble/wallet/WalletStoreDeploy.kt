@@ -30,7 +30,7 @@ fun WalletStore.makeDeployModel(): DeployFlowModel? {
     val sponsorship =
         SponsoredRoute(
             offer = { plan ->
-                val strk = feeBalance.takeIf { portfolio.scope?.accountId == account.id }
+                val strk = feeBalance.takeIf { portfolio.scope.value?.accountId == account.id }
                 val now = System.currentTimeMillis().toULong()
                 withContext(Dispatchers.Default) { core.deploySponsorship(plan, strk, now) }
             },
@@ -109,7 +109,7 @@ private suspend fun WalletStore.settlePendingActivity(
     val now = System.currentTimeMillis().toULong()
     val period = activityObservationPeriodMs()
     val due =
-        portfolio.activityView
+        portfolio.activityView.value
             ?.entries
             .orEmpty()
             .filter { record ->

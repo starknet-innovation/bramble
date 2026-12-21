@@ -108,7 +108,11 @@ fun ReceiveScreen(
         org.bramble.wallet.privacy.PoolNoticeCard(
             org.bramble.core.receivePoolNotice(
                 store.deployment.collectAsState().value,
-                store.strkFunded,
+                store.strkFunded(
+                    store.portfolio.balances
+                        .collectAsState()
+                        .value,
+                ),
                 store.privacy.reading,
             ),
             journey = openPrivacy,

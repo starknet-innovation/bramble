@@ -142,7 +142,11 @@ private class DappInvokeFlow(
     suspend fun start() {
         if (stage != InvokeStage.Request) return
         val account = store.activeRecord?.takeIf { it.id == invoke.accountId && it.network == invoke.network } ?: return
-        val feeBalance = store.feeBalance.takeIf { store.portfolio.scope?.accountId == account.id }
+        val feeBalance =
+            store.feeBalance.takeIf {
+                store.portfolio.scope.value
+                    ?.accountId == account.id
+            }
         when (val start = bridge.sink.decisions.invoke(card, feeBalance)) {
             is DappInvokeStart.Settled -> {
                 bridge.deliver(bridge.sink.decisions.invokeRefused(start))

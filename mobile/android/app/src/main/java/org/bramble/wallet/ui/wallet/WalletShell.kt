@@ -66,6 +66,7 @@ import org.bramble.wallet.design.IconButton
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.StatusDot
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.portfolio.portfolioIssue
 import org.bramble.wallet.privacy.privacyStatusText
 import org.bramble.wallet.refreshBalances
 import org.bramble.wallet.send.LocalShowActivity
@@ -235,6 +236,14 @@ private fun WalletHeader(
     val network by store.network.collectAsState()
     val label = NetworkPreference.label(network)
     val explorer = account?.let { explorerAccountUrl(network, it.address) }
+    val portfolio = store.portfolio
+    val balanceError by portfolio.balanceError.collectAsState()
+    val issue =
+        portfolioIssue(
+            balanceError,
+            portfolio.balances.collectAsState().value,
+            portfolio.priceView.collectAsState().value,
+        )
     Row(
         Modifier.fillMaxWidth().padding(top = BrambleSpace.sm),
         horizontalArrangement = Arrangement.spacedBy(BrambleSpace.md),
@@ -247,7 +256,8 @@ private fun WalletHeader(
                     contentDescription = "Accounts"
                     role = Role.Button
                     // `aria-describedby="network-status-detail"`: the header's data-freshness copy.
-                    stateDescription = headerStatus(store, account?.displayName.orEmpty(), label)
+                    stateDescription =
+                        headerStatus(store, account?.displayName.orEmpty(), label, issue, balanceError == null)
                 }.clickable(onClick = openAccounts),
             horizontalArrangement = Arrangement.spacedBy(BrambleSpace.md),
             verticalAlignment = Alignment.CenterVertically,
@@ -271,7 +281,7 @@ private fun WalletHeader(
                     horizontalArrangement = Arrangement.spacedBy(BrambleLayout.pillGap),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StatusDot(store.networkHealthy && store.portfolio.issue == null)
+                    StatusDot(balanceError == null && issue == null)
                     Text(label, color = skin.muted, style = textStyle(BrambleTypeScale.caption))
                 }
             }
@@ -320,8 +330,10 @@ private fun headerStatus(
     store: WalletStore,
     name: String,
     label: String,
+    issue: String?,
+    healthy: Boolean,
 ): String {
-    val network = store.portfolio.issue?.let { ", $it" } ?: if (store.networkHealthy) "" else ", network degraded"
+    val network = issue?.let { ", $it" } ?: if (healthy) "" else ", network degraded"
     val privacy = store.privacyStatusText?.let { ", $it" }.orEmpty()
     return "$name, $label$network$privacy"
 }

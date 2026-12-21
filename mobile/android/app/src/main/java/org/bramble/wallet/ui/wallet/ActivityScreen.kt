@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -55,6 +54,7 @@ import org.bramble.wallet.design.BrambleSpace
 import org.bramble.wallet.design.BrambleTypeScale
 import org.bramble.wallet.design.BrambleWeight
 import org.bramble.wallet.design.IconButton
+import org.bramble.wallet.design.IconSpinner
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.TokenMark
@@ -85,20 +85,22 @@ fun ActivityScreen(store: WalletStore) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
     val portfolio = store.portfolio
+    val current by portfolio.scope.collectAsState()
     val network by store.network.collectAsState()
     val contacts = activityContacts(store.collectAccounts().records, network, store.coordination.contacts)
-    LaunchedEffect(portfolio.scope?.accountId) { store.coordination.refresh() }
+    LaunchedEffect(current?.accountId) { store.coordination.refresh() }
     // Keyed on the scope too: a switch locks the portfolio (dropping the feed's names) before it
     // loads, and the names themselves are often unchanged.
-    LaunchedEffect(portfolio.scope, contacts) { portfolio.refilter(contacts = contacts) }
-    LaunchedEffect(portfolio.scope?.accountId) {
+    LaunchedEffect(current, contacts) { portfolio.refilter(contacts = contacts) }
+    LaunchedEffect(current?.accountId) {
         while (true) {
             portfolio.refreshActivity(force = false)
             store.refreshSendState()
             delay(ACTIVITY_POLL_MS)
         }
     }
-    val unavailable = portfolio.activityView?.historyUnavailable == true
+    val view by portfolio.activityView.collectAsState()
+    val unavailable = view?.historyUnavailable == true
     val networkName = store.collectNetworkInfo().name
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -112,14 +114,8 @@ fun ActivityScreen(store: WalletStore) {
                         contentDescription = "Activity on $networkName"
                     },
             )
-            if (portfolio.historyLoading) {
-                Box(Modifier.size(BrambleControl.hit), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        color = skin.muted,
-                        strokeWidth = BrambleLayout.checkStroke,
-                        modifier = Modifier.size(BrambleControl.icon),
-                    )
-                }
+            if (portfolio.historyLoading.collectAsState().value) {
+                Box(Modifier.size(BrambleControl.hit), contentAlignment = Alignment.Center) { IconSpinner() }
             } else {
                 IconButton(BrambleIconName.REFRESH, "Refresh transactions", tint = skin.muted) {
                     scope.launch { portfolio.refreshActivity(force = true) }
@@ -127,9 +123,9 @@ fun ActivityScreen(store: WalletStore) {
             }
             ExportCsvButton(store)
         }
-        RelaySection(portfolio.relays)
+        RelaySection(portfolio.relays.collectAsState().value)
         if (unavailable) StatusLine(activityUnavailableNotice())
-        val feed = portfolio.feed
+        val feed by portfolio.feed.collectAsState()
         if (feed.total > 0) {
             ActivityToolbar(store)
             PartySummary(feed)
