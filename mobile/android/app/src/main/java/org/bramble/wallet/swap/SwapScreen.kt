@@ -14,12 +14,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -54,8 +54,9 @@ private const val QUOTE_DEBOUNCE_MS = 350L
  * `swapFlow` from `swap-views.ts`, port of the iOS `SwapView`: the Sell and Buy panels around the
  * flip control, the rate and fee line, Review swap; then the review on the Send review's parts
  * (receipt, Cost box, risks panel) and the receipt. Every string is the extension's ([SwapCopy],
- * generated) or the core's; the plan closes when the screen leaves. [startToken] is a tracked
- * token id to sell (a token screen's Swap), or null for ETH → STRK.
+ * generated) or the core's. The journey is held by [SwapViewModel], so a configuration change keeps
+ * it, and its plan closes when the entry is popped. [startToken] is a tracked token id to sell (a
+ * token screen's Swap), or null for ETH → STRK.
  */
 @Composable
 fun SwapScreen(
@@ -64,13 +65,13 @@ fun SwapScreen(
     viewActivity: () -> Unit,
     startToken: String? = null,
 ) {
-    val model = remember { store.makeSwapModel(startToken) }
+    val held = viewModel { SwapViewModel(store, startToken) }
+    val model = held.model
     if (model == null) {
         LaunchedEffect(Unit) { back() }
         return
     }
-    val scope = rememberCoroutineScope()
-    DisposableEffect(model) { onDispose { model.close() } }
+    val scope = held.viewModelScope
     LaunchedEffect(model.quoteKey) {
         if (model.stage == SwapFlowModel.Stage.EDIT) {
             delay(QUOTE_DEBOUNCE_MS)
@@ -94,7 +95,7 @@ fun SwapScreen(
     ) {
         FlowHeader(title(model), network = store.networkLabel, back = { stepBack() })
         when (model.stage) {
-            SwapFlowModel.Stage.EDIT, SwapFlowModel.Stage.PREPARING -> EditFace(model)
+            SwapFlowModel.Stage.EDIT, SwapFlowModel.Stage.PREPARING -> EditFace(model, scope)
             SwapFlowModel.Stage.REVIEW, SwapFlowModel.Stage.SUBMITTING -> ReviewFace(model, store.appScope)
             else -> OutcomeFace(store, model, viewActivity = { leave(viewActivity) }, back = { leave(back) })
         }
@@ -111,10 +112,15 @@ private fun title(model: SwapFlowModel): String =
         SwapFlowModel.Stage.FAILED -> SwapCopy.swapFailed
     }
 
-/** `#swap-edit`: Sell, the flip, Buy, the rate and fee, the loss warning, the refusal, Review swap. */
+/**
+ * `#swap-edit`: Sell, the flip, Buy, the rate and fee, the loss warning, the refusal, Review swap.
+ * The quote and the build run on [scope], the journey's own, so a recreation cannot strand them.
+ */
 @Composable
-private fun EditFace(model: SwapFlowModel) {
-    val scope = rememberCoroutineScope()
+private fun EditFace(
+    model: SwapFlowModel,
+    scope: CoroutineScope,
+) {
     val editing = model.stage == SwapFlowModel.Stage.EDIT
     val quoted = model.quote != null
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
@@ -246,5 +252,24 @@ private fun OutcomeFace(
     ) {
         PillButton(SwapCopy.viewActivity, icon = BrambleIconName.ACTIVITY, onClick = viewActivity)
         PillButton(SwapCopy.back, kind = PillKind.SECONDARY, onClick = back)
+    }
+}
+
+/**
+ * A Swap journey ([SwapFlowModel]: the pair, the typed amount, the quote, the stage and the open
+ * plan), held in its Navigation 3 entry's ViewModelStore so a configuration change keeps it and a
+ * Confirm already running still lands on the outcome face. Never a secret: the amount and quote are
+ * public. Cleared on pop and on lock (`AppViewModel.entryStores`), which closes the plan; null
+ * [model] while locked.
+ */
+class SwapViewModel(
+    store: WalletStore,
+    startToken: String?,
+) : ViewModel() {
+    /** The journey, made once for the entry. */
+    val model: SwapFlowModel? = store.makeSwapModel(startToken)
+
+    override fun onCleared() {
+        model?.close()
     }
 }

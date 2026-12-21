@@ -15,15 +15,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.testTag
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.compose.viewModel
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
 import org.bramble.core.StakingView
 import org.bramble.core.accountLabel
@@ -44,8 +42,6 @@ import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.fillPress
 import org.bramble.wallet.design.textStyle
-import org.bramble.wallet.makeStakingAction
-import org.bramble.wallet.makeStakingModel
 import org.bramble.wallet.send.panelShape
 
 /** The core's amount formatter for a position line. */
@@ -64,29 +60,20 @@ fun StakingScreen(
     viewActivity: () -> Unit,
     back: () -> Unit,
 ) {
-    val model = remember { store.makeStakingModel() }
-    var action by remember { mutableStateOf<StakingActionModel?>(null) }
-    val scope = rememberCoroutineScope()
+    val held = viewModel { StakingViewModel(store) }
+    val model = held.model
     if (model == null) {
         LaunchedEffect(Unit) { back() }
         return
     }
-    LaunchedEffect(model) { model.load() }
-    val current = action
+    val current = held.action
     if (current != null) {
-        val close: () -> Unit = {
-            action = null
-            // The pools and "Your stakes" are read again after an action.
-            scope.launch {
-                model.validator?.let { model.open(it.staker, it.name) }
-                model.loadPositions()
-            }
-        }
         // System back leaves the action, not the whole staking flow, as the header's back does.
-        BackHandler(onBack = close)
-        StakingActionScreen(store, current, viewActivity, close)
+        BackHandler(onBack = held::closeAction)
+        StakingActionScreen(store, current, held::actOn, viewActivity, held::closeAction)
         return
     }
+    val scope = held.viewModelScope
     BackHandler(enabled = model.validator != null) { model.closeValidator() }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
@@ -103,14 +90,12 @@ fun StakingScreen(
             }
 
             validator != null -> {
-                ValidatorSection(model, validator) { kind, row, amount ->
-                    action = store.makeStakingAction(kind, row, amount, model)
-                }
+                ValidatorSection(model, validator, held::start)
             }
 
             else -> {
-                PositionsSection(model)
-                DirectorySection(model)
+                PositionsSection(model, scope)
+                DirectorySection(model, scope)
             }
         }
         Spacer(Modifier.height(BrambleSpace.lg))
@@ -144,8 +129,10 @@ internal fun StakingCard(
 
 /** "Your stakes": absent while loading, off, or complete and empty; never "none" when partial. */
 @Composable
-private fun PositionsSection(model: StakingModel) {
-    val scope = rememberCoroutineScope()
+private fun PositionsSection(
+    model: StakingModel,
+    scope: CoroutineScope,
+) {
     when (val positions = model.positions) {
         is StakingLoad.Failed -> {
             Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
@@ -179,9 +166,11 @@ private fun PositionsSection(model: StakingModel) {
 
 /** The directory in whatever state it is in, then the paste field. */
 @Composable
-private fun DirectorySection(model: StakingModel) {
+private fun DirectorySection(
+    model: StakingModel,
+    scope: CoroutineScope,
+) {
     val skin = LocalSkin.current
-    val scope = rememberCoroutineScope()
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
         when (val directory = model.directory) {
             StakingLoad.Loading -> {

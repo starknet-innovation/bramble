@@ -161,6 +161,7 @@ class StakingActionModel internal constructor(
             is SendStep.Broadcast -> {
                 hash = step.hash
                 stage = Stage.SUBMITTED
+                store.showToast(StakingCopy.reviewSubmitted, positive = true)
             }
 
             is SendStep.Failed -> {

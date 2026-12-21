@@ -75,9 +75,13 @@ class AppViewModel(
         }
     }
 
-    /** Pushes [key] over the current screen. */
+    /**
+     * Pushes [key] over the current screen. Single-top: when [key] is already on the stack, the
+     * screens above it close instead, since Navigation 3 refuses two entries with one key.
+     */
     fun push(key: WalletKey) {
-        stack.add(key)
+        val at = stack.indexOf(key)
+        if (at >= 0) stack.removeRange(at + 1, stack.size) else stack.add(key)
     }
 
     /** Returns to the screen below the top one; the dock stays. */

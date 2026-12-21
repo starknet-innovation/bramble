@@ -12,15 +12,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import kotlinx.coroutines.launch
 import org.bramble.core.PositionState
 import org.bramble.core.RowFigures
 import org.bramble.core.StakingAction
@@ -85,7 +77,7 @@ internal fun ValidatorSection(
                     style = textStyle(BrambleTypeScale.body),
                 )
                 if (pools.value.rows.isEmpty()) StatusLine(StakingCopy.validatorNoTokens)
-                pools.value.rows.forEach { PoolRow(it, act) }
+                pools.value.rows.forEach { PoolRow(model, it, act) }
             }
 
             else -> {
@@ -98,6 +90,7 @@ internal fun ValidatorSection(
 /** `stakingRow`: symbol, commission, position, action buttons, then the stake and unstake forms. */
 @Composable
 private fun PoolRow(
+    model: StakingModel,
     row: StakingRowView,
     act: StakingAct,
 ) {
@@ -114,7 +107,7 @@ private fun PoolRow(
                 )
             }
         } else {
-            PoolActions(row, figures, act)
+            PoolActions(model, row, figures, act)
         }
     }
 }
@@ -122,6 +115,7 @@ private fun PoolRow(
 /** A verified row's commission, position, action buttons and amount forms. */
 @Composable
 private fun PoolActions(
+    model: StakingModel,
     row: StakingRowView,
     figures: RowFigures,
     act: StakingAct,
@@ -135,29 +129,34 @@ private fun PoolActions(
             PillButton(actionLabel(action), kind = kind) { act(action, row, null) }
         }
         if (figures.accepting) {
-            AmountForm(row, StakingAction.STAKE, act)
+            AmountForm(model, row, StakingAction.STAKE, act)
         } else {
             Text(StakingCopy.validatorLeaving, color = skin.muted, style = textStyle(BrambleTypeScale.caption))
         }
-        if (figures.state == PositionState.STAKED) AmountForm(row, StakingAction.UNSTAKE, act)
+        if (figures.state == PositionState.STAKED) AmountForm(model, row, StakingAction.UNSTAKE, act)
     }
 }
 
-/** An amount field and its button; an empty field does nothing, as the extension focuses it. */
+/**
+ * An amount field and its button; an empty field does nothing, as the extension focuses it. The
+ * text lives in [StakingModel.amounts], so a configuration change keeps it.
+ */
 @Composable
 private fun AmountForm(
+    model: StakingModel,
     row: StakingRowView,
     action: StakingAction,
     act: StakingAct,
 ) {
-    var amount by remember { mutableStateOf("") }
+    val field = "${row.staker}/${row.tokenId}/$action"
+    val amount = model.amounts[field].orEmpty()
     val label = if (action == StakingAction.STAKE) StakingCopy.actionStakeAmount else StakingCopy.actionUnstakeAmount
     Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
         org.bramble.wallet.design.BrambleField(
             label = null,
             placeholder = "0 ${row.symbol}",
             value = amount,
-            onValueChange = { amount = it },
+            onValueChange = { model.amounts[field] = it },
             modifier = Modifier.weight(1f),
             kind = SecretKind.AMOUNT,
             spokenLabel = fill(label, "symbol" to row.symbol),
@@ -173,23 +172,17 @@ private fun AmountForm(
  * One staking action's review and outcome, in place of the staking screen while it is open.
  * Built from the Send screens' parts (Cost box, risks panel, outcome), so a staking confirm reads
  * like every other confirm. The sentence is the core's with the extension's fee line; Confirm
- * carries the fee it signs under. Leaving cancels an unsigned plan.
+ * carries the fee it signs under. Its work runs through [act], the [StakingViewModel]'s, so a
+ * configuration change does not cancel it; leaving ([close]) cancels an unsigned plan.
  */
 @Composable
 internal fun StakingActionScreen(
     store: WalletStore,
     model: StakingActionModel,
+    act: (suspend StakingActionModel.() -> Unit) -> Unit,
     viewActivity: () -> Unit,
     close: () -> Unit,
 ) {
-    // Leaving cancels an unsigned plan.
-    DisposableEffect(model) { onDispose { model.close() } }
-    LaunchedEffect(model) { model.prepare() }
-    LaunchedEffect(model.stage) {
-        if (model.stage == StakingActionModel.Stage.SUBMITTED) {
-            store.showToast(StakingCopy.reviewSubmitted, positive = true)
-        }
-    }
     Column(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
@@ -202,7 +195,7 @@ internal fun StakingActionScreen(
             }
 
             StakingActionModel.Stage.REVIEW, StakingActionModel.Stage.SUBMITTING -> {
-                ActionReview(model)
+                ActionReview(model, act)
             }
 
             StakingActionModel.Stage.REFUSED -> {
@@ -220,9 +213,11 @@ internal fun StakingActionScreen(
 
 /** The core's sentence with the fee line, the Cost box when there is no fee, risks, Confirm. */
 @Composable
-private fun ActionReview(model: StakingActionModel) {
+private fun ActionReview(
+    model: StakingActionModel,
+    act: (suspend StakingActionModel.() -> Unit) -> Unit,
+) {
     val skin = LocalSkin.current
-    val scope = rememberCoroutineScope()
     val submitting = model.stage == StakingActionModel.Stage.SUBMITTING
     model.reviewLine?.let { line ->
         RowPanel("staking-review") {
@@ -230,7 +225,7 @@ private fun ActionReview(model: StakingActionModel) {
         }
     }
     model.review?.takeIf { it.fee == null }?.let { review ->
-        CostBox(reviewCost(review)) { scope.launch { model.retryFee() } }
+        CostBox(reviewCost(review)) { act { retryFee() } }
     }
     if (model.shortfall) Text(SendCopy.shortfall, color = skin.warning, style = textStyle(BrambleTypeScale.caption))
     RisksPanel(model.risks)
@@ -240,7 +235,7 @@ private fun ActionReview(model: StakingActionModel) {
         icon = BrambleIconName.CHECK,
         busy = submitting,
         enabled = model.review?.canConfirm == true,
-    ) { scope.launch { model.confirm() } }
+    ) { act { confirm() } }
 }
 
 /**
