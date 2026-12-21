@@ -46,8 +46,9 @@ under 500 lines.
 - App-level UI state lives in the activity-scoped `AppViewModel`, not the store: the dock `tab`, the
   toast and Unlock's `biometricNotice`. Store actions raise toasts and the notice through
   `WalletStore.events`, an unlimited `Channel` the view model collects, so one raised during
-  recreation is not lost. The view model registers `session.onEnd`, so every lock resets `tab` to
-  HOME in the same frame.
+  recreation is not lost. The view model also holds the wallet's back stack (section 2.5) and
+  registers `session.onEnd`, so every lock resets `tab` to HOME and clears the stack in the same
+  frame.
 - Core calls run on `Dispatchers.Default` behind `busy`; the UI never calls `WalletCore` directly.
 - **Lock epoch** (`SessionGuard.kt`). `unlock` and `reveal_recovery_phrase` run PBKDF2 in the core
   without holding its session mutex, and `unlock` installs the session only when PBKDF2 ends, so a
@@ -195,9 +196,19 @@ Floating dock (`FloatingDock.kt`)
 - Three 44dp items (`BrambleControl.dockItem`, 24dp icons): Home, Activity, Settings. Selected:
   accentSoft fill, accent ink; others muted; press scale 0.96.
 
-Flow screens (receive, network, appearance, reveal, remove) are pushed over the shell without the dock.
-The system back gesture pops them (`BackHandler`). Routes switch with a cut, not a cross-fade, so a
-locked session's screens (and their state) leave the composition at once.
+Flow screens (receive, send, network, appearance, reveal, remove, …) are pushed over the shell
+without the dock. The shell is a Navigation 3 `NavDisplay` over `AppViewModel.stack`, a
+`SnapshotStateList<WalletKey>` with `WalletKey.Dock` (the dock frame) at its root. Keys
+(`ui/wallet/WalletKey.kt`) carry only a screen identity and public ids (a token's address or
+tracked id). The stack is held in memory only: never `rememberNavBackStack`, never serialized, so it
+survives a configuration change, a process death returns to Home, and every lock clears it through
+`session.onEnd` in the same frame (T3, T10). `NavDisplay`'s `onBack` pops it, so the system back
+gesture is predictive. Each entry gets a ViewModelStore from `AppViewModel.entryStores`
+(`rememberViewModelStoreNavEntryDecorator`): a pop clears it, and a lock marks every store for
+clearing, so one is dropped as soon as its entry leaves the composition, even when the shell had
+already left. The saveable-state decorator holds only what screens save, and no screen uses
+`rememberSaveable`. Screens and routes switch with a cut, not a cross-fade, so a locked session's
+screens (and their state) leave the composition at once.
 
 ### 2.6 Home (`HomeScreen.kt`)
 
@@ -413,14 +424,14 @@ migration.
 |---|---|---|---|
 | T1 | Screenshots, screen recording, the Recents thumbnail showing the phrase | `FLAG_SECURE` on the activity window (kept). Sheets and dialogs pass `SecureFlagPolicy.Inherit` explicitly. No `Popup` is used for secrets. | `SecurityTest.flagSecureIsSet`; `SourceHygieneTest` fails on `SecureOff`, `Popup(` and `clearFlags(` |
 | T2 | Vault copied off-device by Auto Backup or device transfer | Vault in `noBackupFilesDir`; `allowBackup=false`, `fullBackupContent=false`, extraction rules exclude every domain (kept) | `SecurityTest.vaultLivesInNoBackupFilesDir`, `SecurityTest.backupIsOff` |
-| T3 | Unlocked session left behind the lock screen or in Recents, including by a core call still running when the app leaves the foreground | `ProcessLifecycleOwner.onStop` → `store.lock()` (kept): wipes `pendingBackup`, accounts and route state on the main thread, locks the core on `Dispatchers.Default`, and moves the lock epoch on so a late unlock, reveal or create result is dropped and the core re-locked (section 2.1). Reveal words live only in the reveal screen, which leaves the composition on lock. | `LockOnBackgroundTest`: press Home then return to "Welcome back"; start an unlock, a reveal and a create, lock before they finish, and assert the core is LOCKED, the route is LOCKED and no words are held; background mid-onboarding and recover the phrase through Reveal |
+| T3 | Unlocked session left behind the lock screen or in Recents, including by a core call still running when the app leaves the foreground | `ProcessLifecycleOwner.onStop` → `store.lock()` (kept): wipes `pendingBackup`, accounts and route state on the main thread, clears the wallet's back stack and marks its entries' ViewModelStores for clearing (`AppViewModel`), locks the core on `Dispatchers.Default`, and moves the lock epoch on so a late unlock, reveal or create result is dropped and the core re-locked (section 2.1). Reveal words live only in the reveal screen, which leaves the composition on lock. | `LockOnBackgroundTest`: press Home then return to "Welcome back"; start an unlock, a reveal and a create, lock before they finish, and assert the core is LOCKED, the route is LOCKED and no words are held; background mid-onboarding and recover the phrase through Reveal; `RecreationTest.lockClearsRestoredStack` (a stack kept across recreation is cleared by the next lock) |
 | T4 | The keyboard learns phrase words or passphrases | One `SecretField` used by every secret input. Details below. | `SecretFieldTest` asserts the full `EditorInfo.inputType` (class bits included) and `imeOptions` |
 | T5 | An autofill service captures or offers the passphrase | `window.decorView.importantForAutofill = IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS` in `MainActivity`; `SecretField` sets the same on its view | `SecurityTest.blocksAutofillAndObscuredTouch`, `SecretFieldTest.autofillIsExcluded` |
 | T6 | Tapjacking over Reveal, Remove, Unlock | `View.filterTouchesWhenObscured = true` on the decor view (a `ViewGroup` drops filtered events before dispatching to children), and `window.setHideOverlayWindows(true)` on API 31+ (needs `HIDE_OVERLAY_WINDOWS`, a normal permission) | `SecurityTest.blocksAutofillAndObscuredTouch` |
 | T7 | Clipboard leaks the address or wipes someone else's clip | Only the public address is ever copied, labelled "Starknet address". It is public, so the clip is not marked `EXTRA_IS_SENSITIVE` and Android 13+ shows its usual preview. Expiry is **best-effort**, not iOS's guaranteed two minutes: from API 29 an app can read the clipboard only while it has focus, and copying then switching apps both backgrounds and locks Bramble. So the store's scope clears the clip after 120 s if Bramble is still in front, and otherwise `MainActivity.onWindowFocusChanged` clears it the next time Bramble has focus once 120 s have passed. It clears only if the clip is still ours: same label and the system timestamp recorded at copy time, read from `primaryClipDescription` so another app's clip content is never read. The phrase is never copyable: `SecretEditText` removes copy, cut and share from its selection menu. | `ClipboardPolicyTest` (JVM: expired and ours only); `ReceiveTest` (the clip holds exactly the address, with our label) |
 | T8 | A hostile RPC endpoint exhausts memory | `RpcClient` reads at most 64 KiB (`MAX_RESPONSE_BYTES`) and fails as soon as the body is longer, before handing the bytes to the core. HTTPS only (kept). | `RpcClientBoundTest` (JVM, fake stream) |
 | T9 | Secrets in logs or crash reports | No logging anywhere in the app sources. `describe()` never interpolates input. Release keeps minify on. | `SourceHygieneTest.nothingLogs` |
-| T10 | Secret strings lingering in Compose state or reaching the saved-instance Bundle | The password state is cleared after every attempt. Phrase and reveal words are cleared on dispose and on lock. `rememberSaveable` is never used. `SecretEditText` is created with no view id and `isSaveEnabled = false`, overrides `getFreezesText()` (hard-wired to true on `EditText`) to false, and returns the empty state from `onSaveInstanceState`, so neither `saveHierarchyState` (which Compose's `AndroidView` feeds into its saveable registry) nor a direct save captures the text; its `Editable` is cleared when it leaves the composition. | `SourceHygieneTest` (no `rememberSaveable` anywhere); `SecretFieldTest.typedTextStaysOutOfSavedState` (no id, save disabled, freezes off, `saveHierarchyState` of the field and of a saving parent holds no typed text) |
+| T10 | Secret strings lingering in Compose state or reaching the saved-instance Bundle | The password state is cleared after every attempt. Phrase and reveal words are cleared on dispose and on lock. `rememberSaveable` is never used, and the navigation stack is never saved: it lives in `AppViewModel`, with no `rememberNavBackStack`, `@Serializable` or `SavedStateHandle`. `SecretEditText` is created with no view id and `isSaveEnabled = false`, overrides `getFreezesText()` (hard-wired to true on `EditText`) to false, and returns the empty state from `onSaveInstanceState`, so neither `saveHierarchyState` (which Compose's `AndroidView` feeds into its saveable registry) nor a direct save captures the text; its `Editable` is cleared when it leaves the composition. | `SourceHygieneTest` (no `rememberSaveable`, `rememberNavBackStack`, `@Serializable` or `SavedStateHandle` anywhere); `RecreationTest.savedStateHoldsNoTypedInput` (the activity's saved Bundle holds no typed recipient or amount); `SecretFieldTest.typedTextStaysOutOfSavedState` (no id, save disabled, freezes off, `saveHierarchyState` of the field and of a saving parent holds no typed text) |
 
 T4 in detail. `SecretField` wraps a platform `EditText` (`SecretEditText`) through `AndroidView`,
 because Compose foundation 1.7 in the pinned BOM does not expose

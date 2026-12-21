@@ -63,7 +63,7 @@ import org.bramble.wallet.switchNetwork
 @Composable
 fun SettingsHubScreen(
     store: WalletStore,
-    open: (Flow) -> Unit,
+    open: (WalletKey) -> Unit,
 ) {
     val skin = LocalSkin.current
     val info = remember { coreInfo() }
@@ -73,29 +73,29 @@ fun SettingsHubScreen(
         Text("Settings", color = skin.text, style = textStyle(BrambleTypeScale.title, BrambleWeight.bold))
         Eyebrow("Accounts & networks")
         MenuGroup {
-            MenuRow(BrambleIconName.WALLET, "Accounts & groups") { open(Flow.MANAGE_ACCOUNTS) }
+            MenuRow(BrambleIconName.WALLET, "Accounts & groups") { open(WalletKey.ManageAccounts) }
             MenuDivider()
-            MenuRow(BrambleIconName.GLOBE, "Network", value = store.networkInfo.name) { open(Flow.NETWORK) }
+            MenuRow(BrambleIconName.GLOBE, "Network", value = store.networkInfo.name) { open(WalletKey.Network) }
             MenuDivider()
-            MenuRow(BrambleIconName.BOOK, "Address book") { open(Flow.ADDRESS_BOOK) }
+            MenuRow(BrambleIconName.BOOK, "Address book") { open(WalletKey.AddressBook) }
             MenuDivider()
-            MenuRow(BrambleIconName.USERS, "Shared accounts") { open(Flow.SHARED_ACCOUNTS) }
+            MenuRow(BrambleIconName.USERS, "Shared accounts") { open(WalletKey.SharedAccounts) }
         }
         Eyebrow(SendCopy.settingsThisAccount)
         MenuGroup {
-            MenuRow(BrambleIconName.ROCKET, SendCopy.settingsDeployRow) { open(Flow.DEPLOY) }
+            MenuRow(BrambleIconName.ROCKET, SendCopy.settingsDeployRow) { open(WalletKey.Deploy) }
             if (PrivacyWrites.anyWrite) {
-                MenuRow(BrambleIconName.LOCK, PrivacyCopy.unlockTitle) { open(Flow.PRIVACY_UNLOCK) }
+                MenuRow(BrambleIconName.LOCK, PrivacyCopy.unlockTitle) { open(WalletKey.PrivacyUnlock) }
             }
         }
         Eyebrow(AllowanceCopy.settingsSection)
         MenuGroup {
-            MenuRow(BrambleIconName.LINK, DappCopy.sitesTitle) { open(Flow.CONNECTED_SITES) }
+            MenuRow(BrambleIconName.LINK, DappCopy.sitesTitle) { open(WalletKey.ConnectedSites) }
             MenuDivider()
-            MenuRow(BrambleIconName.COINS, AllowanceCopy.settingsRow) { open(Flow.ALLOWANCES) }
+            MenuRow(BrambleIconName.COINS, AllowanceCopy.settingsRow) { open(WalletKey.Allowances) }
             if (shadowAccountsShown) {
                 MenuDivider()
-                MenuRow(BrambleIconName.SHIELD, DappCopy.shadowAccountsTitle) { open(Flow.SHADOW_ACCOUNTS) }
+                MenuRow(BrambleIconName.SHIELD, DappCopy.shadowAccountsTitle) { open(WalletKey.ShadowAccounts) }
             }
         }
         Eyebrow("Preferences")
@@ -105,7 +105,7 @@ fun SettingsHubScreen(
                 "Appearance & currency",
                 value = appearanceSummary(store),
             ) {
-                open(Flow.APPEARANCE)
+                open(WalletKey.Appearance)
             }
         }
         BackupAndSecuritySections(store, open)
@@ -123,14 +123,14 @@ fun SettingsHubScreen(
 @Composable
 private fun BackupAndSecuritySections(
     store: WalletStore,
-    open: (Flow) -> Unit,
+    open: (WalletKey) -> Unit,
 ) {
     val skin = LocalSkin.current
     // A Ledger-only wallet has no phrase to reveal, so it has no backup section.
     if (store.hasRecoveryPhrase) {
         Eyebrow("Backup & recovery")
         MenuGroup {
-            MenuRow(BrambleIconName.LOCK, "Reveal recovery secrets", hint = PASSPHRASE_FIRST) { open(Flow.REVEAL) }
+            MenuRow(BrambleIconName.LOCK, "Reveal recovery secrets", hint = PASSPHRASE_FIRST) { open(WalletKey.Reveal) }
         }
     }
     Eyebrow("Security")
@@ -139,7 +139,7 @@ private fun BackupAndSecuritySections(
             BrambleIconName.SHIELD,
             BrambleCopy.securityTitle,
             value = securityValue(store),
-        ) { open(Flow.SECURITY) }
+        ) { open(WalletKey.Security) }
         MenuDivider()
         MenuRow(BrambleIconName.LOCK_KEYHOLE, "Lock wallet", chevron = false) { store.lock() }
         MenuDivider()
@@ -148,7 +148,7 @@ private fun BackupAndSecuritySections(
             "Remove wallet from this device",
             tone = skin.danger,
             hint = PASSPHRASE_FIRST,
-        ) { open(Flow.REMOVE) }
+        ) { open(WalletKey.Remove) }
     }
 }
 

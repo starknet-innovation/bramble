@@ -1,17 +1,21 @@
 package org.bramble.wallet
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.ViewModelStoreProvider
 import kotlinx.coroutines.launch
+import org.bramble.wallet.ui.wallet.WalletKey
 
 /**
- * App-level UI state, scoped to the activity: the dock tab, the toast, and Unlock's biometric
- * notice. [WalletStore] stays the bridge to the core and never sees this class; what its actions
- * want shown arrives through [WalletStore.events], which buffers while no activity is collecting,
- * so a toast raised during recreation is shown by the next one. Main-thread only.
+ * App-level UI state, scoped to the activity: the wallet's Navigation 3 back stack, the dock tab,
+ * the toast, and Unlock's biometric notice. [WalletStore] stays the bridge to the core and never
+ * sees this class; what its actions want shown arrives through [WalletStore.events], which buffers
+ * while no activity is collecting, so a toast raised during recreation is shown by the next one.
+ * Main-thread only.
  */
 class AppViewModel(
     store: WalletStore,
@@ -31,7 +35,28 @@ class AppViewModel(
     var biometricNotice by mutableStateOf<String?>(null)
         private set
 
-    private val sessionEnd = store.session.onEnd { tab = Tab.HOME }
+    /**
+     * The wallet's back stack, [WalletKey.Dock] at the root. Held in memory only, never in the
+     * saved-instance Bundle (T10): it survives a configuration change, a process death returns to
+     * Home, and every lock clears it in the same frame (T3).
+     */
+    val stack = mutableStateListOf<WalletKey>(WalletKey.Dock)
+
+    /**
+     * The ViewModelStores of the stack's entries. A pop clears its entry's store; every lock marks
+     * them all for clearing, and each is cleared once its entry leaves the composition. Owned here
+     * rather than by the composition because the wallet shell can leave while the activity is being
+     * destroyed (a recreation keeps stores it did not clear), and a lock must never hand a flow's
+     * state to the next session.
+     */
+    val entryStores = ViewModelStoreProvider(parentStore = null)
+
+    private val sessionEnd =
+        store.session.onEnd {
+            tab = Tab.HOME
+            closeFlows()
+            entryStores.clearAllKeys()
+        }
 
     init {
         viewModelScope.launch {
@@ -50,6 +75,26 @@ class AppViewModel(
         }
     }
 
+    /** Pushes [key] over the current screen. */
+    fun push(key: WalletKey) {
+        stack.add(key)
+    }
+
+    /** Returns to the screen below the top one; the dock stays. */
+    fun pop() {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+
+    /** A receipt's "View in Activity tab": every flow closes, whatever opened the journey. */
+    fun showActivity() {
+        tab = Tab.ACTIVITY
+        closeFlows()
+    }
+
+    private fun closeFlows() {
+        stack.removeRange(1, stack.size)
+    }
+
     /** Hides the current toast. */
     fun dismissToast() {
         toast = null
@@ -57,5 +102,6 @@ class AppViewModel(
 
     override fun onCleared() {
         sessionEnd.close()
+        entryStores.clearAllKeys()
     }
 }

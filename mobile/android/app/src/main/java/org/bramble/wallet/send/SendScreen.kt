@@ -71,7 +71,7 @@ internal val capsule = RoundedCornerShape(percent = 50)
  * `send-views.ts`, built from the design components (FlowHeader, the one hardened field, pills,
  * panels) with the send stylesheet's geometry. All copy comes from the generated `SendCopy`; every
  * value shown is the core plan's. Routed from Home's Send tile and a token's Send (`WalletShell`,
- * `Flow.SEND`, opening on [startToken]); [openAddressBook] takes the recipient stage's Save to the
+ * `WalletKey.Send`, opening on [startToken]); [openAddressBook] takes the recipient stage's Save to the
  * address book, [manageTokens] opens the token list from the asset stage, and [viewActivity] leaves
  * every flow for the Activity tab. [prepared] is a journey its caller already set up (Fund's "Fund
  * from this wallet"). The plan is closed when
