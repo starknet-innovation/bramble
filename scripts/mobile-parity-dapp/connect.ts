@@ -310,11 +310,14 @@ const runCase = async ({ asks, decision, name, state }: Case) => {
         return [input.accountId === secondAccount.id ? secondAccount : account];
       },
       async setActiveAccount({ accountId }: { readonly accountId: string }) {
-        active = vaultAccounts.find(({ id }) => id === accountId) ?? active;
+        // The vault refuses an id it does not hold (`findVaultAccount`); so does the generator.
+        const found = vaultAccounts.find(({ id }) => id === accountId);
+        if (!found) throw new Error(`no vault account ${accountId}`);
+        active = found;
         return active;
       },
       async ensureNetworkAccount() {
-        vaultAccounts.push(mainnetAccount);
+        if (!vaultAccounts.includes(mainnetAccount)) vaultAccounts.push(mainnetAccount);
         active = mainnetAccount;
         return active;
       },
