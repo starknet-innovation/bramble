@@ -146,4 +146,8 @@ object SendCopy {
     const val deployFailed = "Deployment failed"
     const val failureDeploymentInProgress = "Deploying your account. This can take a few minutes."
     const val failureMultisigAuthorityChanged = "This multisig changed since this request was reviewed."
+    const val failureMultisigAlreadySent = "This transaction was already sent."
+    const val failureMultisigResendUnconfirmed = "This may already have been sent by another signer. Press again to send it anyway."
+    const val failureMultisigNotStored = "This transaction could not be saved for the signers."
+    const val failureWalletLocked = "The wallet is locked or unavailable. Unlock it and try again."
 }
