@@ -31,8 +31,9 @@ for abi in "${ABIS[@]}"; do ndk_args+=(-t "$abi"); done
 
 (cd "$CORE_DIR" && cargo build --locked -p bramble-core --lib)
 rm -rf "$APP_DIR/build/generated/uniffi"
+# --no-format: otherwise uniffi runs any ktlint on PATH over the generated file, which takes minutes.
 (cd "$CORE_DIR" && cargo run --locked --quiet --bin uniffi-bindgen -- \
-  generate --library target/debug/libbramble_core.dylib --language kotlin \
+  generate --no-format --library target/debug/libbramble_core.dylib --language kotlin \
   --out-dir "$APP_DIR/build/generated/uniffi")
 
 echo "Android core ($PROFILE) -> $APP_DIR"

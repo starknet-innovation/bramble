@@ -245,7 +245,7 @@ export const swiftIconEnum = (): string =>
 export const kotlinIconEnum = (): string =>
   [
     "/** Every stroke icon in `ui-kit/src/components/icons.ts`, bound to its vector drawable. */",
-    "enum class BrambleIconName(@DrawableRes val drawable: Int) {",
+    "enum class BrambleIconName(@param:DrawableRes val drawable: Int) {",
     ...ICON_NAMES.map((name) => `    ${snake(name).toUpperCase()}(R.drawable.ic_${snake(name)}),`),
     "}",
   ].join("\n");
