@@ -48,7 +48,8 @@ import org.bramble.wallet.ui.wallet.WalletShell
  * Route switch and toast host, as the iOS `RootView`. Routes cut rather than cross-fade, so a
  * locked session's screens leave the composition (and their state) immediately. A lock during
  * onboarding before any vault exists keeps the route, so the flow is keyed on
- * [WalletStore.onboardingGeneration] and restarts from welcome with every typed secret dropped.
+ * [WalletStore.onboardingGeneration], which disposes every typed secret, while the lock resets the
+ * flow's stack to welcome (`OnboardingViewModel`).
  * [app] holds the dock tab, the toast and Unlock's biometric notice.
  */
 @Composable
