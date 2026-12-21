@@ -3,7 +3,10 @@ package org.bramble.wallet.ui.wallet
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.ContentTransform
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +43,10 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.lifecycle.viewmodel.navigation3.rememberViewModelStoreNavEntryDecorator
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.rememberSaveableStateHolderNavEntryDecorator
+import androidx.navigation3.ui.NavDisplay
 import kotlinx.coroutines.launch
 import org.bramble.core.explorerAccountUrl
 import org.bramble.wallet.AppViewModel
@@ -60,12 +67,13 @@ import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.privacy.privacyStatusText
 import org.bramble.wallet.refreshBalances
 import org.bramble.wallet.send.LocalShowActivity
-import org.bramble.wallet.send.SendScreen
 
 /**
  * The wallet frame from `wallet-shell.ts` / `styles-dock.ts`, port of the iOS `WalletShell`:
  * persistent account header, the active dock screen with pull-to-refresh, and the floating dock.
- * Flow screens replace it (the system back gesture pops them); the accounts sheet opens over it.
+ * Flow screens replace it as Navigation 3 entries over [AppViewModel.stack] (the system back
+ * gesture pops them); the accounts sheet opens over it. Each entry gets its own ViewModelStore from
+ * [AppViewModel.entryStores], cleared on pop and on lock.
  */
 @Composable
 fun WalletShell(
@@ -74,177 +82,83 @@ fun WalletShell(
 ) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
-    var flows by remember { mutableStateOf(listOf<Flow>()) }
     var accountsOpen by remember { mutableStateOf(false) }
     var refreshing by remember { mutableStateOf(false) }
-    // The token a pushed Flow.TOKEN_DETAIL shows, and the token a pushed Flow.SEND opens on (null
-    // for STRK): the flow stack holds screens, not arguments.
-    var tokenId by remember { mutableStateOf("") }
-    var sendToken by remember { mutableStateOf<String?>(null) }
-    val pop = { flows = flows.dropLast(1) }
-    val push = { next: Flow -> flows = flows + next }
-    // A receipt's "View in Activity tab": every flow closes, whatever opened the journey.
-    val showActivity = {
-        app.tab = Tab.ACTIVITY
-        flows = emptyList()
-    }
-    // Send on a token (by address), or Swap selling one (by tracked id); null is STRK, or ETH → STRK.
-    val open = { journey: Flow, token: String? ->
-        sendToken = token
-        push(journey)
-    }
-    val arguments = FlowArguments(tokenId, sendToken, { open(Flow.SEND, it) }, { open(Flow.SWAP, it) }, showActivity)
-    BackHandler(enabled = flows.isNotEmpty()) { pop() }
     CloseStaleSpend(store)
-
-    val flow = flows.lastOrNull()
-    if (flow != null) {
-        Box(Modifier.fillMaxSize().background(skin.bg).safeDrawingPadding()) {
-            CompositionLocalProvider(LocalShowActivity provides showActivity) {
-                FlowScreen(flow, store, arguments, pop, push)
+    NavDisplay(
+        backStack = app.stack,
+        onBack = app::pop,
+        entryDecorators =
+            listOf(
+                rememberSaveableStateHolderNavEntryDecorator(),
+                rememberViewModelStoreNavEntryDecorator(app.entryStores),
+            ),
+        // Screens switch with a cut, as before Navigation 3.
+        transitionSpec = { cut() },
+        popTransitionSpec = { cut() },
+        predictivePopTransitionSpec = { cut() },
+    ) { key ->
+        NavEntry(key) {
+            if (key == WalletKey.Dock) {
+                DockFrame(
+                    app = app,
+                    refreshing = refreshing,
+                    refresh = {
+                        scope.launch {
+                            refreshing = true
+                            store.refreshBalances()
+                            refreshing = false
+                        }
+                    },
+                ) {
+                    WalletHeader(
+                        store,
+                        openAccounts = { accountsOpen = true },
+                        openBrowser = { app.push(WalletKey.Browser) },
+                    )
+                    DockScreen(store, app)
+                }
+                if (accountsOpen) {
+                    AccountsSheet(
+                        store,
+                        onDismiss = { accountsOpen = false },
+                        openManage = { app.push(WalletKey.ManageAccounts) },
+                        openMultisig = { app.push(WalletKey.ReadyMultisig) },
+                    )
+                }
+            } else {
+                Box(Modifier.fillMaxSize().background(skin.bg).safeDrawingPadding()) {
+                    CompositionLocalProvider(LocalShowActivity provides app::showActivity) {
+                        FlowScreen(key, store, app)
+                    }
+                }
             }
-        }
-        return
-    }
-
-    DockFrame(
-        app = app,
-        refreshing = refreshing,
-        refresh = {
-            scope.launch {
-                refreshing = true
-                store.refreshBalances()
-                refreshing = false
-            }
-        },
-    ) {
-        WalletHeader(store, openAccounts = { accountsOpen = true }, openBrowser = { push(Flow.BROWSER) })
-        DockScreen(store, app, push, arguments) { id ->
-            tokenId = id
-            push(Flow.TOKEN_DETAIL)
-        }
-    }
-    if (accountsOpen) {
-        AccountsSheet(
-            store,
-            onDismiss = { accountsOpen = false },
-            openManage = { push(Flow.MANAGE_ACCOUNTS) },
-            openMultisig = { push(Flow.READY_MULTISIG) },
-        )
-    }
-}
-
-/**
- * What a pushed flow needs beyond the store, since the flow stack holds screens only.
- *
- * @property tokenId the tracked token a [Flow.TOKEN_DETAIL] shows.
- * @property sendToken the token a [Flow.SEND] opens on (its address), or a [Flow.SWAP] sells (its
- *   tracked id); null opens Send on STRK and Swap on ETH → STRK.
- * @property openSend pushes [Flow.SEND] on a token (a token screen's Send).
- * @property openSwap pushes [Flow.SWAP] selling a token (a token screen's Swap).
- * @property showActivity closes every flow onto the Activity tab (a receipt's "View in Activity tab").
- */
-internal data class FlowArguments(
-    val tokenId: String,
-    val sendToken: String?,
-    val openSend: (String?) -> Unit,
-    val openSwap: (String?) -> Unit,
-    val showActivity: () -> Unit,
-)
-
-/**
- * The pushed [flow]'s screen; [pop] returns to the one below it, [push] opens another, and
- * [arguments] carries what the flow shows.
- */
-@Composable
-private fun FlowScreen(
-    flow: Flow,
-    store: WalletStore,
-    arguments: FlowArguments,
-    pop: () -> Unit,
-    push: (Flow) -> Unit,
-) {
-    when (flow) {
-        Flow.RECEIVE -> {
-            ReceiveScreen(store, back = pop, openPrivacy = { push(Flow.PRIVACY) })
-        }
-
-        Flow.SEND -> {
-            SendScreen(
-                store,
-                back = pop,
-                viewActivity = arguments.showActivity,
-                openAddressBook = { push(Flow.ADDRESS_BOOK) },
-                manageTokens = { push(Flow.TOKENS) },
-                startToken = arguments.sendToken,
-            )
-        }
-
-        Flow.SWAP -> {
-            org.bramble.wallet.swap.SwapScreen(
-                store,
-                back = pop,
-                viewActivity = arguments.showActivity,
-                startToken = arguments.sendToken,
-            )
-        }
-
-        Flow.ADDRESS_BOOK -> {
-            org.bramble.wallet.coordination
-                .AddressBookScreen(store, back = pop)
-        }
-
-        Flow.SHARED_ACCOUNTS -> {
-            org.bramble.wallet.coordination
-                .SharedAccountsScreen(store, back = pop)
-        }
-
-        Flow.READY_MULTISIG -> {
-            org.bramble.wallet.coordination
-                .ReadyMultisigScreen(store, back = pop)
-        }
-
-        Flow.BROWSER, Flow.ALLOWANCES, Flow.NFTS, Flow.STAKING -> {
-            ExploreFlowScreen(flow, store, arguments, pop)
-        }
-
-        Flow.PRIVACY, Flow.DEPLOY, Flow.TOKEN_DETAIL, Flow.TOKENS, Flow.ADD_TOKEN, Flow.DISCOVER_TOKENS -> {
-            PortfolioFlowScreen(flow, store, arguments, pop, push)
-        }
-
-        Flow.MANAGE_ACCOUNTS, Flow.NETWORK, Flow.APPEARANCE, Flow.SECURITY,
-        Flow.REVEAL, Flow.REMOVE, Flow.PRIVACY_UNLOCK, Flow.CONNECTED_SITES, Flow.SHADOW_ACCOUNTS,
-        -> {
-            SettingsFlowScreen(flow, store, pop)
         }
     }
 }
 
-/**
- * The dock screen for [AppViewModel.tab]; [arguments] opens Send on STRK and Swap on ETH → STRK,
- * [openToken] a tracked token's detail by id.
- */
+/** No animation: one screen replaces the other in a single frame. */
+private fun cut(): ContentTransform = EnterTransition.None togetherWith ExitTransition.None
+
+/** The dock screen for [AppViewModel.tab]; Send opens on STRK and Swap on ETH → STRK. */
 @Composable
 private fun DockScreen(
     store: WalletStore,
     app: AppViewModel,
-    push: (Flow) -> Unit,
-    arguments: FlowArguments,
-    openToken: (String) -> Unit,
 ) {
     when (app.tab) {
         Tab.HOME -> {
             HomeScreen(
                 store,
                 HomeActions(
-                    receive = { push(Flow.RECEIVE) },
-                    send = { arguments.openSend(null) },
-                    swap = { arguments.openSwap(null) },
-                    privacy = { push(Flow.PRIVACY) },
-                    openToken = openToken,
-                    manageTokens = { push(Flow.TOKENS) },
-                    staking = { push(Flow.STAKING) },
-                    nfts = { push(Flow.NFTS) },
+                    receive = { app.push(WalletKey.Receive) },
+                    send = { app.push(WalletKey.Send(null)) },
+                    swap = { app.push(WalletKey.Swap(null)) },
+                    privacy = { app.push(WalletKey.Privacy) },
+                    openToken = { app.push(WalletKey.TokenDetail(it)) },
+                    manageTokens = { app.push(WalletKey.Tokens) },
+                    staking = { app.push(WalletKey.Staking) },
+                    nfts = { app.push(WalletKey.Nfts) },
                     settings = { app.tab = Tab.SETTINGS },
                 ),
             )
@@ -255,7 +169,7 @@ private fun DockScreen(
         }
 
         Tab.SETTINGS -> {
-            SettingsHubScreen(store, open = push)
+            SettingsHubScreen(store, open = app::push)
         }
     }
 }

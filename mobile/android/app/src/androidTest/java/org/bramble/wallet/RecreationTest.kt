@@ -6,7 +6,12 @@ import androidx.compose.ui.test.hasClickAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.Espresso.pressBack
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
 import androidx.test.espresso.matcher.ViewMatchers.withText
@@ -15,7 +20,9 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.swap.SwapCopy
 import org.bramble.wallet.ui.shortAddress
+import org.bramble.wallet.ui.wallet.WalletKey
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Ignore
 import org.junit.Rule
 import org.junit.Test
@@ -69,7 +76,7 @@ class RecreationTest {
         rule.waitForIdle()
     }
 
-    @Ignore("#1251: Send's stack and input move to Navigation 3 entries with a ViewModel")
+    @Ignore("#1251 step 6: Send's stack survives; its typed input moves from remember to a per-flow ViewModel")
     @Test
     fun sendInputSurvivesRecreation() {
         val r = open(FixtureNode(deployed = true, funded = true))
@@ -102,7 +109,18 @@ class RecreationTest {
         r.waitForButton(SwapCopy.viewActivity, timeoutMs = TIMEOUT_MS)
     }
 
-    @Ignore("#1251: Send survives recreation only once the stack is in Navigation 3")
+    /** The stack is held in AppViewModel, so the open flow outlives the activity. */
+    @Test
+    fun stackSurvivesRecreation() {
+        val r = open(FixtureNode(deployed = true, funded = true))
+        r.tap("Send")
+        r.waitForText(SendCopy.sendTo)
+        recreate()
+        r.waitForText(SendCopy.sendTo)
+        pressBack()
+        r.waitForHome()
+    }
+
     @Test
     fun lockClearsRestoredStack() {
         val r = open(FixtureNode(deployed = true, funded = true))
@@ -119,6 +137,40 @@ class RecreationTest {
         r.tap("Unlock")
         r.waitForHome()
         assertFalse("a lock clears the stack", r.hasTextNow(SendCopy.sendTo))
+    }
+
+    /**
+     * T3: a lock clears every entry's ViewModels, even when the activity is recreated after the
+     * lock but before the wallet shell could leave the composition (the backgrounded activity
+     * stops recomposing). A probe stands in for a flow's ViewModel in Send's entry store.
+     */
+    @Test
+    fun lockClearsEntryViewModels() {
+        val r = open(FixtureNode(deployed = true, funded = true))
+        r.tap("Send")
+        r.waitForText(SendCopy.sendTo)
+        val send = WalletKey.Send(null)
+        var probe: Probe? = null
+        rule.activityRule.scenario.onActivity { activity ->
+            val app = ViewModelProvider(activity)[AppViewModel::class.java]
+            val store = app.entryStores.getOrCreate("$send:${send::class}")
+            probe = ViewModelProvider.create(store, viewModelFactory { initializer { Probe() } })[Probe::class]
+        }
+        rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
+        rule.waitUntil(5_000) { r.onMain { route } == Route.LOCKED }
+        recreate()
+        rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
+        r.waitForText("Welcome back")
+        assertTrue("a lock clears the entry's ViewModels", probe!!.cleared)
+    }
+
+    /** Stands in for a per-flow ViewModel; records [onCleared]. */
+    class Probe : ViewModel() {
+        var cleared = false
+
+        override fun onCleared() {
+            cleared = true
+        }
     }
 
     /** Threat T10: what the activity saves holds neither the typed recipient nor the amount. */
