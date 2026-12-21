@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -69,7 +70,6 @@ internal fun ConnectSheet(
         delay(ARM_DELAY_MS)
         armed = true
     }
-    val multisig = sink.multisig.presented.presentedMultisig(store.coordination.multisigs)
     val shared = sharedAccountId(store, sink)
     ModalBottomSheet(
         onDismissRequest = { /* Only Cancel or Connect closes it. */ },
@@ -99,13 +99,37 @@ internal fun ConnectSheet(
             )
             card.warnings.forEach { StatusLine(it, if (card.blocked) StatusTone.DANGER else StatusTone.MUTED) }
             PresentedAccountPicker(store, sink)
-            multisig?.let { DappAddress(it.address) } ?: AccountChoices(store)
+            PresentedAccount(store, sink)
             StatusLine(DappCopy.connectShares)
             StatusLine(DappCopy.connectNoFee)
             Decisions(connectable = armed && !card.blocked && shared != null && !store.busy, leave = leave) { connect ->
                 decide(if (connect) shared else null)
             }
         }
+    }
+}
+
+/**
+ * The account the card shows: a spinner while the presented multisig loads, the presented
+ * multisig's address, else this network's accounts to choose from.
+ */
+@Composable
+private fun PresentedAccount(
+    store: WalletStore,
+    sink: DappRequestSink,
+) {
+    val multisigs = store.coordination.multisigs
+    val presented = sink.multisig.presented
+    val multisig = presented.presentedMultisig(multisigs)
+    when {
+        presented.multisigLoading(
+            multisigs,
+            store.network,
+        ) -> CircularProgressIndicator(color = LocalSkin.current.muted)
+
+        multisig != null -> DappAddress(multisig.address)
+
+        else -> AccountChoices(store)
     }
 }
 
@@ -118,7 +142,11 @@ private fun sharedAccountId(
     sink: DappRequestSink,
 ): String? {
     val presented = sink.multisig.presented
-    if (presented == DappPresented.Unreadable) return null
+    if (presented == DappPresented.Unreadable ||
+        presented.multisigLoading(store.coordination.multisigs, store.network)
+    ) {
+        return null
+    }
     return presented.presentedMultisig(store.coordination.multisigs)?.id ?: store.activeRecord?.id
 }
 

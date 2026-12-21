@@ -62,8 +62,12 @@ struct BrowserView: View {
             .interactiveDismissDisabled()
         }
         .onChange(of: store.network, initial: true) { bridge?.shown = store.network }
-        // This network's multisigs, for the presented-account choice.
-        .task(id: store.network) { await store.coordination.refresh() }
+        // This network's multisigs, for the presented-account choice, and a presented one's signers,
+        // which its cards need.
+        .task(id: store.network) {
+            await store.coordination.refresh()
+            if case let .multisig(id) = store.dappRequests.presented { await store.coordination.refreshShared(id) }
+        }
         .task {
             let started = BrowserBridge(sink: store.dappRequests, shown: store.network) { url in
                 input = url.absoluteString

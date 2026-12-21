@@ -95,8 +95,8 @@ fun BrowserScreen(
         }
     bridge.shown = store.network
     LaunchedEffect(bridge) { bridge.run() }
-    // This network's multisigs, for the presented-account choice.
-    LaunchedEffect(store.network) { store.coordination.refresh() }
+    // This network's multisigs, for the presented-account choice, and a presented one's signers.
+    LaunchedEffect(store.network) { refreshPresented(store) }
     Column(
         Modifier.fillMaxSize().padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),

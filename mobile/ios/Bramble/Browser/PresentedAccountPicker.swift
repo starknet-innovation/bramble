@@ -14,9 +14,10 @@ struct PresentedAccountPicker: View {
     var body: some View {
         let multisigs = store.coordination.multisigs
         let unreadable = sink.presented == .unreadable
-        if !multisigs.isEmpty || unreadable {
+        if !multisigs.isEmpty || unreadable || sink.presentedMultisigLoading(in: multisigs, network: store.network) {
             let current = sink.presentedMultisig(in: multisigs)
-            let shown = current.map(Self.name) ?? store.activeRecord?.displayName ?? ""
+            let loading = sink.presentedMultisigLoading(in: multisigs, network: store.network)
+            let shown = loading ? "" : current.map(Self.name) ?? store.activeRecord?.displayName ?? ""
             VStack(alignment: .leading, spacing: BrambleSpace.xs) {
                 Menu {
                     Button(store.activeRecord?.displayName ?? DappCopy.connectAccount) { choose(nil) }
@@ -54,6 +55,8 @@ struct PresentedAccountPicker: View {
 
     private func choose(_ multisigId: String?) {
         // A refusal (locked, a multisig removed meanwhile) leaves the choice as the sink re-read it.
-        try? sink.present(multisigId, shown: store.network)
+        guard (try? sink.present(multisigId, shown: store.network)) != nil, let multisigId else { return }
+        // A card needs the multisig's signers: read them now (silent on failure).
+        Task { await store.coordination.refreshShared(multisigId) }
     }
 }

@@ -2,6 +2,8 @@ package org.bramble.wallet.browser
 
 import org.bramble.core.DappCard
 import org.bramble.core.MultisigRecord
+import org.bramble.core.NetworkId
+import org.bramble.wallet.NetworkPreference
 import org.json.JSONException
 import org.json.JSONObject
 
@@ -28,6 +30,19 @@ sealed interface DappPresented {
 /** The presented multisig among [multisigs] (the active network's), or null for the active account. */
 internal fun DappPresented.presentedMultisig(multisigs: List<MultisigRecord>): MultisigRecord? =
     (this as? DappPresented.Multisig)?.let { presented -> multisigs.firstOrNull { it.id == presented.id } }
+
+/**
+ * Whether the presented multisig is on [network] but not yet in [multisigs] (the list still loading
+ * after an unlock, a lock or a network switch): a card then waits and never falls back to the vault
+ * account. A multisig on another network is not presented (the core shows the active account).
+ */
+internal fun DappPresented.multisigLoading(
+    multisigs: List<MultisigRecord>,
+    network: NetworkId,
+): Boolean =
+    this is DappPresented.Multisig &&
+        id.startsWith(NetworkPreference.chainLabel(network) + ":") &&
+        multisigs.none { it.id == id }
 
 /** A presented multisig's stored threshold on an invoke card, null for a vault account's. */
 internal fun multisigThreshold(kind: DappCard): UInt? = (kind as? DappCard.Invoke)?.multisigThreshold

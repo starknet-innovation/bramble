@@ -1,8 +1,10 @@
 package org.bramble.wallet.browser
 
 import androidx.compose.runtime.Composable
+import kotlinx.coroutines.launch
 import org.bramble.core.CoreException
 import org.bramble.wallet.WalletStore
+import org.bramble.wallet.coordination.refreshShared
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.ui.wallet.ActivitySelect
@@ -22,15 +24,29 @@ internal fun PresentedAccountPicker(
     val lane = sink.multisig
     val multisigs = store.coordination.multisigs
     val unreadable = lane.presented == DappPresented.Unreadable
-    if (multisigs.isEmpty() && !unreadable) return
-    val active = store.activeRecord?.displayName ?: DappCopy.connectAccount
+    val loading = lane.presented.multisigLoading(multisigs, store.network)
+    if (multisigs.isEmpty() && !unreadable && !loading) return
+    val active = if (loading) "" else store.activeRecord?.displayName ?: DappCopy.connectAccount
     val options = listOf<Pair<String, String?>>(active to null) + multisigs.map { multisigName(it) to it.id }
     ActivitySelect(DappCopy.connectAccount, options, lane.presented.presentedMultisig(multisigs)?.id) { id ->
         try {
             lane.present(id, store.network)
+            // A card needs the multisig's signers: read them now (silent on failure).
+            if (id != null) store.appScope.launch { store.coordination.refreshShared(id) }
         } catch (ignored: CoreException) {
             // Locked, or the multisig removed meanwhile: the choice stays as the sink re-read it.
         }
     }
     if (unreadable) StatusLine(DappCopy.presentedUnreadable, StatusTone.DANGER)
+}
+
+/**
+ * The active network's multisigs for the choice, then a presented one's signers, which its cards
+ * need (a multisig never opened has none yet). Silent on failure.
+ */
+internal suspend fun refreshPresented(store: WalletStore) {
+    store.coordination.refresh()
+    (store.dappRequests.multisig.presented as? DappPresented.Multisig)?.let {
+        store.coordination.refreshShared(it.id)
+    }
 }

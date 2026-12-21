@@ -21,8 +21,10 @@ struct ConnectSheet: View {
     let leave: () -> Void
 
     var body: some View {
-        let multisig = sink.presentedMultisig(in: store.coordination.multisigs)
-        let shared = sink.presented == .unreadable ? nil : multisig?.id ?? store.activeRecord?.id
+        let multisigs = store.coordination.multisigs
+        let multisig = sink.presentedMultisig(in: multisigs)
+        let loading = sink.presentedMultisigLoading(in: multisigs, network: store.network)
+        let shared = sink.presented == .unreadable || loading ? nil : multisig?.id ?? store.activeRecord?.id
         ScrollView {
             VStack(alignment: .leading, spacing: BrambleMetrics.Section.gap) {
                 Eyebrow(text: DappCopy.connectTitle)
@@ -33,7 +35,9 @@ struct ConnectSheet: View {
                     StatusLine(text: warning, tone: card.blocked ? .danger : .muted)
                 }
                 PresentedAccountPicker(sink: sink)
-                if let multisig {
+                if loading {
+                    ProgressView()
+                } else if let multisig {
                     Text(multisig.address).brambleText(BrambleTypeScale.mono, mono: true).textSelection(.enabled)
                 } else {
                     Text(DappCopy.connectAccount)
