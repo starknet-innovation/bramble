@@ -22,7 +22,8 @@ internal fun PresentedAccountPicker(
     sink: DappRequestSink,
 ) {
     val lane = sink.multisig
-    val multisigs = store.coordination.multisigs
+    // Only this network's: just after a switch the list can still hold the last network's.
+    val multisigs = store.coordination.multisigs.filter { it.network == store.network }
     val unreadable = lane.presented == DappPresented.Unreadable
     val loading = lane.presented.multisigLoading(multisigs, store.network)
     if (multisigs.isEmpty() && !unreadable && !loading) return

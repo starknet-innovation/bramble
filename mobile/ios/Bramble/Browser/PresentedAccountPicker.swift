@@ -12,11 +12,12 @@ struct PresentedAccountPicker: View {
     let sink: DappRequestSink
 
     var body: some View {
-        let multisigs = store.coordination.multisigs
+        // Only this network's: just after a switch the list can still hold the last network's.
+        let multisigs = store.coordination.multisigs.filter { $0.network == store.network }
         let unreadable = sink.presented == .unreadable
-        if !multisigs.isEmpty || unreadable || sink.presentedMultisigLoading(in: multisigs, network: store.network) {
+        let loading = sink.presentedMultisigLoading(in: multisigs, network: store.network)
+        if !multisigs.isEmpty || unreadable || loading {
             let current = sink.presentedMultisig(in: multisigs)
-            let loading = sink.presentedMultisigLoading(in: multisigs, network: store.network)
             let shown = loading ? "" : current.map(Self.name) ?? store.activeRecord?.displayName ?? ""
             VStack(alignment: .leading, spacing: BrambleSpace.xs) {
                 Menu {

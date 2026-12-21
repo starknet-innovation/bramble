@@ -36,7 +36,8 @@ struct DappInvokeSheet: View {
         }
         .ledgerSigning()
         .task(id: card.id) { armed = await armDappApproval() }
-        .onChange(of: stage) { _, next in bridge.sink.submitting = next == .submitting }
+        // A proposal, like a submit, keeps its sheet when the page navigates away.
+        .onChange(of: stage) { _, next in bridge.sink.submitting = next == .submitting || next == .proposing }
         .onDisappear { teardown() }
     }
 

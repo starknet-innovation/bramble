@@ -21,7 +21,8 @@ struct ConnectSheet: View {
     let leave: () -> Void
 
     var body: some View {
-        let multisigs = store.coordination.multisigs
+        // Only this network's: just after a switch the list can still hold the last network's.
+        let multisigs = store.coordination.multisigs.filter { $0.network == store.network }
         let multisig = sink.presentedMultisig(in: multisigs)
         let loading = sink.presentedMultisigLoading(in: multisigs, network: store.network)
         let shared = sink.presented == .unreadable || loading ? nil : multisig?.id ?? store.activeRecord?.id

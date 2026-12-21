@@ -118,7 +118,8 @@ private fun PresentedAccount(
     store: WalletStore,
     sink: DappRequestSink,
 ) {
-    val multisigs = store.coordination.multisigs
+    // Only this network's: just after a switch the list can still hold the last network's.
+    val multisigs = store.coordination.multisigs.filter { it.network == store.network }
     val presented = sink.multisig.presented
     val multisig = presented.presentedMultisig(multisigs)
     when {
@@ -142,12 +143,9 @@ private fun sharedAccountId(
     sink: DappRequestSink,
 ): String? {
     val presented = sink.multisig.presented
-    if (presented == DappPresented.Unreadable ||
-        presented.multisigLoading(store.coordination.multisigs, store.network)
-    ) {
-        return null
-    }
-    return presented.presentedMultisig(store.coordination.multisigs)?.id ?: store.activeRecord?.id
+    val multisigs = store.coordination.multisigs.filter { it.network == store.network }
+    if (presented == DappPresented.Unreadable || presented.multisigLoading(multisigs, store.network)) return null
+    return presented.presentedMultisig(multisigs)?.id ?: store.activeRecord?.id
 }
 
 /** The accounts on this network; choosing one makes it active, the one the core shares. */

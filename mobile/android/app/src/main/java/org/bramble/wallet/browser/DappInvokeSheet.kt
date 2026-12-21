@@ -180,6 +180,8 @@ private class DappInvokeFlow(
 
             is DappInvokeStart.MultisigRead -> {
                 stage = InvokeStage.Proposing
+                // Like a submit, a proposal keeps its sheet when the page navigates away.
+                bridge.sink.decisions.submitting = true
                 // The page is answered even if this screen leaves meanwhile.
                 val proposed =
                     withContext(NonCancellable) {
@@ -187,6 +189,7 @@ private class DappInvokeFlow(
                             bridge.deliver(it.settled)
                         }
                     }
+                bridge.sink.decisions.submitting = false
                 stage = InvokeStage.Finished(dappErrorMessage(proposed.settled).orEmpty(), failed = !proposed.saved)
                 store.coordination.refresh()
             }
