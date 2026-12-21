@@ -9,7 +9,10 @@
  *   `pq` the vault's `signAccountHash` signs (Krusty, composed by `composePqAccountSignature`) and
  *   the bounds carry `withPqValidationGas`; without it (`starkOnly`) the account signs `[r, s]`.
  *   `estimate` is the node's INVOKE entry, `reviewedFee` what the review showed, `resourceBounds`
- *   and `signature` what `starknet_addInvokeTransaction` carried, over `transactionHash`.
+ *   and `signature` what `starknet_addInvokeTransaction` carried, over `transactionHash`. The
+ *   send builds `pq: { scheme, signAccountHash }` itself rather than going through
+ *   `withPostQuantumSigning` and `pq-guard`, so the signing policy's choice and the session-lock
+ *   wrapper are not covered here: only the signing and fee path.
  * - `refusal`: the vault's own refusals. `record` is `recordPqSigner` with a key the phrase does not
  *   derive at the account's index (refused, nothing written). `sign` is `signAccountHash` after the
  *   stored record was replaced underneath the vault with that key: the extension does not compare
@@ -103,6 +106,11 @@ const SENDS: readonly SendSpec[] = [
     name: "SLH-DSA hybrid, Sepolia",
     networkId: "SN_SEPOLIA",
     pq: { mode: PQ_MODE_HYBRID, scheme: PQ_SCHEME_SLH_DSA },
+  },
+  {
+    name: "SLH-DSA post-quantum-only, Sepolia",
+    networkId: "SN_SEPOLIA",
+    pq: { mode: PQ_MODE_PQ_ONLY, scheme: PQ_SCHEME_SLH_DSA },
   },
   {
     name: "SLH-DSA post-quantum-only, Mainnet",
