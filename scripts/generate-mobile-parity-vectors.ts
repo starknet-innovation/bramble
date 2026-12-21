@@ -100,7 +100,8 @@ import {
 } from "./mobile-parity-vault";
 import {
   computeFullV13VaultParity,
-  computeV14VaultParity,
+  computePqVaultParity,
+  computeV15VaultParity,
   computeVaultMigrationParity,
   VAULT_FULL_FIXTURE_PATHS,
 } from "./mobile-parity-vault-full";
@@ -189,12 +190,13 @@ const readCommittedVaultSeal = async (path: string): Promise<unknown> => {
 };
 
 // The v13 vault keeps its committed seal when the extension still opens it to the same payload.
-// So do the imported-key vault (P3) and the full vault at 13 and 14 (G7b).
+// So do the imported-key vault (P3), the full vault at 13 and 15 (G7b) and the post-quantum one.
 for (const [path, compute] of [
   [VAULT_PARITY_FIXTURE_PATH, computeVaultParity],
   [VAULT_IMPORTED_FIXTURE_PATH, computeImportedVaultParity],
   [VAULT_FULL_FIXTURE_PATHS.v13, computeFullV13VaultParity],
-  [VAULT_FULL_FIXTURE_PATHS.v14, computeV14VaultParity],
+  [VAULT_FULL_FIXTURE_PATHS.v15, computeV15VaultParity],
+  [VAULT_FULL_FIXTURE_PATHS.pq, computePqVaultParity],
 ] as const) {
   const vault = await compute(await readCommittedVaultSeal(path));
   await writeFile(path, `${JSON.stringify(vault, null, 2)}\n`);

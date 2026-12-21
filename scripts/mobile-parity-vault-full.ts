@@ -1,8 +1,10 @@
 /**
  * G7b (wallet-core P7): the vault with every collection filled, written by the extension's own
  * vault service over the real Krusty package, at schema 13 (`vault-v13-full.json`) and at schema
- * 14 (`vault-v14.json`), plus the 13→14 migration (`vault-v13-to-v14.json`): the v13 vault sealed
- * by the extension's encrypted store, and what the service's unlock migrates it to and writes back.
+ * 15 as the service writes it (`vault-v15.json`), plus the migration its unlock runs
+ * (`vault-v13-to-v15.json`): the v13 vault sealed by the extension's encrypted store, and what the
+ * service migrates it to and writes back. `vault-v15-pq.json` (wallet-core P18) is a second wallet
+ * whose post-quantum maps both hold entries.
  *
  * The wallet, in write order, on the published parity phrase:
  * - recovery: OpenZeppelin index 0, Braavos index 1 and a Ready (`argentx-bip44`) Argent on
@@ -13,16 +15,22 @@
  * - a Ledger record on Mainnet (no provenance; its public key is the phrase's OpenZeppelin
  *   public key at index 9) holding a Ledger viewing key for the Mainnet pool (`accountSecrets`);
  * - an origin grant, a shadow-account scope for the Mainnet pool, and one multisig's viewing key
- *   with a conflict mark from a co-owner's different key.
+ *   with a conflict mark from a co-owner's different key;
+ * - a quantum-protection turn-on for OpenZeppelin index 0 that reverted: marked pending, then
+ *   cleared, which leaves `pqPending` empty (`{}`) beside recovery's empty `pqSigners`.
+ *
+ * The post-quantum wallet: recovery restores OpenZeppelin indexes 0 to 2 on Mainnet; index 0 is
+ * upgraded (an SLH-DSA signer, `origin: "upgraded"`), index 1 has a turn-on pending, and
+ * `createPqAccount` adds a protected SLH-DSA account (`origin: "created"`); index 2 stays
+ * unprotected and active. Pending hashes and times are fixed placeholders: nothing is broadcast.
  *
  * The imported phrase must differ from the wallet's own, so it is the BIP-39 reference vector
  * (`legal winner thank year …`, also Krusty's adapter check). Every other key is the parity
- * phrase's own OpenZeppelin key at an index nothing else uses (7, 10, 12, 13), derived at run time;
- * no value in these fixtures is a secret. Keep-or-reseal as in `mobile-parity-vault.ts`.
+ * phrase's own OpenZeppelin key at an index nothing else uses (7, 10, 12, 13), derived at run time,
+ * and every post-quantum key is the phrase's own; no value in these fixtures is a secret.
+ * Keep-or-reseal as in `mobile-parity-vault.ts`.
  *
- * The v13 vault (and the migration's input) is the service's v14 payload with `accountProvenance`
- * removed and the version set to 13 (`asV13`). That is valid only while 13→14 is a version bump
- * (`packages/platform/vault/src/schema/migrations.ts`, the `fromVersion: 13` step).
+ * The v13 vault (and the migration's input) is the service's v15 payload reduced by `asV13`.
  */
 
 import {
@@ -32,12 +40,13 @@ import {
 import { createMemoryStore, type KeyValueStore } from "@bramble/store/kv";
 import { BRAAVOS_DEPLOYMENT_CLASS_HASH } from "@bramble/wallet-model/account-families";
 import { STARKNET_NETWORKS } from "@bramble/wallet-model/networks";
+import { PQ_MODE_HYBRID, PQ_SCHEME_SLH_DSA } from "@bramble/wallet-model/post-quantum";
 import { PARITY_MNEMONIC } from "./mobile-parity";
 import {
   asV13,
-  asV14,
   parityFor,
   phraseAccount,
+  phrasePqKey,
   sealPayload,
   VAULT_PARITY_PASSWORD,
   type VaultParity,
@@ -47,9 +56,10 @@ import {
 
 /** Repository-relative paths of the G7b fixtures. */
 export const VAULT_FULL_FIXTURE_PATHS = {
-  migration: "mobile/core/tests/fixtures/vault-v13-to-v14.json",
+  migration: "mobile/core/tests/fixtures/vault-v13-to-v15.json",
+  pq: "mobile/core/tests/fixtures/vault-v15-pq.json",
   v13: "mobile/core/tests/fixtures/vault-v13-full.json",
-  v14: "mobile/core/tests/fixtures/vault-v14.json",
+  v15: "mobile/core/tests/fixtures/vault-v15.json",
 } as const;
 
 /** BIP-39's published reference phrase, imported as the wallet's second phrase. */
@@ -62,6 +72,32 @@ const ORIGIN = "https://app.example";
 const vaultPassphrase = VAULT_PARITY_PASSWORD;
 const pool = { chainId: STARKNET_NETWORKS.SN_MAIN.chainId, poolAddress: STRK20_MAINNET_POOL };
 const always = () => true;
+/** A turn-on's placeholder broadcast time and hash (public values; nothing is sent). */
+const PENDING_SINCE = 1765400000000;
+const pendingHash = (n: number): string => `0x${"5a".repeat(30)}${n.toString(16).padStart(2, "0")}`;
+
+/** Marks a hybrid SLH-DSA turn-on pending for the phrase's account at `index` (`accountId`). */
+const markPending = async (
+  service: Awaited<ReturnType<typeof vaultService>>,
+  accountId: string,
+  index: number,
+  n: number,
+): Promise<string> => {
+  const publicKey = await phrasePqKey(index);
+  const transactionHash = pendingHash(n);
+  await service.markPqPending({
+    accountId,
+    pending: {
+      mode: PQ_MODE_HYBRID,
+      publicKey,
+      scheme: PQ_SCHEME_SLH_DSA,
+      since: PENDING_SINCE,
+      transactionHash,
+    },
+    vaultPassphrase,
+  });
+  return transactionHash;
+};
 
 /** Builds the full wallet through the extension's service and returns the store it wrote. */
 const writeFullVault = async (): Promise<KeyValueStore> => {
@@ -130,30 +166,73 @@ const writeFullVault = async (): Promise<KeyValueStore> => {
       vaultPassphrase,
     });
   }
+  // A turn-on that reverted: settled back to unprotected, leaving an empty `pqPending`.
+  const reverted = await markPending(service, ozZero.id, 0, 0);
+  await service.clearPqPending({
+    accountId: ozZero.id,
+    transactionHash: reverted,
+    vaultPassphrase,
+  });
   await service.setActiveAccount({ accountId: ozZero.id, vaultPassphrase });
   return store;
 };
 
-/** The full wallet as the service wrote it, at schema 14 (see `asV14`). */
-const fullPayload = async (): Promise<unknown> =>
-  asV14(await writtenPayload(await writeFullVault()));
+/** The full wallet as the service wrote it, at schema 15. */
+const fullPayload = async (): Promise<unknown> => writtenPayload(await writeFullVault());
+
+/** Builds the post-quantum wallet through the extension's service (see the header). */
+const writePqVault = async (): Promise<KeyValueStore> => {
+  const store = createMemoryStore();
+  const service = await vaultService(store);
+  const [upgraded, pending, plain] = await service.recoverAccounts({
+    mnemonic: PARITY_MNEMONIC,
+    networkId: "SN_MAIN",
+    selections: [0, 1, 2].map((accountIndex) => ({
+      accountContractType: "openzeppelin" as const,
+      accountIndex,
+    })),
+    vaultPassphrase,
+  });
+  if (!upgraded || !pending || !plain) throw new Error("recovery restored too few accounts");
+  const signer = {
+    mode: PQ_MODE_HYBRID,
+    origin: "upgraded",
+    publicKey: await phrasePqKey(0),
+    scheme: PQ_SCHEME_SLH_DSA,
+  } as const;
+  if (!(await service.recordPqSigner({ accountId: upgraded.id, signer, vaultPassphrase }))) {
+    throw new Error("the service did not record the upgraded signer");
+  }
+  await markPending(service, pending.id, 1, 1);
+  await service.createPqAccount({
+    networkId: "SN_MAIN",
+    scheme: PQ_SCHEME_SLH_DSA,
+    vaultPassphrase,
+  });
+  await service.setActiveAccount({ accountId: plain.id, vaultPassphrase });
+  return store;
+};
 
 /** `vault-v13-full.json`: the full wallet at schema 13. */
 export const computeFullV13VaultParity = async (committedSealed?: unknown): Promise<VaultParity> =>
   parityFor(asV13(await fullPayload()), committedSealed);
 
-/** `vault-v14.json`: the full wallet at schema 14, with its `accountProvenance`. */
-export const computeV14VaultParity = async (committedSealed?: unknown): Promise<VaultParity> =>
+/** `vault-v15.json`: the full wallet at schema 15, with its `accountProvenance`. */
+export const computeV15VaultParity = async (committedSealed?: unknown): Promise<VaultParity> =>
   parityFor(await fullPayload(), committedSealed);
 
-/** The 13→14 case: the v13 input, and the vault the extension's unlock migrates it to. */
+/** `vault-v15-pq.json`: the post-quantum wallet at schema 15. */
+export const computePqVaultParity = async (committedSealed?: unknown): Promise<VaultParity> =>
+  parityFor(await writtenPayload(await writePqVault()), committedSealed);
+
+/** The 13→15 case: the v13 input, and the vault the extension's unlock migrates it to. */
 export type VaultMigrationParity = {
   readonly input: VaultParity;
   readonly output: VaultParity;
 };
 
 /**
- * `vault-v13-to-v14.json`: the full v13 vault sealed into a store, opened by the extension's
+ * `vault-v13-to-v15.json`: the full v13 vault sealed into a store, opened by the extension's
  * service (which migrates and writes it back), and the payload it wrote.
  */
 export const computeVaultMigrationParity = async (
@@ -167,5 +246,5 @@ export const computeVaultMigrationParity = async (
   if (JSON.stringify(read) !== JSON.stringify(written)) {
     throw new Error("the service did not write back the vault it migrated");
   }
-  return { input, output: await parityFor(asV14(written), committed?.output?.sealed) };
+  return { input, output: await parityFor(written, committed?.output?.sealed) };
 };
