@@ -43,6 +43,7 @@ import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.portfolio.tokensChanged
 import org.bramble.wallet.send.RpcEndpoint
 import org.bramble.wallet.strkFunded
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /**
  * How the privacy journey learns more than the store already knows.
@@ -144,17 +145,17 @@ suspend fun WalletStore.refreshPrivacy(quiet: Boolean = false) {
     if (account == null) {
         privacy.reset()
     } else {
-        privacy.retain(network, account.id)
+        privacy.retain(network.value, account.id)
         val finished = privacy.refresh(walletCore, networkInfo, account.id, portfolio.preferences, quiet)
         // A finished read may have tracked a privately held curated token: save and redraw Home.
         if (finished) portfolio.tokensChanged()
     }
-    portfolio.setPrivacy(privacy.reading, privacy.state)
+    portfolio.setPrivacy(privacy.reading.value, privacy.state.value)
 }
 
 /** Whether the journey should activate: a settled unregistered reading, and a build that registers. */
 private fun WalletStore.activates(): Boolean =
-    privacy.reading == PrivacyReading.Settled(PrivacyRegistration.UNREGISTERED) &&
+    privacy.reading.value == PrivacyReading.Settled(PrivacyRegistration.UNREGISTERED) &&
         PrivacyWrites.capabilities.canRegister
 
 /**
@@ -177,7 +178,7 @@ fun WalletStore.makeActivation(): Strk20Activation? {
                 { SystemClock.elapsedRealtime().toULong() },
             )
         },
-        reading = privacy.state,
+        reading = privacy.state.value,
         track = { plans += it },
         registered = { privateWriteLanded(account.id, balances = false) { privacyRegistered } },
     )
@@ -201,7 +202,7 @@ private fun WalletStore.shieldFor(
             makeShield(token).takeIf {
                 stop.blocker == PrivacyBlocker.UNSUPPORTED &&
                     PrivacyWrites.capabilities.canShield &&
-                    (token != null || privacy.reading == PrivacyReading.Settled(PrivacyRegistration.REGISTERED))
+                    (token != null || privacy.reading.value == PrivacyReading.Settled(PrivacyRegistration.REGISTERED))
             }
         }
 
@@ -241,11 +242,11 @@ suspend fun WalletStore.privacyJourney(): PrivacyJourneyBlock {
     val account = activeRecord ?: return PrivacyJourneyBlock(PrivacyBlocker.SERVICE, PrivacyCopy.blockedServiceTitle)
     val info = networkInfo
     return resolvePrivacyJourney(
-        network,
-        deployment,
-        strkFunded,
+        network.value,
+        deployment.value,
+        strkFunded(),
         PrivacyJourneyReads(
-            reading = { privacy.reading },
+            reading = { privacy.reading.value },
             checkDeployment = { rpc.deploymentState(account.address, info) },
             read = { refreshPrivacy() },
         ),
@@ -301,7 +302,7 @@ fun PrivacyJourneyScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
-        FlowHeader(PrivacyCopy.headerJourney, subtitle = "STRK", network = store.networkLabel, back = back)
+        FlowHeader(PrivacyCopy.headerJourney, subtitle = "STRK", network = store.collectNetworkLabel(), back = back)
         val current = block
         val running = activation
         val shielding = shield

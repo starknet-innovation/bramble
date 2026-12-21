@@ -34,7 +34,7 @@ class LockOnBackgroundTest {
         action: suspend WalletStore.() -> T,
     ): Result<T> {
         val running = r.store.appScope.async { runCatching { r.store.action() } }
-        rule.waitUntil(5_000) { r.onMain { busy } || running.isCompleted }
+        rule.waitUntil(5_000) { r.onMain { busy.value } || running.isCompleted }
         r.onMain { lock() } // what ProcessLifecycleOwner.onStop does
         return runBlocking { running.await() }
     }
@@ -52,7 +52,7 @@ class LockOnBackgroundTest {
         val app = r.app
         rule.runOnUiThread { app.tab = Tab.SETTINGS }
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        rule.waitUntil(5_000) { r.onMain { route } == Route.LOCKED }
+        rule.waitUntil(5_000) { r.onMain { route.value } == Route.LOCKED }
         // The lock resets the tab in the same frame (SessionGuard.onEnd), not on the next unlock.
         assertEquals(Tab.HOME, rule.runOnUiThread { app.tab })
         r.awaitCoreStatus(WalletStatus.LOCKED)
@@ -70,7 +70,7 @@ class LockOnBackgroundTest {
         r.awaitCoreStatus(WalletStatus.LOCKED)
         assertEndedOrOvertaken(lockWhileRunning(r) { unlock(PublicWallet.PASSPHRASE) })
         r.awaitCoreStatus(WalletStatus.LOCKED)
-        assertEquals(Route.LOCKED, r.onMain { route })
+        assertEquals(Route.LOCKED, r.onMain { route.value })
         r.waitForText("Welcome back")
     }
 
@@ -81,8 +81,8 @@ class LockOnBackgroundTest {
         val result = lockWhileRunning(r) { revealPhrase(PublicWallet.PASSPHRASE) }
         assertEndedOrOvertaken(result)
         r.awaitCoreStatus(WalletStatus.LOCKED)
-        assertEquals(Route.LOCKED, r.onMain { route })
-        assertTrue(r.onMain { pendingBackup.isEmpty() })
+        assertEquals(Route.LOCKED, r.onMain { route.value })
+        assertTrue(r.onMain { pendingBackup.value.isEmpty() })
     }
 
     @Test
@@ -90,19 +90,19 @@ class LockOnBackgroundTest {
         val r = robot()
         assertEndedOrOvertaken(lockWhileRunning(r) { create(PublicWallet.PASSPHRASE) })
         r.awaitCoreStatus(WalletStatus.LOCKED)
-        assertTrue("no backup words survive the lock", r.onMain { pendingBackup.isEmpty() })
+        assertTrue("no backup words survive the lock", r.onMain { pendingBackup.value.isEmpty() })
         // The vault was written, so the app goes to unlock rather than back to first run.
-        rule.waitUntil(5_000) { r.onMain { route } == Route.LOCKED }
+        rule.waitUntil(5_000) { r.onMain { route.value } == Route.LOCKED }
     }
 
     @Test
     fun unconfirmedPhraseSurvivesLock() {
         val r = robot()
         r.onMain { create(PublicWallet.PASSPHRASE) }
-        assertEquals(12, r.onMain { pendingBackup.size })
+        assertEquals(12, r.onMain { pendingBackup.value.size })
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        rule.waitUntil(5_000) { r.onMain { route } == Route.LOCKED }
-        assertTrue(r.onMain { pendingBackup.isEmpty() })
+        rule.waitUntil(5_000) { r.onMain { route.value } == Route.LOCKED }
+        assertTrue(r.onMain { pendingBackup.value.isEmpty() })
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         r.waitForText("Welcome back")
         r.onMain { unlock(PublicWallet.PASSPHRASE) }
@@ -116,10 +116,10 @@ class LockOnBackgroundTest {
         r.tap("Add an existing wallet")
         r.tap("Recovery phrase")
         r.typeSecret("Word 1", PublicWallet.PHRASE.split(" ").first())
-        val before = r.onMain { onboardingGeneration }
+        val before = r.onMain { onboardingGeneration.value }
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        rule.waitUntil(5_000) { r.onMain { onboardingGeneration } == before + 1 }
-        assertEquals(Route.ONBOARDING, r.onMain { route })
+        rule.waitUntil(5_000) { r.onMain { onboardingGeneration.value } == before + 1 }
+        assertEquals(Route.ONBOARDING, r.onMain { route.value })
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         // The flow restarted at welcome: the recovery grid, and the word typed into it, are gone.
         r.waitForButton("Create a new wallet")

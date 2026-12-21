@@ -57,6 +57,7 @@ import org.bramble.wallet.design.TokenMark
 import org.bramble.wallet.design.fillPress
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.makeSendModel
+import org.bramble.wallet.ui.collectNetworkLabel
 import org.bramble.wallet.ui.shortAddress
 
 /**
@@ -121,7 +122,7 @@ fun SendScreen(
         Modifier.fillMaxSize().verticalScroll(scroll).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
-        FlowHeader(model.title, network = store.networkLabel, back = { stepBack(model, back) })
+        FlowHeader(model.title, network = store.collectNetworkLabel(), back = { stepBack(model, back) })
         when (model.stage) {
             SendFlowModel.Stage.RECIPIENT -> RecipientStage(store, model, saveContact)
             SendFlowModel.Stage.ASSET -> AssetStage(store, model, manageTokens)
@@ -262,7 +263,7 @@ private fun DetailsStage(
             listOf(
                 SendCopy.fromLabel to model.account.displayName,
                 SendCopy.toLabel to (model.recipientLabel ?: model.recipient?.let { shortAddress(it) } ?: "—"),
-                SendCopy.networkLabel to store.networkLabel,
+                SendCopy.networkLabel to store.collectNetworkLabel(),
             ),
         )
         AmountCard(model)

@@ -6,6 +6,7 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -189,7 +190,8 @@ fun SharedAccountsScreen(
 ) = MultisigStack(store) { open ->
     val coordination = store.coordination
     LaunchedEffect(Unit) { coordination.refresh() }
-    val records = coordination.multisigs
+    val records by coordination.multisigs.collectAsState()
+    val openIntents by coordination.openIntents.collectAsState()
     Page(store, "Shared accounts", "${records.size} account${if (records.size == 1) "" else "s"}", back) {
         MenuGroup {
             MenuRow(BrambleIconName.PLUS, ADD_SHARED) { open(MultisigFlow.AddShared) }
@@ -203,7 +205,7 @@ fun SharedAccountsScreen(
             MenuGroup {
                 records.forEachIndexed { index, record ->
                     if (index > 0) MenuDivider()
-                    val pending = coordination.openIntents[record.id]?.takeIf { it > 0 }?.let { " · $it open" } ?: ""
+                    val pending = openIntents[record.id]?.takeIf { it > 0 }?.let { " · $it open" } ?: ""
                     MenuRow(
                         BrambleIconName.WALLET,
                         multisigDisplayName(record),

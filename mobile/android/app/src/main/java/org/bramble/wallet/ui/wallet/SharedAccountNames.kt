@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,7 +52,7 @@ private const val UNNAMED = "Multisig account"
 @Composable
 internal fun SharedAccountNames(store: WalletStore) {
     LaunchedEffect(Unit) { store.coordination.refresh() }
-    val multisigs = store.coordination.multisigs
+    val multisigs by store.coordination.multisigs.collectAsState()
     if (multisigs.isEmpty()) return
     Eyebrow("Shared accounts")
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {

@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -41,6 +42,8 @@ import org.bramble.wallet.shieldReadOnly
 import org.bramble.wallet.staking.StakingCopy
 import org.bramble.wallet.stakingAvailable
 import org.bramble.wallet.strkFunded
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectEnabled
 
 /**
  * `homeView()` from `portfolio/home-view.ts`, port of the iOS `HomeView`: hero total, the four
@@ -59,6 +62,8 @@ fun HomeScreen(
 ) {
     val skin = LocalSkin.current
     var menuOpen by remember { mutableStateOf(false) }
+    val accounts by store.accounts.collectAsState()
+    val network by store.network.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.xl)) {
         Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.xs)) {
             org.bramble.wallet.portfolio
@@ -102,7 +107,7 @@ fun HomeScreen(
             MenuGroup { MenuRow(BrambleIconName.IMAGE, "NFTs", onClick = actions.nfts) }
         }
         // Where the core's staking policy is on (Mainnet): the extension's Staking tab.
-        if (store.stakingAvailable) {
+        if (stakingAvailable(accounts.active, network)) {
             MenuGroup {
                 MenuRow(BrambleIconName.TRENDING_UP, StakingCopy.title, onClick = actions.staking)
             }
@@ -120,29 +125,38 @@ private fun ActionRow(
     store: WalletStore,
     actions: HomeActions,
 ) {
+    val active = store.collectAccounts().active
+    val network by store.network.collectAsState()
+    val signability by store.signability.collectAsState()
+    val deployment by store.deployment.collectAsState()
     HomeActionLayout {
-        val active = store.activeRecord
-        ActionTile("Send", BrambleIconName.SEND, enabled = active != null && !store.readOnly) {
+        ActionTile("Send", BrambleIconName.SEND, enabled = active != null && !readOnly(signability)) {
             actions.send()
         }
         // Hidden while the remote `swap.enabled` kill switch is on for this network.
-        if (store.flags.enabled(FeatureFlagStore.SWAP, store.network)) {
+        if (store.flags.collectEnabled(FeatureFlagStore.SWAP, network)) {
             ActionTile(
                 org.bramble.wallet.swap.SwapCopy.homeAction,
                 BrambleIconName.SWAP,
-                enabled = active != null && !store.readOnly,
+                enabled = active != null && !readOnly(signability),
                 onClick = actions.swap,
             )
         }
         ActionTile("Receive", BrambleIconName.QR_CODE, onClick = actions.receive)
         org.bramble.wallet.privacy.ShieldActionTile(
             org.bramble.core.shieldTile(
-                store.network,
-                store.deployment,
-                store.strkFunded,
-                store.privacy.reading,
+                network,
+                deployment,
+                store.strkFunded(
+                    store.portfolio.balances
+                        .collectAsState()
+                        .value,
+                ),
+                store.privacy.reading
+                    .collectAsState()
+                    .value,
             ),
-            readOnly = store.shieldReadOnly,
+            readOnly = shieldReadOnly(signability),
             journey = actions.privacy,
         )
     }

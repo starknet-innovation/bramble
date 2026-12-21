@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,6 +25,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.clearAndSetSemantics
+import org.bramble.core.AccountRecord
+import org.bramble.core.NetworkInfo
 import org.bramble.core.Sparkline
 import org.bramble.core.SparklineTrend
 import org.bramble.core.TokenConfig
@@ -53,6 +56,11 @@ import org.bramble.wallet.send.Receipt
 import org.bramble.wallet.staking.StakingCopy
 import org.bramble.wallet.swap.SwapCopy
 import org.bramble.wallet.ui.CopyButton
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectEnabled
+import org.bramble.wallet.ui.collectNetworkInfo
+import org.bramble.wallet.ui.collectNetworkLabel
+import org.bramble.wallet.ui.collectTracked
 import org.bramble.wallet.ui.shortAddress
 
 /** The core's sparkline view box (`tokenSparkline` points are in 100 x 32 units). */
@@ -79,7 +87,7 @@ fun TokenDetailScreen(
     stake: () -> Unit = {},
 ) {
     val portfolio = store.portfolio
-    val token = portfolio.tracked.firstOrNull { it.token.id == tokenId }?.token
+    val token = portfolio.collectTracked().firstOrNull { it.token.id == tokenId }?.token
     if (token == null) {
         LaunchedEffect(Unit) { back() }
         return
@@ -88,14 +96,16 @@ fun TokenDetailScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
-        FlowHeader(token.symbol, subtitle = token.name, network = store.networkLabel, back = back)
+        FlowHeader(token.symbol, subtitle = token.name, network = store.collectNetworkLabel(), back = back)
         PriceSection(portfolio, token)
         BalanceSection(portfolio, token)
+        val active = store.collectAccounts().active
+        val network = store.collectNetworkInfo()
         TokenPrivacySection(store, token.address, journey = journey) {
-            if (store.canSend(token.address)) {
+            if (canSend(active, network, token.address)) {
                 PillButton("Send", icon = BrambleIconName.SEND) { send(token.address) }
             }
-            if (store.flags.enabled(FeatureFlagStore.SWAP, store.network)) {
+            if (store.flags.collectEnabled(FeatureFlagStore.SWAP, network.network)) {
                 PillButton(
                     SwapCopy.homeAction,
                     kind = PillKind.SECONDARY,
@@ -103,7 +113,7 @@ fun TokenDetailScreen(
                 ) { swap(token.id) }
             }
             // `canStakeToken`: STRK by address where the core's policy has staking on.
-            if (store.canStake(token.address)) {
+            if (canStake(active, network, token.address)) {
                 PillButton(
                     StakingCopy.actionStake,
                     kind = PillKind.SECONDARY,
@@ -124,12 +134,14 @@ private fun PriceSection(
     token: TokenConfig,
 ) {
     val skin = LocalSkin.current
+    val prices by portfolio.priceView.collectAsState()
+    val currency by portfolio.currency.collectAsState()
     var points by remember(token.id) { mutableStateOf(emptyList<Double>()) }
     LaunchedEffect(token.id) { points = portfolio.chart(token) }
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
         Eyebrow("Price")
         Text(
-            portfolio.price(token)?.let { formatFiat(it, portfolio.currency) } ?: "Unavailable",
+            prices.price(token)?.let { formatFiat(it, currency) } ?: "Unavailable",
             color = skin.text,
             style =
                 textStyle(BrambleTypeScale.amount, BrambleWeight.heavy, BrambleTracking.display)
@@ -180,8 +192,14 @@ private fun BalanceSection(
     token: TokenConfig,
 ) {
     val skin = LocalSkin.current
-    val held = portfolio.balance(token)
-    val fiat = held?.let { fiatValueText(it.formatted, portfolio.price(token), portfolio.currency) }
+    val held =
+        portfolio.balances
+            .collectAsState()
+            .value
+            .balance(token)
+    val prices by portfolio.priceView.collectAsState()
+    val currency by portfolio.currency.collectAsState()
+    val fiat = held?.let { fiatValueText(it.formatted, prices.price(token), currency) }
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.xs)) {
         Eyebrow("Your balance")
         Text(
@@ -197,8 +215,11 @@ private fun BalanceSection(
  * Whether the active account can open Send on [tokenAddress]: a token the Send journey offers
  * (this network's own tokens).
  */
-private fun WalletStore.canSend(tokenAddress: String): Boolean =
-    activeRecord != null && networkInfo.tokens.any { it.address == tokenAddress }
+private fun canSend(
+    active: AccountRecord?,
+    network: NetworkInfo,
+    tokenAddress: String,
+): Boolean = active != null && network.tokens.any { it.address == tokenAddress }
 
 /** The contract receipt: address (with its copy control), symbol, decimals, network. */
 @Composable
@@ -213,7 +234,7 @@ private fun ContractSection(
                 "Address" to shortAddress(token.address),
                 "Symbol" to token.symbol,
                 "Decimals" to token.decimals.toString(),
-                "Network" to store.networkLabel,
+                "Network" to store.collectNetworkLabel(),
             ),
         ) { index -> if (index == 0) CopyButton(store, token.address, "Copy token address") }
     }

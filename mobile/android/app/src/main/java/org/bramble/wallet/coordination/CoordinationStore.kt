@@ -1,13 +1,13 @@
 package org.bramble.wallet.coordination
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import org.bramble.core.ArgentMultisigConfig
 import org.bramble.core.Contact
@@ -34,29 +34,35 @@ class CoordinationStore(
     internal val core: WalletCore,
     internal val network: () -> NetworkInfo,
 ) {
+    private val _nostrKey = MutableStateFlow<String?>(null)
+
     /** This wallet's coordination (Nostr) public key once derived; null before, and after a lock. */
-    var nostrKey by mutableStateOf<String?>(null)
-        private set
+    val nostrKey: StateFlow<String?> = _nostrKey.asStateFlow()
+
+    private val _nostrUnavailable = MutableStateFlow(false)
 
     /** True when the core could not derive the coordination key; the UI then offers the address only. */
-    var nostrUnavailable by mutableStateOf(false)
-        private set
+    val nostrUnavailable: StateFlow<Boolean> = _nostrUnavailable.asStateFlow()
+
+    private val _contacts = MutableStateFlow(emptyList<Contact>())
 
     /** This network's saved contacts, as the core last listed them. */
-    var contacts by mutableStateOf(emptyList<Contact>())
-        private set
+    val contacts: StateFlow<List<Contact>> = _contacts.asStateFlow()
+
+    private val _multisigs = MutableStateFlow(emptyList<MultisigRecord>())
 
     /** This network's shared (multisig) accounts, as the core last listed them. */
-    var multisigs by mutableStateOf(emptyList<MultisigRecord>())
-        private set
+    val multisigs: StateFlow<List<MultisigRecord>> = _multisigs.asStateFlow()
+
+    private val _relayPolicy = MutableStateFlow<RelayPolicy?>(null)
 
     /** The coordination relay settings; null until read, or when the core refused to read them. */
-    var relayPolicy by mutableStateOf<RelayPolicy?>(null)
-        private set
+    val relayPolicy: StateFlow<RelayPolicy?> = _relayPolicy.asStateFlow()
+
+    private val _openIntents = MutableStateFlow(emptyMap<String, Int>())
 
     /** Open (collecting, ready or stale) signing intents by multisig id, for the list rows. */
-    var openIntents by mutableStateOf(emptyMap<String, Int>())
-        private set
+    val openIntents: StateFlow<Map<String, Int>> = _openIntents.asStateFlow()
 
     /**
      * A public, canonical address the Send recipient stage offered to save, for the address book
@@ -109,26 +115,26 @@ class CoordinationStore(
         syncJob = null
         shareJob?.cancel()
         shareJob = null
-        nostrKey = null
-        nostrUnavailable = false
-        contacts = emptyList()
-        multisigs = emptyList()
-        relayPolicy = null
-        openIntents = emptyMap()
+        _nostrKey.value = null
+        _nostrUnavailable.value = false
+        _contacts.value = emptyList()
+        _multisigs.value = emptyList()
+        _relayPolicy.value = null
+        _openIntents.value = emptyMap()
         contactDraft = null
     }
 
     /** Derives the coordination public key once; a failure sets [nostrUnavailable] instead of throwing. */
     suspend fun loadNostrKey() {
-        if (nostrKey != null) return
+        if (nostrKey.value != null) return
         val started = generation
         val result = runCatching { work { core.nostrPublicKey() } }
         if (started != generation) return
         result
             .onSuccess {
-                nostrKey = it
-                nostrUnavailable = false
-            }.onFailure { nostrUnavailable = true }
+                _nostrKey.value = it
+                _nostrUnavailable.value = false
+            }.onFailure { _nostrUnavailable.value = true }
     }
 
     /** Re-reads contacts, shared accounts, and the relay policy; each read that fails leaves it empty. */
@@ -141,10 +147,10 @@ class CoordinationStore(
         // Stored intents only: settling reads the chain, and only moves Submitted to a closed state.
         val nextOpen = nextMultisigs.associate { record -> record.id to storedIntents(record.id).count(::isOpen) }
         if (started != generation) return
-        contacts = nextContacts
-        multisigs = nextMultisigs
-        relayPolicy = nextPolicy
-        openIntents = nextOpen
+        _contacts.value = nextContacts
+        _multisigs.value = nextMultisigs
+        _relayPolicy.value = nextPolicy
+        _openIntents.value = nextOpen
     }
 
     /** Saves a contact on this network (the core validates it and throws its refusal), then refreshes. */
@@ -215,7 +221,7 @@ class CoordinationStore(
         val started = generation
         val saved = work { core.setNostrRelayUrl(raw) }
         val nextPolicy = runCatching { work { core.relayPolicy() } }.getOrNull()
-        if (started == generation) relayPolicy = nextPolicy
+        if (started == generation) _relayPolicy.value = nextPolicy
         return if (saved == null) "Coordination relay reset" else "Coordination relay saved"
     }
 

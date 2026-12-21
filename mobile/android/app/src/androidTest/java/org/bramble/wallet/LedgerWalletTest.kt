@@ -122,7 +122,7 @@ class LedgerWalletTest {
                             FeatureFlags(directory.absolutePath),
                         )
                     // Add on Sepolia while Home is on Mainnet, so Home has no balances to refresh.
-                    store.network = NetworkId.MAINNET
+                    store.mutableNetwork.value = NetworkId.MAINNET
                     store.block()
                 }
             }

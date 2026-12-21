@@ -16,6 +16,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -59,6 +60,9 @@ import org.bramble.wallet.strkFunded
 import org.bramble.wallet.ui.AddressClipboard
 import org.bramble.wallet.ui.CopyButton
 import org.bramble.wallet.ui.QrCode
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectNetworkInfo
+import org.bramble.wallet.ui.collectNetworkLabel
 
 private const val QUIET_ZONE = 4
 
@@ -79,14 +83,15 @@ fun ReceiveScreen(
     back: () -> Unit,
     openPrivacy: () -> Unit = {},
 ) {
-    val active = store.activeRecord
+    val active = store.collectAccounts().active
     val address = active?.address.orEmpty()
-    val networkName = store.networkInfo.name
+    val network by store.network.collectAsState()
+    val networkName = store.collectNetworkInfo().name
     val coordination = store.coordination
     var showCard by remember { mutableStateOf(false) }
     LaunchedEffect(active?.publicKey) { if (active != null) coordination.loadNostrKey() }
-    val card = contactCard(store.network, active, coordination.nostrKey)
-    val offersCard = active != null && !coordination.nostrUnavailable
+    val card = contactCard(network, active, coordination.nostrKey.collectAsState().value)
+    val offersCard = active != null && !coordination.nostrUnavailable.collectAsState().value
     val qrText = card?.takeIf { showCard } ?: address
     val matrix = remember(qrText) { if (qrText.isEmpty()) null else QrCode.matrix(qrText) }
     Column(
@@ -94,7 +99,7 @@ fun ReceiveScreen(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
     ) {
-        FlowHeader("Receive", network = store.networkLabel, back = back)
+        FlowHeader("Receive", network = store.collectNetworkLabel(), back = back)
         // The description keys on the toggle alone, as it always has (`card` was shadowed there).
         if (matrix != null) QrCard(matrix, qrDescription(showCard))
         AddressDetails(address, networkName)
@@ -102,9 +107,15 @@ fun ReceiveScreen(
         if (offersCard) ContactCardOptions(store, card, showCard) { showCard = it }
         org.bramble.wallet.privacy.PoolNoticeCard(
             org.bramble.core.receivePoolNotice(
-                store.deployment,
-                store.strkFunded,
-                store.privacy.reading,
+                store.deployment.collectAsState().value,
+                store.strkFunded(
+                    store.portfolio.balances
+                        .collectAsState()
+                        .value,
+                ),
+                store.privacy.reading
+                    .collectAsState()
+                    .value,
             ),
             journey = openPrivacy,
         )
@@ -284,12 +295,13 @@ private fun WalletIdentity(
                 CopyButton(store, active.publicKey, "Copy signer public key")
             }
             val coordination = store.coordination
-            val nostr = coordination.nostrKey
+            val nostr = coordination.nostrKey.collectAsState().value
+            val unavailable by coordination.nostrUnavailable.collectAsState()
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BrambleLayout.rowTextGap)) {
                     Text("Coordination public key", color = skin.muted, style = textStyle(BrambleTypeScale.label))
                     when {
-                        coordination.nostrUnavailable -> {
+                        unavailable -> {
                             Text(
                                 "Coordination is unavailable. Share the account address instead.",
                                 color = skin.muted,

@@ -48,7 +48,7 @@ fun WalletStore.makeSendModel(startToken: String? = null): SendFlowModel? {
         startToken,
         trackedTokens = portfolio.preferences.trustedTokenAddresses(networkInfo.network),
         transport = rpc.transport,
-        pricing = portfolio.priceBook to portfolio.currency,
+        pricing = portfolio.priceBook to portfolio.currency.value,
         gasless = GaslessDriver(portfolio.transport),
     )
 }
@@ -97,7 +97,7 @@ internal suspend fun <T> switchThenOpen(
  * written.
  */
 fun WalletStore.sendRecipients(): RecipientBook {
-    val contacts = coordination.contacts.map { it.copy(address = validateRecipient(it.address) ?: it.address) }
+    val contacts = coordination.contacts.value.map { it.copy(address = validateRecipient(it.address) ?: it.address) }
     return recipientBook(visibleRecords, groups, contacts, activeRecord?.id)
 }
 
@@ -107,7 +107,7 @@ fun WalletStore.sendRecipients(): RecipientBook {
  */
 suspend fun WalletStore.refreshBalances(ticket: Long = session.ticket()) {
     val account = activeRecord?.takeIf { session.isCurrent(ticket) } ?: return
-    if (portfolio.scope?.accountId != account.id) {
+    if (portfolio.scope.value?.accountId != account.id) {
         portfolio.load(account, networkInfo)
     } else {
         portfolio.refresh(force = true)
@@ -210,7 +210,7 @@ fun WalletStore.startActivityObservation() {
         appScope.launch {
             while (isActive) {
                 delay(period)
-                if (route == Route.WALLET) observeActivity()
+                if (route.value == Route.WALLET) observeActivity()
             }
         }
 }

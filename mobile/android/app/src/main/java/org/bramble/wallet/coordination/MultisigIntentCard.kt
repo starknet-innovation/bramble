@@ -10,6 +10,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -47,6 +48,7 @@ import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.send.RisksPanel
 import org.bramble.wallet.ui.AddressClipboard
 import org.bramble.wallet.ui.CopyButton
+import org.bramble.wallet.ui.collectAccounts
 import org.bramble.wallet.ui.shortAddress
 
 // One signing intent's card (M18), port of the iOS `MultisigIntentView.swift`: the core's summary
@@ -204,13 +206,14 @@ private fun IntentActions(
     val (changed, run) = calls
     var signer by remember { mutableStateOf<String?>(null) }
     val open = LocalMultisigOpen.current
-    val available = availableSigners(intent, store.records)
+    val records = store.collectAccounts().records
+    val available = availableSigners(intent, records)
     val chosen = available.firstOrNull { it.id == signer } ?: available.firstOrNull()
     val (action, note) =
         MultisigTxText.action(
             intent,
             available.isNotEmpty(),
-            holdsSigner(intent, store.records),
+            holdsSigner(intent, records),
             facts.fresh,
             facts.hasReplacement,
             facts.isReplacement,
@@ -319,9 +322,10 @@ private fun IntentTechnical(
         }
         val change = intent.change
         val next = intent.nextConfig
+        val multisigs by store.coordination.multisigs.collectAsState()
         if (change != null && next != null) {
             val current =
-                store.coordination.multisigs
+                multisigs
                     .firstOrNull { it.id == intent.multisigId }
                     ?.signerPublicKeys
                     .orEmpty()
@@ -355,7 +359,7 @@ private fun chainId(
     intent: MultisigIntent,
 ): String? {
     val network =
-        store.coordination.multisigs
+        store.coordination.multisigs.value
             .firstOrNull { it.id == intent.multisigId }
             ?.network
     return supportedNetworks().firstOrNull { it.network == network }?.chainId

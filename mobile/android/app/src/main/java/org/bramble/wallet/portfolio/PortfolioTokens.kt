@@ -27,7 +27,7 @@ private const val REMOVE_FAILED = "Couldn't remove that token"
 /** Writes the token preferences with the other documents and recomputes Home. */
 internal fun PortfolioStore.tokensChanged() {
     persistDocuments(directory, preferences, priceBook, balanceSnapshots)
-    preferencesRevision += 1
+    preferencesRevision.value += 1
     recompute()
 }
 
@@ -76,7 +76,7 @@ fun isBuiltIn(token: TokenConfig): Boolean =
 
 /** `wallet.addToken`: null on success, else the message to show. */
 suspend fun PortfolioStore.addToken(input: String): String? {
-    val current = scope
+    val current = scope.value
     val address = tokenAddAddress(input)
     val gen = readGeneration
     val outcome =
@@ -120,7 +120,7 @@ private suspend fun PortfolioStore.track(read: TokenMetaOutcome.Token): String? 
  * added until the user adds a result. A scan that outlived a lock or a scope change finds nothing.
  */
 suspend fun PortfolioStore.discoverTokens(): Result<List<TokenBalance>> {
-    val current = scope ?: return Result.failure(DiscoveryFailure(SCAN_FAILED))
+    val current = scope.value ?: return Result.failure(DiscoveryFailure(SCAN_FAILED))
     val candidates = preferences.discoveryCandidates(current.network.network)
     val gen = readGeneration
     val reads = reads

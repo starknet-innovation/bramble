@@ -30,8 +30,8 @@ fun WalletStore.onForeground() {
         invalidateBiometric()
     } catch (ignored: CoreException) {
     }
-    if (security.biometricEnabled && biometrics.invalidated()) invalidateBiometric()
-    if (route.unlocked && walletCore.status() != WalletStatus.UNLOCKED) lock()
+    if (security.value.biometricEnabled && biometrics.invalidated()) invalidateBiometric()
+    if (route.value.unlocked && walletCore.status() != WalletStatus.UNLOCKED) lock()
     refreshSecurity()
 }
 
@@ -50,7 +50,7 @@ private fun WalletStore.invalidateBiometric() {
  */
 suspend fun WalletStore.unlockWithBiometric(activity: Context) {
     refreshSecurity()
-    if (!security.biometricEnabled || busy) return
+    if (!security.value.biometricEnabled || busy.value) return
     val ticket = session.ticket()
     val read =
         try {
@@ -121,7 +121,7 @@ suspend fun WalletStore.enableBiometric(
     // Already on: storing a new secret replaces the Keystore key before the core checks the
     // passphrase, so a mistyped one would leave the existing slot without the key that opens it.
     refreshSecurity()
-    return security.biometricEnabled || addBiometric(activity, password)
+    return security.value.biometricEnabled || addBiometric(activity, password)
 }
 
 /** [enableBiometric] once biometric unlock is known to be off. */
@@ -159,7 +159,7 @@ private suspend fun WalletStore.addSlot(
     } finally {
         if (!enabled) {
             refreshSecurity()
-            if (!security.biometricEnabled) biometrics.delete()
+            if (!security.value.biometricEnabled) biometrics.delete()
         }
     }
 }

@@ -9,10 +9,10 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -54,6 +54,7 @@ import org.bramble.wallet.design.BrambleSpace
 import org.bramble.wallet.design.BrambleTypeScale
 import org.bramble.wallet.design.BrambleWeight
 import org.bramble.wallet.design.IconButton
+import org.bramble.wallet.design.IconSpinner
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.TokenMark
@@ -63,6 +64,8 @@ import org.bramble.wallet.portfolio.refilter
 import org.bramble.wallet.refreshSendState
 import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.ui.CopyButton
+import org.bramble.wallet.ui.collectActivityContacts
+import org.bramble.wallet.ui.collectNetworkInfo
 
 /** Milliseconds between feed re-checks while the Activity tab is visible (the iOS 60 s poll). */
 private const val ACTIVITY_POLL_MS = 60_000L
@@ -82,19 +85,22 @@ fun ActivityScreen(store: WalletStore) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
     val portfolio = store.portfolio
-    val contacts = store.activityContacts()
-    LaunchedEffect(portfolio.scope?.accountId) { store.coordination.refresh() }
+    val current by portfolio.scope.collectAsState()
+    val contacts = store.collectActivityContacts()
+    LaunchedEffect(current?.accountId) { store.coordination.refresh() }
     // Keyed on the scope too: a switch locks the portfolio (dropping the feed's names) before it
     // loads, and the names themselves are often unchanged.
-    LaunchedEffect(portfolio.scope, contacts) { portfolio.refilter(contacts = contacts) }
-    LaunchedEffect(portfolio.scope?.accountId) {
+    LaunchedEffect(current, contacts) { portfolio.refilter(contacts = contacts) }
+    LaunchedEffect(current?.accountId) {
         while (true) {
             portfolio.refreshActivity(force = false)
             store.refreshSendState()
             delay(ACTIVITY_POLL_MS)
         }
     }
-    val unavailable = portfolio.activityView?.historyUnavailable == true
+    val view by portfolio.activityView.collectAsState()
+    val unavailable = view?.historyUnavailable == true
+    val networkName = store.collectNetworkInfo().name
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
@@ -104,17 +110,11 @@ fun ActivityScreen(store: WalletStore) {
                 modifier =
                     Modifier.weight(1f).semantics {
                         heading()
-                        contentDescription = "Activity on ${store.networkInfo.name}"
+                        contentDescription = "Activity on $networkName"
                     },
             )
-            if (portfolio.historyLoading) {
-                Box(Modifier.size(BrambleControl.hit), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(
-                        color = skin.muted,
-                        strokeWidth = BrambleLayout.checkStroke,
-                        modifier = Modifier.size(BrambleControl.icon),
-                    )
-                }
+            if (portfolio.historyLoading.collectAsState().value) {
+                Box(Modifier.size(BrambleControl.hit), contentAlignment = Alignment.Center) { IconSpinner() }
             } else {
                 IconButton(BrambleIconName.REFRESH, "Refresh transactions", tint = skin.muted) {
                     scope.launch { portfolio.refreshActivity(force = true) }
@@ -122,9 +122,9 @@ fun ActivityScreen(store: WalletStore) {
             }
             ExportCsvButton(store)
         }
-        RelaySection(portfolio.relays)
+        RelaySection(portfolio.relays.collectAsState().value)
         if (unavailable) StatusLine(activityUnavailableNotice())
-        val feed = portfolio.feed
+        val feed by portfolio.feed.collectAsState()
         if (feed.total > 0) {
             ActivityToolbar(store)
             PartySummary(feed)

@@ -72,7 +72,7 @@ class OnboardingRecreationTest {
         r.waitFor(hasTestTag(secretFieldTag("Word 1")))
         assertEmpty("Word 1")
         assertTrue("the passphrase step is gone", absent("Vault passphrase"))
-        assertEquals(Route.ONBOARDING, r.onMain { route })
+        assertEquals(Route.ONBOARDING, r.onMain { route.value })
         pressBack()
         r.waitForText("Choose how to add your wallet")
     }
@@ -85,9 +85,9 @@ class OnboardingRecreationTest {
         r.typeSecret("Word 1", PublicWallet.PHRASE.split(" ").first())
         recreate()
         r.waitFor(hasTestTag(secretFieldTag("Word 1")))
-        val before = r.onMain { onboardingGeneration }
+        val before = r.onMain { onboardingGeneration.value }
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        rule.waitUntil(5_000) { r.onMain { onboardingGeneration } == before + 1 }
+        rule.waitUntil(5_000) { r.onMain { onboardingGeneration.value } == before + 1 }
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         r.waitForButton("Create a new wallet")
         assertTrue("the recovery grid is gone", absent("Word 1"))

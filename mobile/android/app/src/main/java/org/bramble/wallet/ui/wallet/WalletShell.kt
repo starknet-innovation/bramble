@@ -29,6 +29,7 @@ import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
 import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,7 @@ import androidx.navigation3.ui.NavDisplay
 import kotlinx.coroutines.launch
 import org.bramble.core.explorerAccountUrl
 import org.bramble.wallet.AppViewModel
+import org.bramble.wallet.NetworkPreference
 import org.bramble.wallet.Tab
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.AccountAvatar
@@ -64,9 +66,11 @@ import org.bramble.wallet.design.IconButton
 import org.bramble.wallet.design.LocalSkin
 import org.bramble.wallet.design.StatusDot
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.portfolio.portfolioIssue
 import org.bramble.wallet.privacy.privacyStatusText
 import org.bramble.wallet.refreshBalances
 import org.bramble.wallet.send.LocalShowActivity
+import org.bramble.wallet.ui.collectAccounts
 
 /**
  * The wallet frame from `wallet-shell.ts` / `styles-dock.ts`, port of the iOS `WalletShell`:
@@ -228,8 +232,19 @@ private fun WalletHeader(
     openBrowser: () -> Unit,
 ) {
     val skin = LocalSkin.current
-    val account = store.activeRecord
-    val explorer = account?.let { explorerAccountUrl(store.network, it.address) }
+    val account = store.collectAccounts().active
+    val network by store.network.collectAsState()
+    val label = NetworkPreference.label(network)
+    val explorer = account?.let { explorerAccountUrl(network, it.address) }
+    val portfolio = store.portfolio
+    val balanceError by portfolio.balanceError.collectAsState()
+    val issue =
+        portfolioIssue(
+            balanceError,
+            portfolio.balances.collectAsState().value,
+            portfolio.priceView.collectAsState().value,
+        )
+    val spoken = headerStatus(store, account?.displayName.orEmpty(), label, issue, balanceError == null)
     Row(
         Modifier.fillMaxWidth().padding(top = BrambleSpace.sm),
         horizontalArrangement = Arrangement.spacedBy(BrambleSpace.md),
@@ -242,7 +257,7 @@ private fun WalletHeader(
                     contentDescription = "Accounts"
                     role = Role.Button
                     // `aria-describedby="network-status-detail"`: the header's data-freshness copy.
-                    stateDescription = headerStatus(store, account?.displayName.orEmpty())
+                    stateDescription = spoken
                 }.clickable(onClick = openAccounts),
             horizontalArrangement = Arrangement.spacedBy(BrambleSpace.md),
             verticalAlignment = Alignment.CenterVertically,
@@ -266,8 +281,8 @@ private fun WalletHeader(
                     horizontalArrangement = Arrangement.spacedBy(BrambleLayout.pillGap),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    StatusDot(store.networkHealthy && store.portfolio.issue == null)
-                    Text(store.networkLabel, color = skin.muted, style = textStyle(BrambleTypeScale.caption))
+                    StatusDot(balanceError == null && issue == null)
+                    Text(label, color = skin.muted, style = textStyle(BrambleTypeScale.caption))
                 }
             }
         }
@@ -311,11 +326,22 @@ private fun HeaderActions(
  * The account trigger's spoken value (iOS `WalletShell` header): the name, the network, then the
  * portfolio's data issue (else a degraded-network note) and the private-balance status.
  */
+@Composable
 private fun headerStatus(
     store: WalletStore,
     name: String,
+    label: String,
+    issue: String?,
+    healthy: Boolean,
 ): String {
-    val network = store.portfolio.issue?.let { ", $it" } ?: if (store.networkHealthy) "" else ", network degraded"
-    val privacy = store.privacyStatusText?.let { ", $it" }.orEmpty()
-    return "$name, ${store.networkLabel}$network$privacy"
+    val network = issue?.let { ", $it" } ?: if (healthy) "" else ", network degraded"
+    val status =
+        privacyStatusText(
+            store.network.collectAsState().value,
+            store.privacy.reading
+                .collectAsState()
+                .value,
+        )
+    val privacy = status?.let { ", $it" }.orEmpty()
+    return "$name, $label$network$privacy"
 }

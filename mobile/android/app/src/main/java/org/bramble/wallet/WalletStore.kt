@@ -1,15 +1,15 @@
 package org.bramble.wallet
 
 import android.content.SharedPreferences
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bramble.core.AccountGroup
@@ -17,6 +17,7 @@ import org.bramble.core.AccountRecord
 import org.bramble.core.CoreException
 import org.bramble.core.DeploymentState
 import org.bramble.core.InternalException
+import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
 import org.bramble.core.SecurityStatus
 import org.bramble.core.Signability
@@ -118,20 +119,22 @@ class WalletStore(
             field = value
         }
 
+    internal val mutableDeployment = MutableStateFlow<DeploymentState>(DeploymentState.UNKNOWN)
+
     /**
      * The core's judgement of the active account's deployment (`WalletStoreDeploy.kt`), for the
      * Deploy account screen and the privacy gates. `UNKNOWN` until read, after a lock and on
      * account switch.
      */
-    var deployment by mutableStateOf(DeploymentState.UNKNOWN)
-        internal set
+    val deployment: StateFlow<DeploymentState> = mutableDeployment.asStateFlow()
+
+    internal val mutableSignability = MutableStateFlow<Signability?>(null)
 
     /**
      * Home's read-only verdict for the active account (`WalletStoreRecovery.kt`): advisory, as the
      * extension's. Null until read, after a lock and on account or network switch.
      */
-    var signability by mutableStateOf<Signability?>(null)
-        internal set
+    val signability: StateFlow<Signability?> = mutableSignability.asStateFlow()
 
     /** When each observed activity record was last read (wall ms), for the extension's cadence. */
     internal val observedAtMs = mutableMapOf<String, ULong>()
@@ -139,37 +142,38 @@ class WalletStore(
     /** Ticks [observeActivity] while the wallet is open (WalletStoreSend.kt); cancelled on lock. */
     internal var observationTicker: Job? = null
 
+    private val _route = MutableStateFlow<Route>(if (vaultWritten) Route.LOCKED else Route.ONBOARDING)
+
     /** The top-level screen; in memory only, and back to [Route.LOCKED] on every lock. */
-    var route by mutableStateOf(if (vaultWritten) Route.LOCKED else Route.ONBOARDING)
-        private set
+    val route: StateFlow<Route> = _route.asStateFlow()
+
+    private val _accounts = MutableStateFlow(AccountsSnapshot())
 
     /** The account state as last read from the core; emptied on lock and before each entry. */
-    private var accountState by mutableStateOf(AccountsSnapshot())
+    val accounts: StateFlow<AccountsSnapshot> = _accounts.asStateFlow()
 
-    /** This network's accounts as the core renders them (name, label, type, group). */
-    val records: List<AccountRecord> get() = accountState.records
+    /** This network's accounts as the core renders them (name, label, type, group); `accounts.value`. */
+    val records: List<AccountRecord> get() = _accounts.value.records
 
-    /** Every network's accounts, for group membership lists. */
-    val allRecords: List<AccountRecord> get() = accountState.allRecords
+    /** Every network's accounts, for group membership lists; `accounts.value`. */
+    val allRecords: List<AccountRecord> get() = _accounts.value.allRecords
 
-    /** The vault's account groups (folders), as last read from the core. */
-    val groups: List<AccountGroup> get() = accountState.groups
+    /** The vault's account groups (folders), as last read from the core; `accounts.value`. */
+    val groups: List<AccountGroup> get() = _accounts.value.groups
 
-    /** The vault's one active account (on this network once [enterWallet] has run); signing uses its id. */
-    val activeRecord: AccountRecord? get() = accountState.active
+    /** The vault's one active account (on this network once [enterWallet] has run); `accounts.value`. */
+    val activeRecord: AccountRecord? get() = _accounts.value.active
+
+    private val _onboardingGeneration = MutableStateFlow(0)
 
     /**
      * Bumped when a lock lands before any vault exists. Root keys the onboarding flow on it, so a
      * typed recovery phrase or passphrase is disposed with the flow instead of surviving the lock.
      */
-    var onboardingGeneration by mutableStateOf(0)
-        private set
-
-    /** False while the portfolio's last balance read failed. */
-    val networkHealthy: Boolean get() = portfolio.balanceError == null
+    val onboardingGeneration: StateFlow<Int> = _onboardingGeneration.asStateFlow()
 
     /** True while a core call runs ([CoreCalls]); the screens disable their actions on it. */
-    val busy: Boolean get() = calls.busy
+    val busy: StateFlow<Boolean> = calls.busy
 
     internal var browserRequests: DappRequestSink? = null
         private set
@@ -180,12 +184,13 @@ class WalletStore(
             browserRequests?.takeIf { it.tokens === portfolio.preferences }
                 ?: DappRequestSink(core, portfolio.preferences).also { browserRequests = it }
 
+    internal val mutablePendingBackup = MutableStateFlow(emptyList<String>())
+
     /**
      * Words of a just-created wallet, or of one whose backup is still pending (revealed through
      * the core's password-checked path); never persisted, cleared on finish or lock.
      */
-    var pendingBackup by mutableStateOf(emptyList<String>())
-        internal set
+    val pendingBackup: StateFlow<List<String>> = mutablePendingBackup.asStateFlow()
 
     /**
      * What the store's actions want shown, for the activity's [AppViewModel] (its only consumer).
@@ -193,28 +198,38 @@ class WalletStore(
      */
     internal val events = Channel<StoreEvent>(Channel.UNLIMITED)
 
+    internal val mutableNetwork =
+        MutableStateFlow<NetworkId>(
+            NetworkPreference.fromStored(prefs.getString(NetworkPreference.KEY, null)),
+        )
+
     /** The selected network, from the non-secret `network` preference. */
-    var network by mutableStateOf(NetworkPreference.fromStored(prefs.getString(NetworkPreference.KEY, null)))
-        internal set
+    val network: StateFlow<NetworkId> = mutableNetwork.asStateFlow()
+
+    internal val mutableTheme =
+        MutableStateFlow<ThemeChoice>(
+            ThemeChoice.fromStored(prefs.getString(ThemeChoice.STORAGE_KEY, null)),
+        )
 
     /** The appearance choice, from the non-secret theme preference. */
-    var theme by mutableStateOf(ThemeChoice.fromStored(prefs.getString(ThemeChoice.STORAGE_KEY, null)))
-        internal set
+    val theme: StateFlow<ThemeChoice> = mutableTheme.asStateFlow()
+
+    internal val mutableSecurity = MutableStateFlow<SecurityStatus>(core.securityStatus())
 
     /** Lock, backoff and biometric state from the core. Passive: reading it never renews the session. */
-    var security by mutableStateOf(core.securityStatus())
-        internal set
+    val security: StateFlow<SecurityStatus> = mutableSecurity.asStateFlow()
+
+    internal val mutableRetryAtElapsedMs = MutableStateFlow(0L)
 
     /** `elapsedRealtime` at which the next passphrase attempt is allowed; 0 when it is now. */
-    var retryAtElapsedMs by mutableStateOf(0L)
-        internal set
+    val retryAtElapsedMs: StateFlow<Long> = mutableRetryAtElapsedMs.asStateFlow()
 
     init {
         // A Keystore key or wrap-secret file left by a removed wallet is useless: drop it.
         if (!vaultWritten) biometrics.delete()
         GatewayAnalytics.shared = GatewayAnalytics(prefs)
         ReliabilityDiagnostics.enabled = prefs.getBoolean(ReliabilityDiagnostics.ENABLED_KEY, false)
-        applySecurity(security)
+        applySecurity(security.value)
     }
 
     /** Wallet card, contacts, shared accounts, and Nostr coordination (public state only). */
@@ -228,10 +243,7 @@ class WalletStore(
             .PrivacyModel()
 
     /** [network]'s endpoints (the wallet's RPC override first), tokens and explorer. */
-    val networkInfo: NetworkInfo get() = endpointNetwork(network, core)
-
-    /** The header's network label ("Starknet" or "Sepolia"). */
-    val networkLabel: String get() = NetworkPreference.label(network)
+    val networkInfo: NetworkInfo get() = endpointNetwork(network.value, core)
 
     /** Whether a strong biometric is enrolled and usable on this device now. */
     val biometricsAvailable: Boolean get() = biometrics.available
@@ -264,11 +276,11 @@ class WalletStore(
         vaultWritten = exists
         applySecurity(status)
         // A create or import that finished after the lock has written a vault: go to unlock.
-        if (route == Route.ONBOARDING && exists) route = Route.LOCKED
+        if (route.value == Route.ONBOARDING && exists) _route.value = Route.LOCKED
         // A removal that finished after the lock has deleted it: back to first run.
-        if (route == Route.LOCKED && !exists) {
+        if (route.value == Route.LOCKED && !exists) {
             biometrics.delete()
-            route = Route.ONBOARDING
+            _route.value = Route.ONBOARDING
         }
     }
 
@@ -288,8 +300,8 @@ class WalletStore(
         shieldPlans.forEach { it.cancel() }
         shieldPlans.clear()
         LedgerSigner.shared?.close()
-        deployment = DeploymentState.UNKNOWN
-        signability = null
+        mutableDeployment.value = DeploymentState.UNKNOWN
+        mutableSignability.value = null
         observationTicker?.cancel()
         observationTicker = null
         observedAtMs.clear()
@@ -297,11 +309,11 @@ class WalletStore(
         idleTimer = null
         coordination.reset()
         privacy.reset()
-        pendingBackup = emptyList()
-        accountState = AccountsSnapshot()
+        mutablePendingBackup.value = emptyList()
+        _accounts.value = AccountsSnapshot()
         portfolio.lock()
-        if (!vaultWritten) onboardingGeneration += 1
-        route = if (vaultWritten) Route.LOCKED else Route.ONBOARDING
+        if (!vaultWritten) _onboardingGeneration.value += 1
+        _route.value = if (vaultWritten) Route.LOCKED else Route.ONBOARDING
         calls.pendingLock =
             appScope.launch {
                 val status =
@@ -329,8 +341,8 @@ class WalletStore(
         if (!reload) return result
         reloadAccounts(ticket, ensure = false)
         if (activeRecord?.id != before) {
-            deployment = DeploymentState.UNKNOWN
-            signability = null
+            mutableDeployment.value = DeploymentState.UNKNOWN
+            mutableSignability.value = null
             portfolio.lock()
             refreshBalances(ticket)
         }
@@ -342,15 +354,15 @@ class WalletStore(
         ticket: Long,
         ensure: Boolean,
     ) {
-        val network = network
-        accountState =
+        val network = network.value
+        _accounts.value =
             calls.work(ticket) {
                 if (ensure) core.ensureNetworkAccount(network)
                 AccountsSnapshot(core.accountRecords(network), core.allAccountRecords(), core.accountGroups())
             }
         // A private reading belongs to one account record on one network; any other is dropped.
         // The read itself runs in `refreshBalances`, after deployment, never while entering.
-        privacy.retain(network, accountState.active?.id)
+        privacy.retain(network, _accounts.value.active?.id)
         // Every account, hide and network change re-reads here, so an open page hears of it.
         refreshPageAccounts()
     }
@@ -360,16 +372,16 @@ class WalletStore(
      * (never a wallet with zero accounts), else `ensureNetworkAccount` runs before anything renders.
      */
     internal suspend fun enterWallet(ticket: Long) {
-        accountState = AccountsSnapshot()
-        deployment = DeploymentState.UNKNOWN
-        signability = null
+        _accounts.value = AccountsSnapshot()
+        mutableDeployment.value = DeploymentState.UNKNOWN
+        mutableSignability.value = null
         if (calls.work(ticket) { core.recoveryPending() }) {
-            route = Route.DISCOVERY
+            _route.value = Route.DISCOVERY
             scheduleIdleLock()
             return
         }
         if (calls.work(ticket) { core.backupPending() }) {
-            route = Route.BACKUP
+            _route.value = Route.BACKUP
             scheduleIdleLock()
             return
         }
@@ -380,7 +392,7 @@ class WalletStore(
         } catch (error: InternalException) {
             showError(error)
         }
-        route = Route.WALLET
+        _route.value = Route.WALLET
         scheduleIdleLock()
         startActivityObservation()
         refreshBalances(ticket)
@@ -391,7 +403,7 @@ class WalletStore(
         idleTimer?.cancel()
         val remaining = core.sessionRemainingMs()
         if (remaining == null) {
-            if (route.unlocked) lock()
+            if (route.value.unlocked) lock()
             return
         }
         idleTimer =

@@ -77,7 +77,7 @@ private fun shareDiagnostics(
     context: Context,
     store: WalletStore,
 ) {
-    val report = ReliabilityDiagnostics.report(store.allRecords.size, store.network, BuildConfig.VERSION_NAME)
+    val report = ReliabilityDiagnostics.report(store.allRecords.size, store.network.value, BuildConfig.VERSION_NAME)
     val send =
         Intent(Intent.ACTION_SEND)
             .setType("application/json")

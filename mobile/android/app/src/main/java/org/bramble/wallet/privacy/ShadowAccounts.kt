@@ -42,6 +42,8 @@ import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.errors.friendlyError
 import org.bramble.wallet.send.LocalShowActivity
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /**
  * Settings › Shadow accounts (the extension's `shadow-accounts-ui.ts`), twin of the iOS
@@ -90,7 +92,7 @@ fun ShadowAccountsScreen(
     store: WalletStore,
     back: () -> Unit,
 ) {
-    val accountId = store.activeRecord?.id
+    val accountId = store.collectAccounts().active?.id
     var loaded by remember { mutableStateOf(false) }
     // The records, or null when the read failed.
     var scopes by remember { mutableStateOf<List<Strk20ShadowScope>?>(null) }
@@ -114,7 +116,7 @@ fun ShadowAccountsScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
-        FlowHeader(DappCopy.shadowAccountsTitle, network = store.networkLabel, back = back)
+        FlowHeader(DappCopy.shadowAccountsTitle, network = store.collectNetworkLabel(), back = back)
         Text(
             DappCopy.shadowAccountsReadReason,
             color = LocalSkin.current.muted,

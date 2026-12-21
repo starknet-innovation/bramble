@@ -1,18 +1,16 @@
 package org.bramble.wallet.portfolio
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import org.bramble.core.AccountRecord
 import org.bramble.core.ActivityBook
 import org.bramble.core.ActivityDayGroup
 import org.bramble.core.ActivityEntry
 import org.bramble.core.ActivityView
-import org.bramble.core.BalanceHealth
 import org.bramble.core.BalanceOutcome
 import org.bramble.core.BalancePlan
 import org.bramble.core.BalanceSnapshots
@@ -31,16 +29,12 @@ import org.bramble.core.PrivacyReading
 import org.bramble.core.PrivacyState
 import org.bramble.core.RelaySignatureRefreshInterface
 import org.bramble.core.RelaySignatureRow
-import org.bramble.core.TokenBalance
-import org.bramble.core.TokenConfig
 import org.bramble.core.TokenPreferences
 import org.bramble.core.TrackedToken
 import org.bramble.core.UnifiedBalance
 import org.bramble.core.balanceFailureCopy
-import org.bramble.core.networkDataIssue
 import org.bramble.core.portfolioHero
 import org.bramble.core.rpcLimits
-import org.bramble.core.tokenConfigId
 import org.bramble.core.unifiedHomeBalances
 import org.bramble.wallet.BuildConfig
 import java.io.File
@@ -93,68 +87,87 @@ class PortfolioStore(
     private var prices = PriceBook(readDocument(directory, "prices"))
     private var snapshots = BalanceSnapshots(readDocument(directory, "snapshots"))
 
+    private val _scope = MutableStateFlow<Scope?>(null)
+
     /** The account being shown; null while locked. */
-    var scope by mutableStateOf<Scope?>(null)
-        private set
+    val scope: StateFlow<Scope?> = _scope.asStateFlow()
+
+    private val _balances = MutableStateFlow<BalanceView?>(null)
 
     /** The latest balances the core accepted for [scope]; null until the first read lands. */
-    var balances by mutableStateOf<BalanceView?>(null)
-        private set
+    val balances: StateFlow<BalanceView?> = _balances.asStateFlow()
+
+    private val _balanceError = MutableStateFlow<String?>(null)
 
     /** The core's failure copy when balances could not be read and nothing was saved. */
-    var balanceError by mutableStateOf<String?>(null)
-        private set
+    val balanceError: StateFlow<String?> = _balanceError.asStateFlow()
+
+    private val _priceView = MutableStateFlow<PriceView?>(null)
 
     /** Prices in the display currency, as the core last judged them. */
-    var priceView by mutableStateOf<PriceView?>(null)
-        private set
+    val priceView: StateFlow<PriceView?> = _priceView.asStateFlow()
+
+    private val _home = MutableStateFlow<HomeRows?>(null)
 
     /** Home's visible and hidden rows, derived by the core from [balances]. */
-    var home by mutableStateOf<HomeRows?>(null)
-        private set
+    val home: StateFlow<HomeRows?> = _home.asStateFlow()
+
+    private val _hero = MutableStateFlow(PortfolioHero(null, null, null))
 
     /** The portfolio total shown at the top of Home. */
-    var hero by mutableStateOf(PortfolioHero(null, null, null))
-        private set
+    val hero: StateFlow<PortfolioHero> = _hero.asStateFlow()
+
+    private val _currency = MutableStateFlow<DisplayCurrency>(preferences.displayCurrency())
 
     /** The display currency, as stored in [preferences]. */
-    var currency by mutableStateOf(preferences.displayCurrency())
-        private set
+    val currency: StateFlow<DisplayCurrency> = _currency.asStateFlow()
+
+    private val _activityView = MutableStateFlow<ActivityView?>(null)
 
     /** The scope's activity, from the core's log; null until read. */
-    var activityView by mutableStateOf<ActivityView?>(null)
-        private set
+    val activityView: StateFlow<ActivityView?> = _activityView.asStateFlow()
+
+    private val _relays = MutableStateFlow(emptyList<RelaySignatureRow>())
 
     /** The scope's "Signed for relay" rows, shown above the feed and never part of it. */
-    var relays by mutableStateOf(emptyList<RelaySignatureRow>())
-        private set
+    val relays: StateFlow<List<RelaySignatureRow>> = _relays.asStateFlow()
+
+    internal val mutableFeed = MutableStateFlow(ActivityFeedState())
 
     /**
      * What the Activity screen shows: the feed under the person's filter, which resets on a scope
      * change or lock, as the extension's view state does.
      */
-    var feed by mutableStateOf(ActivityFeedState())
-        internal set
+    val feed: StateFlow<ActivityFeedState> = mutableFeed.asStateFlow()
 
     /** [feed]'s rows grouped by UTC day (one untitled group for the amount sort), as the core renders them. */
-    val groups: List<ActivityDayGroup> get() = feed.groups
+    val groups: List<ActivityDayGroup> get() = feed.value.groups
 
     /**
      * The stored entry behind each row of [groups], in the same shape. A row cannot be found by its
      * hash: a swap's legs are separate entries that share one.
      */
-    val groupEntries: List<List<ActivityEntry>> get() = feed.entries
+    val groupEntries: List<List<ActivityEntry>> get() = feed.value.entries
 
     /** The scope's whole feed: every row, not the filtered view. */
-    val activityEntries: List<ActivityEntry> get() = if (scope != null) activityView?.entries.orEmpty() else emptyList()
+    val activityEntries: List<ActivityEntry> get() =
+        if (scope.value !=
+            null
+        ) {
+            activityView.value?.entries.orEmpty()
+        } else {
+            emptyList()
+        }
+
+    private val _historyLoading = MutableStateFlow(false)
 
     /** True while an Activity history read is in flight; the Activity header shows a spinner. */
-    var historyLoading by mutableStateOf(false)
-        private set
+    val historyLoading: StateFlow<Boolean> = _historyLoading.asStateFlow()
+
+    private val _unified = MutableStateFlow(emptyList<UnifiedBalance>())
 
     /** Home rows with private value summed in (`unifiedHomeBalances` over the visible rows). */
-    var unified by mutableStateOf(emptyList<UnifiedBalance>())
-        private set
+    val unified: StateFlow<List<UnifiedBalance>> = _unified.asStateFlow()
     private var privacyReading: PrivacyReading = PrivacyReading.Idle
     private var privacyState: PrivacyState? = null
     private var generation = 0
@@ -185,37 +198,20 @@ class PortfolioStore(
         private set
 
     /** No prices yet, in the display currency. */
-    val emptyPrices get() = PriceView(currency, emptyList(), emptyList(), null, false)
+    val emptyPrices get() = PriceView(currency.value, emptyList(), emptyList(), null, false)
 
     /**
-     * Bumped whenever the token preferences change. The core's preferences object is not Compose
-     * state, so [tracked] reads this to make a screen listing tokens recompose on Show or Add.
+     * Bumped whenever the token preferences change. The core's preferences object is not
+     * observable, so a screen listing [tracked] collects this and [scope] to redraw on Show or Add.
      */
-    internal var preferencesRevision by mutableIntStateOf(0)
+    internal val preferencesRevision = MutableStateFlow(0)
 
     /** The scope's tracked tokens (Home, token detail, Send); empty while locked. */
-    val tracked: List<TrackedToken>
-        get() {
-            // Read so Compose redraws a token list on Show or Add (see [preferencesRevision]).
-            preferencesRevision
-            return scope?.let { preferences.tracked(it.network.network) } ?: emptyList()
-        }
+    val tracked: List<TrackedToken> get() = scope.value?.let { preferences.tracked(it.network.network) } ?: emptyList()
     private val addresses get() = tracked.map { it.token.address }
 
     /** Tokens hidden from Home, whose private balances Home must not count either. */
-    val hiddenTokenAddresses: List<String> get() = tracked.filter { it.hiddenFromHome }.map { it.token.address }
-
-    /** The core's one-line data-health notice for Home (balances and prices), or null when healthy. */
-    val issue: String?
-        get() {
-            val health =
-                when {
-                    balanceError != null -> BalanceHealth.Failed
-                    balances != null -> BalanceHealth.Loaded(balances!!.stale, balances!!.fetchedAtMs)
-                    else -> BalanceHealth.Loading
-                }
-            return networkDataIssue(health, priceView)
-        }
+    val hiddenTokenAddresses: List<String> get() = hiddenTokenAddresses(tracked)
 
     /** Enters the account's scope; its id is the account record id (`activityAccountId`'s form). */
     suspend fun load(
@@ -224,20 +220,23 @@ class PortfolioStore(
     ) {
         val id = account.id
         val next = Scope(id, account.address, network)
-        if (scope != next) {
+        if (scope.value != next) {
             // The names the search resolves belong to the network's address book, not the scope,
             // and the screen sends them only when they change: they outlive the reset.
-            val contacts = feed.contacts
+            val contacts = feed.value.contacts
             lock()
-            feed = ActivityFeedState(contacts = contacts)
-            scope = next
+            mutableFeed.value = ActivityFeedState(contacts = contacts)
+            _scope.value = next
         }
-        (snapshots.plan(id, network.network, clock(), true, false) as? BalancePlan.Serve)?.let { balances = it.view }
-        (prices.plan(network.network, addresses, currency, clock(), true) as? PricePlan.Serve)?.let {
-            priceView =
+        (snapshots.plan(id, network.network, clock(), true, false) as? BalancePlan.Serve)?.let {
+            _balances.value =
                 it.view
         }
-        activityView = activity.cached(id, network.network)
+        (prices.plan(network.network, addresses, currency.value, clock(), true) as? PricePlan.Serve)?.let {
+            _priceView.value =
+                it.view
+        }
+        _activityView.value = activity.cached(id, network.network)
         recompute()
         refresh(force = false)
     }
@@ -247,11 +246,11 @@ class PortfolioStore(
      * A failed read keeps the saved balances or shows the core's failure copy; it never throws.
      */
     suspend fun refresh(force: Boolean) {
-        val current = scope ?: return
+        val current = scope.value ?: return
         val gen = generation
         when (val plan = snapshots.plan(current.accountId, current.network.network, clock(), false, force)) {
             is BalancePlan.Serve -> {
-                balances = plan.view
+                _balances.value = plan.view
             }
 
             is BalancePlan.Empty -> {
@@ -264,16 +263,23 @@ class PortfolioStore(
                     reads.firstAnswer(current.network) { url -> reads.balancesAt(current.address, tokens, url) }
                 if (gen != generation) return
                 if (outcome is BalanceOutcome.Balances) {
-                    balances = snapshots.loaded(current.accountId, current.network.network, outcome.rows, clock())
-                    balanceError = null
+                    _balances.value =
+                        snapshots.loaded(current.accountId, current.network.network, outcome.rows, clock())
+                    _balanceError.value = null
                     recompute() // Home shows the main rows while the held-token probe reads.
                     trackHeldTokens(gen, force)?.let { held ->
                         val all = outcome.rows + held
-                        balances = snapshots.loaded(current.accountId, current.network.network, all, clock())
+                        _balances.value = snapshots.loaded(current.accountId, current.network.network, all, clock())
                     }
                 } else {
                     val saved = snapshots.failed(current.accountId, current.network.network)
-                    if (saved != null) balances = saved else balanceError = balanceFailureCopy(outcome == null)
+                    if (saved !=
+                        null
+                    ) {
+                        _balances.value = saved
+                    } else {
+                        _balanceError.value = balanceFailureCopy(outcome == null)
+                    }
                 }
                 // The probe suspends: a lock or a wallet removal meanwhile must not rewrite the files.
                 directory.takeIf { gen == generation }?.let { persistDocuments(it, preferences, prices, snapshots) }
@@ -286,18 +292,18 @@ class PortfolioStore(
 
     /** Serves or fetches prices for the tracked tokens as the core plans; failures are the core's to judge. */
     suspend fun refreshPrices() {
-        val current = scope ?: return
+        val current = scope.value ?: return
         val gen = generation
         val now = clock()
-        when (val plan = prices.plan(current.network.network, addresses, currency, now, false)) {
+        when (val plan = prices.plan(current.network.network, addresses, currency.value, now, false)) {
             is PricePlan.Serve -> {
-                priceView = plan.view
+                _priceView.value = plan.view
             }
 
             is PricePlan.Fetch -> {
                 val outcomes = transport.fetchPrices(plan.requests)
                 if (gen != generation) return
-                priceView = prices.apply(current.network.network, addresses, currency, outcomes, now)
+                _priceView.value = prices.apply(current.network.network, addresses, currency.value, outcomes, now)
                 persistDocuments(directory, preferences, prices, snapshots)
             }
         }
@@ -309,35 +315,35 @@ class PortfolioStore(
      * "Signed for relay" rows the core says are due, whether or not history was.
      */
     suspend fun refreshActivity(force: Boolean) {
-        val current = scope ?: return
+        val current = scope.value ?: return
         val gen = generation
         val now = clock()
-        relays = relayRows(current.accountId)
+        _relays.value = relayRows(current.accountId)
         if (activity.historyDue(current.accountId, current.network.network, force, now)) {
             val target = ActivityTarget(current.accountId, current.network, tracked.map { it.token }, now)
-            historyLoading = true
+            _historyLoading.value = true
             val view =
                 try {
                     reads.activityView(activity, explorerAllowed(current.network.network, preferences), target) {
                         gen == generation
                     }
                 } finally {
-                    if (gen == generation) historyLoading = false
+                    if (gen == generation) _historyLoading.value = false
                 }
             if (view != null && gen == generation) {
-                activityView = view
+                _activityView.value = view
                 persistDocuments(directory, preferences, prices, snapshots)
                 recompute()
             }
         }
         val refresh = relayRefresh.takeIf { gen == generation }?.invoke(current.accountId, now.toULong())
-        refresh?.let { reads.relayRows(it, current.network) { gen == generation } }?.let { relays = it }
+        refresh?.let { reads.relayRows(it, current.network) { gen == generation } }?.let { _relays.value = it }
     }
 
     /** Stores [next] as the display currency and re-reads prices in it. */
     suspend fun setCurrency(next: DisplayCurrency) {
         preferences.setDisplayCurrency(next)
-        currency = next
+        _currency.value = next
         persistDocuments(directory, preferences, prices, snapshots)
         refreshPrices()
     }
@@ -345,26 +351,26 @@ class PortfolioStore(
     /** Leaves the scope and drops every shown value; reads still in flight are then discarded. */
     fun lock() {
         generation += 1
-        scope = null
-        balances = null
-        balanceError = null
-        priceView = null
-        home = null
-        unified = emptyList()
+        _scope.value = null
+        _balances.value = null
+        _balanceError.value = null
+        _priceView.value = null
+        _home.value = null
+        _unified.value = emptyList()
         privacyReading = PrivacyReading.Idle
         privacyState = null
-        hero = PortfolioHero(null, null, null)
-        activityView = null
-        relays = emptyList()
-        feed = ActivityFeedState()
-        historyLoading = false
+        _hero.value = PortfolioHero(null, null, null)
+        _activityView.value = null
+        _relays.value = emptyList()
+        mutableFeed.value = ActivityFeedState()
+        _historyLoading.value = false
     }
 
     /** Re-reads the scope's activity from the core's log (after a send was recorded or settled). */
     fun reloadActivity() {
-        val current = scope ?: return
-        activityView = activity.cached(current.accountId, current.network.network)
-        relays = relayRows(current.accountId)
+        val current = scope.value ?: return
+        _activityView.value = activity.cached(current.accountId, current.network.network)
+        _relays.value = relayRows(current.accountId)
         recompute()
     }
 
@@ -375,7 +381,7 @@ class PortfolioStore(
         preferences = TokenPreferences(null)
         prices = PriceBook(null)
         snapshots = BalanceSnapshots(null)
-        currency = preferences.displayCurrency()
+        _currency.value = preferences.displayCurrency()
     }
 
     /** Takes the latest private reading (PrivacyModel) and recomputes the unified rows and hero. */
@@ -390,15 +396,15 @@ class PortfolioStore(
 
     /** Recomputes Home's rows, hero and activity groups from the current documents and readings. */
     internal fun recompute() {
-        val view = priceView ?: emptyPrices
-        val loaded = balances
-        home = loaded?.let { preferences.homeRows(it.balances) }
-        val current = scope
-        unified =
-            if (current != null && home != null) {
+        val view = priceView.value ?: emptyPrices
+        val loaded = balances.value
+        _home.value = loaded?.let { preferences.homeRows(it.balances) }
+        val current = scope.value
+        _unified.value =
+            if (current != null && home.value != null) {
                 unifiedHomeBalances(
                     current.network.network,
-                    home!!.visible,
+                    home.value!!.visible,
                     hiddenTokenAddresses,
                     privacyReading,
                     privacyState,
@@ -406,31 +412,10 @@ class PortfolioStore(
             } else {
                 emptyList()
             }
-        hero = portfolioHero(home?.let { unified.map { it.balance } }, view, scope != null)
+        _hero.value = portfolioHero(home.value?.let { unified.value.map { it.balance } }, view, scope.value != null)
         refilter()
     }
 }
-
-/** Base units per symbol of the network's own tokens, for Send's checks; empty until loaded. */
-fun PortfolioStore.rawBalances(network: NetworkInfo): Map<String, String> {
-    val loaded = balances ?: return emptyMap()
-    return network.tokens
-        .mapNotNull { token ->
-            val id = tokenConfigId(network.network, token.symbol, token.address)
-            loaded.balances.firstOrNull { it.token.id == id }?.let { token.symbol to it.balance }
-        }.toMap()
-}
-
-/** The current fiat price of [token] in the display currency, or null when unpriced. */
-fun PortfolioStore.price(token: TokenConfig): Double? =
-    priceView?.prices?.firstOrNull { it.address == token.address }?.value
-
-/** The loaded balance of [token], or null until balances have loaded. */
-fun PortfolioStore.balance(token: TokenConfig): TokenBalance? =
-    balances?.balances?.firstOrNull {
-        it.token.id ==
-            token.id
-    }
 
 /** A stored document's text, or null when it is missing or unreadable (the core then starts empty). */
 private fun readDocument(
@@ -473,7 +458,7 @@ private suspend fun PortfolioTransport.fetchPrices(requests: List<PriceRequest>)
  * while locked or off mainnet (the book serves nothing there).
  */
 suspend fun PortfolioStore.gaslessPrices(addresses: List<String>): PriceView? {
-    val net = scope?.network?.network ?: return null
+    val net = scope.value?.network?.network ?: return null
     val now = clock()
     return when (val plan = priceBook.plan(net, addresses, DisplayCurrency.USD, now, false)) {
         is PricePlan.Serve -> {

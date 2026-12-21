@@ -147,7 +147,7 @@ class RecreationTest {
         // The restored stack must be the one a lock then clears.
         r.waitForText(SendCopy.sendTo)
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        rule.waitUntil(5_000) { r.onMain { route } == Route.LOCKED }
+        rule.waitUntil(5_000) { r.onMain { route.value } == Route.LOCKED }
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         r.waitForText("Welcome back")
         r.typeSecret("Enter your passphrase", PublicWallet.PASSPHRASE)
@@ -174,7 +174,7 @@ class RecreationTest {
             probe = ViewModelProvider.create(store, viewModelFactory { initializer { Probe() } })[Probe::class]
         }
         rule.activityRule.scenario.moveToState(Lifecycle.State.CREATED)
-        rule.waitUntil(5_000) { r.onMain { route } == Route.LOCKED }
+        rule.waitUntil(5_000) { r.onMain { route.value } == Route.LOCKED }
         recreate()
         rule.activityRule.scenario.moveToState(Lifecycle.State.RESUMED)
         r.waitForText("Welcome back")

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -87,12 +88,12 @@ fun BrowserScreen(
     val scope = rememberCoroutineScope()
     val bridge =
         remember {
-            BrowserBridge(store.dappRequests, store.network, scope, { blockedSite = it }) {
+            BrowserBridge(store.dappRequests, store.network.value, scope, { blockedSite = it }) {
                 input = it
                 blockedSite = null
             }
         }
-    bridge.shown = store.network
+    bridge.shown = store.network.collectAsState().value
     LaunchedEffect(bridge) { bridge.run() }
     Column(
         Modifier.fillMaxSize().padding(horizontal = BrambleSpace.lg),

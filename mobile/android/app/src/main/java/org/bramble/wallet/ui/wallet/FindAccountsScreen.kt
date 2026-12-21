@@ -8,6 +8,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
@@ -34,6 +35,7 @@ import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.importOwnAccounts
 import org.bramble.wallet.recoveryFailure
+import org.bramble.wallet.ui.collectNetworkInfo
 import org.bramble.wallet.ui.onboarding.RECOVERY_FAILED
 import org.bramble.wallet.ui.onboarding.RecoveryScanFields
 import org.bramble.wallet.ui.onboarding.restoredNotice
@@ -74,7 +76,8 @@ fun FindAccountsScreen(
         }
     }
     // A network switch restarts an open search on the new network.
-    LaunchedEffect(store.network) { if (driver != null) search() }
+    val network by store.network.collectAsState()
+    LaunchedEffect(network) { if (driver != null) search() }
 
     // The groups can list dozens of rows; the screen scrolls in its host's bounded height, as iOS's does.
     Column(
@@ -83,7 +86,7 @@ fun FindAccountsScreen(
     ) {
         FlowHeader(
             "Find my other accounts",
-            subtitle = "Search this wallet's accounts on ${store.networkInfo.name}",
+            subtitle = "Search this wallet's accounts on ${store.collectNetworkInfo().name}",
             back = back,
         )
         Text(

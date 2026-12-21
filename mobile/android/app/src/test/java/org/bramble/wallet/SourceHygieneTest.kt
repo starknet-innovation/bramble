@@ -9,7 +9,8 @@ import java.io.File
  * Source rules the repository's TypeScript gates cannot see in Kotlin (runs from the app module):
  * UI code uses tokens only (colour and size literals live in `design/`), nothing logs, no window
  * opts out of `FLAG_SECURE`, no `Popup` is used, every secret goes through the one `SecretField`,
- * and nothing is kept in saved-instance state, including the navigation stack.
+ * nothing is kept in saved-instance state, including the navigation stack, and the store's data
+ * layer does not depend on Compose.
  */
 class SourceHygieneTest {
     private val root = File("src/main/java/org/bramble/wallet")
@@ -80,6 +81,32 @@ class SourceHygieneTest {
             "T10: the back stack and ViewModel state stay out of saved-instance state",
             emptyList<String>(),
             violations(sources(), Regex("""\brememberNavBackStack\b|@Serializable\b|\bSavedStateHandle\b""")),
+        )
+    }
+
+    @Test
+    fun dataLayerStaysOffCompose() {
+        // #1251: the store and its data sub-stores publish StateFlow; screens collect them.
+        val stores =
+            setOf(
+                "CoreCalls.kt",
+                "FeatureFlagStore.kt",
+                "WalletModels.kt",
+                "coordination/CoordinationStore.kt",
+                "portfolio/PortfolioStore.kt",
+                "portfolio/PortfolioValues.kt",
+                "privacy/PrivacyModel.kt",
+            )
+        val data =
+            sources().filter {
+                val path = it.relativeTo(root).invariantSeparatorsPath
+                path in stores || Regex("""WalletStore\w*\.kt""").matches(path)
+            }
+        assertTrue("the data layer is found", data.size >= stores.size + 1)
+        assertEquals(
+            "#1251: the data layer exposes StateFlow and imports nothing from androidx.compose",
+            emptyList<String>(),
+            violations(data, Regex("""^import androidx\.compose\.""")),
         )
     }
 }

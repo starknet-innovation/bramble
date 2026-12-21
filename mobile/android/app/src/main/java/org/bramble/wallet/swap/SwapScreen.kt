@@ -46,6 +46,7 @@ import org.bramble.wallet.send.ReceiptCard
 import org.bramble.wallet.send.RisksPanel
 import org.bramble.wallet.send.panelShape
 import org.bramble.wallet.send.reviewCost
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /** `QUOTE_DEBOUNCE_MS`: a quote is asked for this long after the last edit. */
 private const val QUOTE_DEBOUNCE_MS = 350L
@@ -93,7 +94,7 @@ fun SwapScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
     ) {
-        FlowHeader(title(model), network = store.networkLabel, back = { stepBack() })
+        FlowHeader(title(model), network = store.collectNetworkLabel(), back = { stepBack() })
         when (model.stage) {
             SwapFlowModel.Stage.EDIT, SwapFlowModel.Stage.PREPARING -> EditFace(model, scope)
             SwapFlowModel.Stage.REVIEW, SwapFlowModel.Stage.SUBMITTING -> ReviewFace(model, store.appScope)

@@ -194,14 +194,18 @@ fun PillButton(
                 style = textStyle(BrambleTypeScale.row, BrambleWeight.medium, BrambleTracking.label),
             )
         }
-        if (busy) {
-            CircularProgressIndicator(
-                color = ink,
-                strokeWidth = BrambleLayout.checkStroke,
-                modifier = Modifier.size(BrambleControl.icon),
-            )
-        }
+        if (busy) IconSpinner(ink)
     }
+}
+
+/** An icon-sized spinner in [color] (muted by default): a control or a list waiting on a read. */
+@Composable
+fun IconSpinner(color: Color = LocalSkin.current.muted) {
+    CircularProgressIndicator(
+        color = color,
+        strokeWidth = BrambleLayout.checkStroke,
+        modifier = Modifier.size(BrambleControl.icon),
+    )
 }
 
 /** `button.icon-button`: a transparent 40dp circle around one icon, labelled for accessibility. */

@@ -59,11 +59,18 @@ object NetworkPreference {
     fun chainLabel(network: NetworkId): String = if (network == NetworkId.MAINNET) "SN_MAIN" else "SN_SEPOLIA"
 }
 
-/** One consistent read of the account state, taken off the main thread (`WalletStore`). */
-internal data class AccountsSnapshot(
+/**
+ * One consistent read of the account state, taken off the main thread (`WalletStore.accounts`).
+ *
+ * @property records this network's accounts as the core renders them.
+ * @property allRecords every network's accounts, for group membership lists.
+ * @property groups the vault's account groups (folders).
+ */
+data class AccountsSnapshot(
     val records: List<AccountRecord> = emptyList(),
     val allRecords: List<AccountRecord> = emptyList(),
     val groups: List<AccountGroup> = emptyList(),
 ) {
+    /** The vault's one active account, if this network has it. */
     val active: AccountRecord? = records.firstOrNull { it.active }
 }

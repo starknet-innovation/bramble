@@ -44,6 +44,7 @@ import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.recoveryFailure
 import org.bramble.wallet.restoreRecoveredAccounts
+import org.bramble.wallet.ui.collectNetworkInfo
 
 /** The three families in the extension's order, with their disclosure titles. */
 private val FAMILIES =
@@ -205,7 +206,7 @@ private fun AddressFinder(
             kind = SecretKind.ADDRESS,
             onSubmit = ::find,
         )
-        Text("On ${store.networkInfo.name}", color = skin.muted, style = textStyle(BrambleTypeScale.caption))
+        Text("On ${store.collectNetworkInfo().name}", color = skin.muted, style = textStyle(BrambleTypeScale.caption))
         PillButton(
             "Find account",
             kind = PillKind.SECONDARY,
@@ -238,7 +239,7 @@ private fun ScanStatus(
         )
     }
     Text(
-        "The search asks ${store.networkInfo.name}’s RPC endpoint about each derived address.",
+        "The search asks ${store.collectNetworkInfo().name}’s RPC endpoint about each derived address.",
         color = skin.muted,
         style = textStyle(BrambleTypeScale.caption),
     )

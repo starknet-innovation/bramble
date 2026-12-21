@@ -12,6 +12,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -32,6 +34,7 @@ import org.bramble.wallet.design.MenuGroup
 import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.ui.collectAccounts
 import org.bramble.wallet.ui.shortAddress
 
 /**
@@ -51,7 +54,7 @@ fun ConnectedSitesScreen(
             val grants = store.dappRequests.sites
             ConnectedSitesModel(
                 read = grants::list,
-                revoke = { origin, accountId -> grants.revoke(origin, accountId, store.network) },
+                revoke = { origin, accountId -> grants.revoke(origin, accountId, store.network.value) },
                 notify = store::showNotice,
                 fail = { store.showToast(it) },
             )
@@ -82,8 +85,10 @@ fun ConnectedSitesScreen(
             }
 
             else -> {
+                val allRecords = store.collectAccounts().allRecords
+                val multisigs by store.coordination.multisigs.collectAsState()
                 sites.forEach { site ->
-                    val entries = ConnectedSitesModel.entries(site, store.allRecords, store.coordination.multisigs)
+                    val entries = ConnectedSitesModel.entries(site, allRecords, multisigs)
                     SiteSection(site, entries) { model.disconnect(site.origin, it) }
                 }
             }

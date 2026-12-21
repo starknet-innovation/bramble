@@ -11,6 +11,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -186,7 +188,7 @@ internal fun RecipientStage(
     val pick = { row: RecipientRow -> model.useRecipient(row.address, row.label) }
     // An address, a listed name, or a Starknet name (`continueWithTyped`).
     val scope = rememberCoroutineScope()
-    val proceed = { scope.launch { model.continueWithTyped(book) { store.network } } }
+    val proceed = { scope.launch { model.continueWithTyped(book) { store.network.value } } }
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg)) {
         OriginAccount(store, model)
         Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
@@ -293,8 +295,9 @@ internal fun AssetStage(
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
         Heading(SendCopy.yourTokens, kicker = true)
+        val balances by store.portfolio.balances.collectAsState()
         model.network.tokens.forEach { token ->
-            val amount = store.amount(token)
+            val amount = store.amount(token, balances)
             ChoiceRow(
                 ChoiceCopy(token.symbol, amount ?: "…", "${token.symbol}, ${amount ?: "loading"}"),
                 mark = { TokenMark(token.address, token.symbol) },

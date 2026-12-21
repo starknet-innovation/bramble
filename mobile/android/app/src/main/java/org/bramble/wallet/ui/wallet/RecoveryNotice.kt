@@ -11,6 +11,8 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -42,6 +44,7 @@ import org.bramble.wallet.refreshSendState
 import org.bramble.wallet.send.RecoveryFlowModel
 import org.bramble.wallet.send.droppedRecovery
 import org.bramble.wallet.staking.fill
+import org.bramble.wallet.ui.collectAccounts
 import java.math.BigInteger
 import java.time.Instant
 import java.time.LocalDateTime
@@ -321,12 +324,15 @@ private fun atInstant(
 internal fun RecoveryNoticeCard(store: WalletStore) {
     val held = viewModel { RecoveryNoticeViewModel(store) }
     // Held above the early return, so a verdict that hides the card still drops (and closes) it.
-    LaunchedEffect(store.signability, store.activeRecord?.id, store.network) {
+    val signability by store.signability.collectAsState()
+    val active = store.collectAccounts().active
+    val network by store.network.collectAsState()
+    LaunchedEffect(signability, active?.id, network) {
         held.model = droppedRecovery(held.model)
     }
     // Leaving Home drops an armed confirmation, as the side panel's re-render does.
     DisposableEffect(Unit) { onDispose { held.model = droppedRecovery(held.model) } }
-    val content = recoveryNotice(store.signability, store.activeRecord?.ledger == true) ?: return
+    val content = recoveryNotice(signability, active?.ledger == true) ?: return
     val model = held.model
     val skin = LocalSkin.current
     Column(

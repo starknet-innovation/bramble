@@ -38,6 +38,8 @@ import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.textStyle
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /** A scoped gallery with detail and transfer screens using the same verified identity. */
 @Composable
@@ -46,7 +48,7 @@ internal fun NftGalleryScreen(
     viewActivity: () -> Unit,
     back: () -> Unit,
 ) {
-    val account = store.activeRecord?.takeIf { store.nftsVisible } ?: return
+    val account = store.collectAccounts().active?.takeIf { store.nftsVisible } ?: return
     key(account.id) { AccountGallery(store, account, viewActivity, back) }
 }
 
@@ -99,7 +101,7 @@ private fun GalleryList(
     select: (NftGalleryItem) -> Unit,
 ) {
     val state = held.gallery?.takeIf { it.accountId == account.id }
-    FlowHeader("NFTs", network = store.networkLabel, back = back)
+    FlowHeader("NFTs", network = store.collectNetworkLabel(), back = back)
     if (state?.loading != false) {
         CircularProgressIndicator(
             Modifier.semantics { contentDescription = "Loading NFTs" },
@@ -129,7 +131,7 @@ private fun NftDetail(
     back: () -> Unit,
     send: () -> Unit,
 ) {
-    FlowHeader(nftName(item), network = store.networkLabel, back = back)
+    FlowHeader(nftName(item), network = store.collectNetworkLabel(), back = back)
     NftImage(item, store.portfolio.transport)
     if (item.collection.isNotEmpty()) StatusLine(item.collection)
     NftAddress(item.contract)

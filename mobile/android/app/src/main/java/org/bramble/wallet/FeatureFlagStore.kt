@@ -1,12 +1,12 @@
 package org.bramble.wallet
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import org.bramble.core.FeatureFlagSnapshot
@@ -33,16 +33,18 @@ class FeatureFlagStore(
     private val clock: () -> Double,
     private val scope: CoroutineScope,
 ) {
+    private val _snapshots = MutableStateFlow(read())
+
     /** The core's last snapshot for each network. */
-    var snapshots by mutableStateOf(read())
-        private set
+    val snapshots: StateFlow<Map<NetworkId, FeatureFlagSnapshot>> = _snapshots.asStateFlow()
 
     private var ticker: Job? = null
 
-    /** Whether [flag] is on for [network], as the core's last snapshot says. */
+    /** Whether [flag] is on for [network], as the core's last [snapshots] say (a screen passes those it collected). */
     fun enabled(
         flag: String,
         network: NetworkId,
+        snapshots: Map<NetworkId, FeatureFlagSnapshot> = this.snapshots.value,
     ): Boolean = snapshots[network]?.flags?.get(flag) == true
 
     /** Entering the foreground: a forced refresh now and every 30 minutes until [background]. */
@@ -81,7 +83,7 @@ class FeatureFlagStore(
                 }
             flags.answer(outcome, clock())
         }
-        snapshots = read()
+        _snapshots.value = read()
     }
 
     private fun read(): Map<NetworkId, FeatureFlagSnapshot> {

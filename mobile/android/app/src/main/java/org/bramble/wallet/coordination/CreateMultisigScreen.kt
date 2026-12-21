@@ -12,6 +12,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -52,6 +53,8 @@ import org.bramble.wallet.send.LocalShowActivity
 import org.bramble.wallet.send.SendFlowModel
 import org.bramble.wallet.send.SendScreen
 import org.bramble.wallet.ui.CopyButton
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectNetworkLabel
 
 private val STEPS =
     listOf(
@@ -122,8 +125,14 @@ private class MultisigDraft {
 private enum class Declared { YES, NO, UNVERIFIED }
 
 /** Every co-signer source: this wallet's accounts and the address book's keyed contacts. */
+@Composable
 private fun knownParticipants(store: WalletStore): List<MultisigParticipant> =
-    MultisigSignerSources.participants(store.records, store.coordination.contacts)
+    MultisigSignerSources.participants(
+        store.collectAccounts().records,
+        store.coordination.contacts
+            .collectAsState()
+            .value,
+    )
 
 /**
  * `multisig-deploy` (`journeys/multisig/multisig-deploy-view.ts`), port of the iOS
@@ -161,7 +170,7 @@ internal fun CreateMultisigScreen(
             FlowHeader(
                 if (resumeId == null) MultisigSetupCopy.listCreate else MultisigSetupCopy.deployCompleteTitle,
                 MultisigSetupCopy.addSubtitle,
-                store.networkLabel,
+                store.collectNetworkLabel(),
                 back = back,
             )
             if (draft.declared == Declared.NO) {
@@ -231,11 +240,15 @@ private suspend fun load(
     resumeId: String?,
 ) {
     store.coordination.refresh()
-    val record = resumeId?.let { id -> store.coordination.multisigs.firstOrNull { it.id == id } }
+    val record =
+        resumeId?.let { id ->
+            store.coordination.multisigs.value
+                .firstOrNull { it.id == id }
+        }
     val deployment = record?.deployment
     if (MultisigSignerSources.resumesAtApproval(record) && record != null && deployment != null) {
         val keys = deployment.config.signerPublicKeys
-        val known = MultisigSignerSources.participants(store.records, store.coordination.contacts, keys)
+        val known = MultisigSignerSources.participants(store.records, store.coordination.contacts.value, keys)
         draft.participants =
             keys.map { key ->
                 known.firstOrNull { it.publicKeyX == key } ?: MultisigSignerSources.setupParticipant(key)
@@ -297,7 +310,11 @@ private fun ParticipantsStage(
     PillButton(MultisigSetupCopy.signersAddParticipant, kind = PillKind.SECONDARY, icon = BrambleIconName.PLUS) {
         draft.picking = true
     }
-    val noLocal = draft.localSigners(store.records).isEmpty()
+    val noLocal =
+        draft
+            .localSigners(
+                store.collectAccounts().records,
+            ).isEmpty()
     PillButton(MultisigSetupCopy.deployContinue, enabled = !noLocal) { draft.stage = APPROVAL }
     if (noLocal) StatusLine(MultisigSetupCopy.deployAddLocalSigner)
 }
@@ -339,8 +356,9 @@ private fun ApprovalStage(
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
     var advancedOpen by remember { mutableStateOf(false) }
-    val local = draft.localSigners(store.records)
-    val deployer = draft.effectiveDeployer(store.records)
+    val records = store.collectAccounts().records
+    val local = draft.localSigners(records)
+    val deployer = draft.effectiveDeployer(records)
     if (local.isEmpty()) StatusLine(MultisigSetupCopy.deployNoSavedSigner, StatusTone.DANGER)
     BrambleField(
         MultisigSetupCopy.deployThreshold,

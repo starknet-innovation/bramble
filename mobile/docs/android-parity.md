@@ -37,8 +37,8 @@ under 500 lines.
 `WalletStore.kt` is rewritten to mirror `mobile/ios/Bramble/App/WalletStore.swift`:
 - `Route { ONBOARDING, LOCKED, WALLET }` and `Tab { HOME, ACTIVITY, SETTINGS }`, replacing
   `WELCOME/BACKUP/LOCKED/HOME`.
-- `network` persisted as `"mainnet"`/`"sepolia"` (non-secret prefs, default mainnet);
-  `networkLabel` "Starknet"/"Sepolia". There is no test argument: production code takes no
+- `network` persisted as `"mainnet"`/`"sepolia"` (non-secret prefs, default mainnet), labelled
+  "Starknet"/"Sepolia" (`NetworkPreference.label`). There is no test argument: production code takes no
   instrumentation input, and the orchestrator gives every test a fresh process on the default,
   mainnet (section 8.4).
 - `pendingBackup` (words for the save/confirm steps) is cleared on finish and on `lock()`, which also
@@ -65,6 +65,14 @@ under 500 lines.
   coordination and privacy, wipes `pendingBackup`, the account state and the portfolio, routes to
   LOCKED (ONBOARDING without a vault), and locks the core off the main thread.
 - Core calls run on `Dispatchers.Default` behind `busy`; the UI never calls `WalletCore` directly.
+- The store and its data sub-stores (`CoreCalls`, `PortfolioStore`, `CoordinationStore`,
+  `PrivacyModel`, `FeatureFlagStore`) publish their state as `StateFlow` and import nothing from
+  Compose (#1251; `SourceHygieneTest.dataLayerStaysOffCompose`). Each field is a private
+  `MutableStateFlow` written synchronously on the main thread, so `lock()` still resets them all in
+  its one call; `pendingBackup` is a plain `StateFlow` on the store, never shared through `stateIn`.
+  Screens read with `collectAsState()`, and values derived from several flows through the
+  `collect…` helpers in `ui/StoreState.kt`; non-Compose code reads `.value`. ViewModels keep
+  Compose state.
 - **Lock epoch** (`SessionGuard.kt`). `unlock` and `reveal_recovery_phrase` run PBKDF2 in the core
   without holding its session mutex, and `unlock` installs the session only when PBKDF2 ends, so a
   lock can land while a call is still running. Every store action takes a ticket before its first
@@ -191,7 +199,7 @@ Toast (`design/Toast.kt`, hosted by `ui/Root.kt`)
 ### 2.5 Wallet shell (`WalletShell.kt`, iOS `WalletShell.swift`)
 
 Header: account trigger ("Accounts": 36dp Beam avatar, bold name, chevronDown, over a network dot
-and `networkLabel`); explorer button ("Open in explorer", opens `explorer_account_url(network,
+and the network label); explorer button ("Open in explorer", opens `explorer_account_url(network,
 address)` via `ACTION_VIEW`, disabled with "Explorer unavailable on this network" when null); lock
 button ("Lock wallet").
 
