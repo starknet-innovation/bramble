@@ -186,11 +186,21 @@ struct MultisigStrk20ActionsView: View {
 
     @ViewBuilder
     private func cardControl(_ card: Strk20CallSetReview, writes: Bool, reviewed: Bool) -> some View {
-        let busy = model.busy == .card(card.id)
         HStack(spacing: BrambleSpace.sm) {
-            if !writes {
-                EmptyView()
-            } else if MultisigStrk20Actions.continues(card, live: model.live) {
+            if writes { writeControls(card, reviewed: reviewed) }
+            if MultisigStrk20Actions.discards(card, live: model.live) {
+                PillButton(MultisigSetupCopy.strk20Discard, kind: .ghost, small: true) { model.discard(card) }
+            }
+        }
+        .disabled(model.busy != nil)
+    }
+
+    /// A card's Continue, Sign, Share, Send and Refresh: the controls that need the write capability.
+    @ViewBuilder
+    private func writeControls(_ card: Strk20CallSetReview, reviewed: Bool) -> some View {
+        let busy = model.busy == .card(card.id)
+        Group {
+            if MultisigStrk20Actions.continues(card, live: model.live) {
                 PillButton(MultisigSetupCopy.strk20Continue, kind: .secondary, busy: busy, small: true) {
                     model.resume(card)
                 }
@@ -208,16 +218,12 @@ struct MultisigStrk20ActionsView: View {
                 }
             }
             // ponytail: Refresh only for a relay; an account proof's expiry (wallet-core #366) has no line yet.
-            if writes, card.refresh, !card.submitted, MultisigStrk20Actions.relayed(card.kind) {
+            if card.refresh, !card.submitted, MultisigStrk20Actions.relayed(card.kind) {
                 PillButton(MultisigSetupCopy.strk20Refresh, kind: .ghost, icon: .refresh, small: true) {
                     model.refresh(card)
                 }
             }
-            if MultisigStrk20Actions.discards(card, live: model.live) {
-                PillButton(MultisigSetupCopy.strk20Discard, kind: .ghost, small: true) { model.discard(card) }
-            }
         }
-        .disabled(model.busy != nil)
     }
 }
 

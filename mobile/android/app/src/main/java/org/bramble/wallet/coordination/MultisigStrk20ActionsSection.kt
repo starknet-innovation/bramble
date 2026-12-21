@@ -4,6 +4,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -266,59 +267,66 @@ private fun CardControl(
     reviewed: Boolean,
     scope: CoroutineScope,
 ) {
-    val busy = model.busy == Strk20Busy.Card(card.id)
-    val enabled = model.busy == null
     Row(horizontalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
-        val control: Triple<String, BrambleIconName?, suspend () -> Unit>? =
-            when {
-                !writes -> {
-                    null
-                }
-
-                strk20Continues(card, model.live) -> {
-                    Triple(MultisigSetupCopy.strk20Continue, null) { model.resume(card) }
-                }
-
-                card.offer == Strk20CallSetOffer.SIGN && reviewed -> {
-                    Triple(MultisigSetupCopy.reviewStrk20Sign, null) { model.sign(card) }
-                }
-
-                card.offer == Strk20CallSetOffer.SHARE -> {
-                    Triple(MultisigSetupCopy.strk20Share, BrambleIconName.SEND) { model.share(card) }
-                }
-
-                card.offer == Strk20CallSetOffer.SEND && !card.submitted -> {
-                    Triple(MultisigSetupCopy.homeSend, BrambleIconName.SEND) { model.send(card) }
-                }
-
-                else -> {
-                    null
-                }
-            }
-        control?.let { (label, icon, act) ->
-            PillButton(label, Modifier.weight(1f), PillKind.SECONDARY, icon, busy, enabled) {
-                scope.launch { act() }
-            }
-        }
-        // ponytail: Refresh only for a relay; an account proof's expiry (wallet-core #366) has no line yet.
-        if (writes && card.refresh && !card.submitted && strk20Relayed(card.kind)) {
-            PillButton(
-                MultisigSetupCopy.strk20Refresh,
-                Modifier.weight(1f),
-                PillKind.GHOST,
-                BrambleIconName.REFRESH,
-                enabled = enabled,
-            ) {
-                scope.launch { model.refresh(card) }
-            }
-        }
+        if (writes) WriteControls(model, card, reviewed, scope)
         if (strk20Discards(card, model.live)) {
             PillButton(
                 MultisigSetupCopy.strk20Discard,
                 Modifier.weight(1f),
                 PillKind.GHOST,
-                enabled = enabled,
+                enabled = model.busy == null,
             ) { scope.launch { model.discard(card) } }
+        }
+    }
+}
+
+/** A card's Continue, Sign, Share, Send and Refresh: the controls that need the write capability. */
+@Composable
+private fun RowScope.WriteControls(
+    model: MultisigStrk20Actions,
+    card: Strk20CallSetReview,
+    reviewed: Boolean,
+    scope: CoroutineScope,
+) {
+    val busy = model.busy == Strk20Busy.Card(card.id)
+    val enabled = model.busy == null
+    val control: Triple<String, BrambleIconName?, suspend () -> Unit>? =
+        when {
+            strk20Continues(card, model.live) -> {
+                Triple(MultisigSetupCopy.strk20Continue, null) { model.resume(card) }
+            }
+
+            card.offer == Strk20CallSetOffer.SIGN && reviewed -> {
+                Triple(MultisigSetupCopy.reviewStrk20Sign, null) { model.sign(card) }
+            }
+
+            card.offer == Strk20CallSetOffer.SHARE -> {
+                Triple(MultisigSetupCopy.strk20Share, BrambleIconName.SEND) { model.share(card) }
+            }
+
+            card.offer == Strk20CallSetOffer.SEND && !card.submitted -> {
+                Triple(MultisigSetupCopy.homeSend, BrambleIconName.SEND) { model.send(card) }
+            }
+
+            else -> {
+                null
+            }
+        }
+    control?.let { (label, icon, act) ->
+        PillButton(label, Modifier.weight(1f), PillKind.SECONDARY, icon, busy, enabled) {
+            scope.launch { act() }
+        }
+    }
+    // ponytail: Refresh only for a relay; an account proof's expiry (wallet-core #366) has no line yet.
+    if (card.refresh && !card.submitted && strk20Relayed(card.kind)) {
+        PillButton(
+            MultisigSetupCopy.strk20Refresh,
+            Modifier.weight(1f),
+            PillKind.GHOST,
+            BrambleIconName.REFRESH,
+            enabled = enabled,
+        ) {
+            scope.launch { model.refresh(card) }
         }
     }
 }
