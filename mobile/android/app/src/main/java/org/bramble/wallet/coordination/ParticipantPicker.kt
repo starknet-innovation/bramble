@@ -19,6 +19,7 @@ import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bramble.core.ArgentMultisigConfig
@@ -191,21 +192,21 @@ private fun WalletCardEntry(
             busy = true
             scope.launch {
                 // Leaving the picker drops this scope: finish the save, so only a real refusal unselects.
-                withContext(NonCancellable) {
-                    runCatching {
-                        store.coordination.saveContact(
-                            label,
-                            participant.address.orEmpty(),
-                            participant.publicKeyX,
-                            nostr,
-                        )
-                    }.onSuccess { close() }
-                        .onFailure {
-                            unselect(participant)
-                            refuse(describe(it))
-                        }
-                    busy = false
-                }
+                val saved =
+                    withContext(NonCancellable) {
+                        runCatching {
+                            store.coordination.saveContact(
+                                label,
+                                participant.address.orEmpty(),
+                                participant.publicKeyX,
+                                nostr,
+                            )
+                        }.onFailure { unselect(participant) }
+                    }
+                busy = false
+                // A save that lands after Back must not close a picker opened since.
+                saved.onSuccess { if (isActive) close() }
+                    .onFailure { refuse(describe(it)) }
             }
         }
     }
