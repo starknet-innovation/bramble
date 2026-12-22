@@ -205,7 +205,8 @@ private fun WalletCardEntry(
                     }
                 busy = false
                 // A save that lands after Back must not close a picker opened since.
-                saved.onSuccess { if (isActive) close() }
+                saved
+                    .onSuccess { if (isActive) close() }
                     .onFailure { refuse(describe(it)) }
             }
         }
