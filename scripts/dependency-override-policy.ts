@@ -17,9 +17,12 @@ import { isDeepStrictEqual } from "node:util";
 // first release without GHSA-mrhx-c7xc-m3w5. undici (miniflare exact 7.29.1; also jsdom's
 // already-patched ^8.10.2): 7.30.1 is the first 7.x without GHSA-xjj6-f33q-929c. An 8.x
 // pin would move miniflare off 7.x. Drop it once miniflare no longer pins 7.29.1.
+// parse5 (jsdom ^8; web-ext's addons-linter via cheerio ^7.3.0): 8.1.1 is the first release
+// without GHSA-wp8c-jm64-5g84, and no 7.x carries the fix, so cheerio moves to 8.x.
 const REVIEWED_OVERRIDES = {
   "happy-dom": "21.0.4",
   moment: "2.31.0",
+  parse5: "8.1.1",
   qs: "6.16.0",
   sharp: "0.35.5",
   "shell-quote": "1.11.0",
