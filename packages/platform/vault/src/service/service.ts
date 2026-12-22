@@ -33,7 +33,7 @@ import { findVaultAccount } from "../accounts/vault-account";
 import type { EncryptedStore } from "../encrypted-store";
 import type { KmsPort } from "../kms-port";
 import { migrateVault } from "../schema/migrations";
-import { isVaultV15, type Vault } from "../schema/schema";
+import { isVaultV16, type Vault } from "../schema/schema";
 import { readMigratedVault } from "../schema/store-migration";
 import { requireGrantAuthorization, rollbackRevokedGrant } from "./grant-authorization";
 import { createGrantCache } from "./grant-cache";
@@ -419,7 +419,7 @@ export const createWalletVaultService = ({
       serialized(async () => {
         requirePassphrase(vaultPassphrase);
         const vault = migrateVault(await encryptedStore.readUnverified(vaultPassphrase));
-        invariant(isVaultV15(vault), "Unsupported vault schema");
+        invariant(isVaultV16(vault), "Unsupported vault schema");
         // A rollback can restore a revoked site connection or a removed viewing
         // key; the user cannot tell which, so recovery drops them all. A
         // multisig's shared key is kept: co-owners already hold it, so a rolled

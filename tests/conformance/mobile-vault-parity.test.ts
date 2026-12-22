@@ -34,9 +34,9 @@ describe("mobile vault parity", () => {
   test("the committed v13 vault is what the extension writes today", async () => {
     const fixture = await read<VaultParity>(VAULT_PARITY_FIXTURE_PATH);
     expect(fixture).toEqual(plain(await computeVaultParity(fixture.sealed)));
-    // The extension writes v15 (v14 plus post-quantum signers, which mobile does not read);
+    // The extension writes v16 (v14 plus post-quantum signers and L1 accounts, which mobile does not read);
     // wallet-core still reads v13, so this fixture stays at 13.
-    expect(CURRENT_SCHEMA_VERSION).toBe(15);
+    expect(CURRENT_SCHEMA_VERSION).toBe(16);
     expect(isVaultV13(fixture.payload)).toBe(true);
   });
 

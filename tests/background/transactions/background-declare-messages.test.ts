@@ -73,7 +73,7 @@ const walletStub = (connected: readonly AccountRef[]) => ({
       importedSeeds: [],
       mnemonic: null,
       originGrants: [{ accountIds: [account.id], origin }],
-      schemaVersion: 15 as const,
+      schemaVersion: 16 as const,
       multisigStrk20KeyConflicts: [],
       multisigStrk20ViewingKeys: [],
       shadowAccountScopes: [],

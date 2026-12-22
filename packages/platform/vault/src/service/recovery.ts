@@ -12,7 +12,7 @@ import {
 import { type AccountDerivationResult, deriveAccount } from "../accounts/accounts";
 import type { EncryptedStore } from "../encrypted-store";
 import type { KmsPort } from "../kms-port";
-import { isVaultV15, type Vault } from "../schema/schema";
+import { isVaultV16, type Vault } from "../schema/schema";
 import { derivePqSelection, derivePqUpgradeSigner } from "./service-pq-recovery";
 import { requireVaultCapacity } from "./vault-capacity";
 
@@ -161,7 +161,7 @@ export const recoverVaultAccounts = async (
     signingKeys: derived.map(({ account, privateKey }) => ({ accountId: account.id, privateKey })),
   };
   requireVaultCapacity(next);
-  if (!isVaultV15(next)) throw new WalletError("Invalid recovered vault");
+  if (!isVaultV16(next)) throw new WalletError("Invalid recovered vault");
   await encryptedStore.write(next, input.vaultPassphrase);
   return next.accounts;
 };
@@ -213,7 +213,7 @@ export const importSeedVaultAccounts = async (
     ],
   };
   requireVaultCapacity(next);
-  if (!isVaultV15(next)) throw new WalletError("Invalid imported-seed vault");
+  if (!isVaultV16(next)) throw new WalletError("Invalid imported-seed vault");
   await encryptedStore.write(next, input.vaultPassphrase);
   return derived.map(({ account }) => account);
 };

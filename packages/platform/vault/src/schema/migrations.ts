@@ -26,6 +26,7 @@ import {
   isVaultV13,
   isVaultV14,
   isVaultV15,
+  isVaultV16,
   type Vault,
   type VaultV4,
   type VaultV5,
@@ -256,6 +257,16 @@ export const VAULT_MIGRATIONS: readonly VaultMigrationStep[] = [
     },
     toVersion: 15,
   },
+  {
+    fromVersion: 15,
+    // v16 records Starknet L1 accounts (issue 1230). No v15 vault had one, so
+    // the migration adds nothing and derives nothing.
+    migrate(value) {
+      if (!isVaultV15(value)) throw new WalletError("Unsupported vault schema");
+      return { ...value, schemaVersion: 16 };
+    },
+    toVersion: 16,
+  },
 ];
 
 const requiredAccountId = (value: string): string => {
@@ -339,7 +350,7 @@ const migrationFrom = (version: number): VaultMigrationStep | undefined =>
  * Migrates unknown decrypted vault data to the current schema or fails closed.
  */
 export const migrateVault = (value: unknown): Vault => {
-  if (isVaultV15(value)) {
+  if (isVaultV16(value)) {
     return value;
   }
 
@@ -357,7 +368,7 @@ export const migrateVault = (value: unknown): Vault => {
     migrated = migration.migrate(migrated);
   }
 
-  if (!isVaultV15(migrated)) {
+  if (!isVaultV16(migrated)) {
     throw new WalletError("Unsupported vault schema");
   }
 

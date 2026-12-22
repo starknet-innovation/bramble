@@ -37,9 +37,9 @@ const vaultOf = (account: Record<string, unknown>, schemaVersion: number) => ({
   signingKeys: [{ accountId: argentxAccount.id, privateKey: "0x456" }],
 });
 
-describe("schema v11 (four steps below current)", () => {
-  test("sits four steps below the current version", () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(15);
+describe("schema v11 (five steps below current)", () => {
+  test("sits five steps below the current version", () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(16);
   });
 
   test("admits a Ready-scheme account that v10 refuses", () => {
@@ -73,7 +73,7 @@ describe("migration v10 -> v11", () => {
       ...v10,
       multisigStrk20KeyConflicts: [],
       multisigStrk20ViewingKeys: [],
-      schemaVersion: 15,
+      schemaVersion: 16,
       shadowAccountScopes: [],
     });
   });
