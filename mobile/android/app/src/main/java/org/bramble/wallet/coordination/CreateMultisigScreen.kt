@@ -156,7 +156,14 @@ internal fun CreateMultisigScreen(
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
     ) {
         if (draft.picking) {
-            ParticipantPicker(store, knownParticipants(store), select = { add(draft, it) }) { draft.picking = false }
+            ParticipantPicker(
+                store,
+                knownParticipants(store),
+                select = { add(draft, it) },
+                unselect = { refused ->
+                    draft.participants = draft.participants.filterNot { it.publicKeyX == refused.publicKeyX }
+                },
+            ) { draft.picking = false }
         } else {
             FlowHeader(
                 if (resumeId == null) MultisigSetupCopy.listCreate else MultisigSetupCopy.deployCompleteTitle,

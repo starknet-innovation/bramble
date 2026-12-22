@@ -18,7 +18,10 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.bramble.core.ArgentMultisigConfig
 import org.bramble.core.ContactCardParse
 import org.bramble.core.argentMultisigNormalize
@@ -64,13 +67,14 @@ private enum class Method { PUBLIC_KEY, WALLET_CARD }
  * trusted. "Address" (look a key up on chain, `getMultisigSignerAccount`) is not offered:
  * wallet-core v0.12.0 exports no pinned-block signer-key read, and the host does not make that
  * trust decision itself. [select] returns an error message when the participant cannot
- * be added; [close] returns to the signer setup.
+ * be added; [unselect] takes back a selection [select] made; [close] returns to the signer setup.
  */
 @Composable
 internal fun ParticipantPicker(
     store: WalletStore,
     known: List<MultisigParticipant>,
     select: (MultisigParticipant) -> String?,
+    unselect: (MultisigParticipant) -> Unit,
     close: () -> Unit,
 ) {
     var method by remember { mutableStateOf(Method.PUBLIC_KEY) }
@@ -109,7 +113,7 @@ internal fun ParticipantPicker(
     }
     when (method) {
         Method.PUBLIC_KEY -> PublicKeyEntry(finish) { result = it }
-        Method.WALLET_CARD -> WalletCardEntry(store, select, close) { result = it }
+        Method.WALLET_CARD -> WalletCardEntry(store, select, unselect, close) { result = it }
     }
     StatusLine(result, StatusTone.DANGER)
 }
@@ -147,12 +151,14 @@ private fun PublicKeyEntry(
 
 /**
  * A named full wallet card: [select]ed as a participant, then saved as a contact so its
- * coordination key is trusted, and only then [close]d. Any refusal goes to [refuse].
+ * coordination key is trusted, and only then [close]d. Any refusal goes to [refuse], and one from
+ * the save [unselect]s it: otherwise the card's keys would join the signers all the same.
  */
 @Composable
 private fun WalletCardEntry(
     store: WalletStore,
     select: (MultisigParticipant) -> String?,
+    unselect: (MultisigParticipant) -> Unit,
     close: () -> Unit,
     refuse: (String) -> Unit,
 ) {
@@ -185,11 +191,23 @@ private fun WalletCardEntry(
             val (participant, nostr) = parsed.getOrThrow()
             busy = true
             scope.launch {
-                runCatching {
-                    store.coordination.saveContact(label, participant.address.orEmpty(), participant.publicKeyX, nostr)
-                }.onSuccess { close() }
-                    .onFailure { refuse(describe(it)) }
+                // Leaving the picker drops this scope: finish the save, so only a real refusal unselects.
+                val saved =
+                    withContext(NonCancellable) {
+                        runCatching {
+                            store.coordination.saveContact(
+                                label,
+                                participant.address.orEmpty(),
+                                participant.publicKeyX,
+                                nostr,
+                            )
+                        }.onFailure { unselect(participant) }
+                    }
                 busy = false
+                // A save that lands after Back must not close a picker opened since.
+                saved
+                    .onSuccess { if (isActive) close() }
+                    .onFailure { refuse(describe(it)) }
             }
         }
     }
