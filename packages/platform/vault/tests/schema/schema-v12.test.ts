@@ -55,9 +55,9 @@ const v12 = (shadowAccountScopes: readonly unknown[]) => ({
   shadowAccountScopes,
 });
 
-describe("schema v12 (three steps below current)", () => {
-  test("is three steps below the current version", () => {
-    expect(CURRENT_SCHEMA_VERSION).toBe(15);
+describe("schema v12 (four steps below current)", () => {
+  test("is four steps below the current version", () => {
+    expect(CURRENT_SCHEMA_VERSION).toBe(16);
     expect(VAULT_MIGRATIONS.some((step) => step.fromVersion === 11 && step.toVersion === 12)).toBe(
       true,
     );
@@ -69,7 +69,7 @@ describe("schema v12 (three steps below current)", () => {
       ...v12([]),
       multisigStrk20KeyConflicts: [],
       multisigStrk20ViewingKeys: [],
-      schemaVersion: 15,
+      schemaVersion: 16,
     });
     // Deterministic: migrating twice from the same input gives the same vault.
     expect(migrateVault(structuredClone(v11))).toEqual(migrateVault(v11));
@@ -85,7 +85,7 @@ describe("schema v12 (three steps below current)", () => {
       ...v12([scope]),
       multisigStrk20KeyConflicts: [],
       multisigStrk20ViewingKeys: [],
-      schemaVersion: 15,
+      schemaVersion: 16,
     });
   });
 

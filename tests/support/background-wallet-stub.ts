@@ -167,7 +167,7 @@ export const createWallet = (options: WalletStubOptions = {}) => {
     importedSeeds: [],
     mnemonic: null,
     originGrants: [{ accountIds: options.grantAccountIds ?? [account.id], origin: grantedOrigin }],
-    schemaVersion: 15,
+    schemaVersion: 16,
     multisigStrk20KeyConflicts: [],
     multisigStrk20ViewingKeys: [],
     shadowAccountScopes: scopes.value,

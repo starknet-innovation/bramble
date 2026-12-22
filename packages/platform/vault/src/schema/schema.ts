@@ -24,9 +24,10 @@ import {
   hasValidShadowAccountScopes,
   type ShadowAccountScopeRef,
 } from "../accounts/shadow-account-scopes";
+import { type L1AccountRef, validL1Accounts } from "./schema-l1";
 import { type PqPendingActivations, type PqSigners, validPqState } from "./schema-pq";
 import { type AccountProvenance, validAccountProvenance } from "./schema-provenance";
-import { hasValidSeedBindings, type ImportedSeedRef } from "./schema-seeds";
+import { hasValidSeedBindings } from "./schema-seeds";
 import type {
   OriginGrant,
   SigningKeyRef,
@@ -37,6 +38,10 @@ import type {
   VaultV5,
   VaultV6,
   VaultV7,
+  VaultV8,
+  VaultV9,
+  VaultV10,
+  VaultV11,
 } from "./schema-types";
 
 /** Re-exports the imported-seed record type from its size-budget split. */
@@ -52,6 +57,10 @@ export type {
   VaultV5,
   VaultV6,
   VaultV7,
+  VaultV8,
+  VaultV9,
+  VaultV10,
+  VaultV11,
 } from "./schema-types";
 
 import { hasValidAccountSecretBindings, isAccountSecretRef } from "../accounts/account-secrets";
@@ -64,34 +73,7 @@ import {
  * Current schema. Version 14 records explicit origins; migration leaves older
  * accounts unknown. Earlier versions retain their pinned validators below.
  */
-export const CURRENT_SCHEMA_VERSION = 15;
-/**
- * Legacy encrypted vault schema. Version 8 retains imported seeds so accounts
- * recovered from another wallet's phrase stay re-derivable and revealable; its
- * Ledger derivations may only follow Bramble's `LedgerW` scheme.
- */
-export type VaultV8 = Omit<VaultV7, "schemaVersion"> & {
-  readonly importedSeeds: readonly ImportedSeedRef[];
-  readonly schemaVersion: 8;
-};
-/**
- * Schema-v9 vault, accepted only by the adjacent v10 migration. Admits a Ledger
- * derivation under Ready's `argentx` path scheme beside Bramble's `LedgerW`; the
- * record shape is unchanged from v8.
- */
-export type VaultV9 = Omit<VaultV8, "schemaVersion"> & { readonly schemaVersion: 9 };
-/**
- * Current encrypted vault schema. Version 10 admits Braavos accounts, and Argent
- * accounts at any release they could have been deployed with; the record shape
- * is unchanged, only the values a record may hold have widened.
- */
-export type VaultV10 = Omit<VaultV9, "schemaVersion"> & { readonly schemaVersion: 10 };
-/**
- * Schema-v11 vault, accepted only by the adjacent v12 migration. Version 11
- * admits accounts derived with Ready's ETH-seeded scheme (`argentx-bip44`,
- * issue 505); the record shape is unchanged from v10.
- */
-export type VaultV11 = Omit<VaultV10, "schemaVersion"> & { readonly schemaVersion: 11 };
+export const CURRENT_SCHEMA_VERSION = 16;
 /**
  * Current encrypted vault schema. Version 12 adds the shadow-account scope
  * records (#443): which sites, labels, and exact nonces each account drove a
@@ -112,7 +94,7 @@ export type VaultV13 = Omit<VaultV12, "schemaVersion"> & {
   readonly schemaVersion: 13;
 };
 /** Alias for the latest supported vault schema. */
-export type Vault = VaultV15;
+export type Vault = VaultV16;
 
 /** Schema-v14 vault: historical accounts retain missing (unknown) provenance. */
 export type VaultV14 = Omit<VaultV13, "schemaVersion"> & {
@@ -120,11 +102,17 @@ export type VaultV14 = Omit<VaultV13, "schemaVersion"> & {
   readonly accountProvenance?: Readonly<Record<string, AccountProvenance>>;
 };
 
-/** Current vault: v14 plus post-quantum signers and pending turn-ons. */
+/** Schema-v15 vault: v14 plus post-quantum signers and pending turn-ons. */
 export type VaultV15 = Omit<VaultV14, "schemaVersion"> & {
   readonly pqPending?: PqPendingActivations;
   readonly pqSigners?: PqSigners;
   readonly schemaVersion: 15;
+};
+
+/** Current vault: v15 plus the public records of Starknet L1 accounts. */
+export type VaultV16 = Omit<VaultV15, "schemaVersion"> & {
+  readonly l1Accounts?: readonly L1AccountRef[];
+  readonly schemaVersion: 16;
 };
 
 const isStoredAccountId = (value: unknown, canonical: boolean): value is string =>
@@ -485,10 +473,20 @@ export const isVaultV14 = (value: unknown): value is VaultV14 => {
   return isVaultV13(previous) && validAccountProvenance(accountProvenance, previous.accounts);
 };
 
-/** Validates the current schema: v14 plus signers and pending turn-ons on protectable accounts. */
-export const isVaultV15 = (value: unknown): value is Vault => {
+/** Validates schema v15: v14 plus signers and pending turn-ons on protectable accounts. */
+export const isVaultV15 = (value: unknown): value is VaultV15 => {
   if (!isRecord(value) || value["schemaVersion"] !== 15) return false;
   const { pqPending, pqSigners, ...rest } = value;
   const previous = { ...rest, schemaVersion: 14 };
   return isVaultV14(previous) && validPqState(pqSigners, pqPending, previous.accounts);
+};
+
+/** Validates the current schema: v15 plus L1 accounts bound to a retained phrase. */
+export const isVaultV16 = (value: unknown): value is Vault => {
+  if (!isRecord(value) || value["schemaVersion"] !== 16) return false;
+  const { l1Accounts, ...rest } = value;
+  const previous = { ...rest, schemaVersion: 15 };
+  if (!isVaultV15(previous)) return false;
+  const importedIds = previous.importedSeeds.map((seed) => seed.id);
+  return validL1Accounts(l1Accounts, { founding: previous.mnemonic !== null, importedIds });
 };

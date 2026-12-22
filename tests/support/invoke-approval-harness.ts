@@ -69,7 +69,7 @@ export const invokeWalletStub = (connected: readonly AccountRef[]) => ({
       importedSeeds: [],
       mnemonic: null,
       originGrants: [{ accountIds: [invokeAccount.id], origin: invokeOrigin }],
-      schemaVersion: 15 as const,
+      schemaVersion: 16 as const,
       multisigStrk20KeyConflicts: [],
       multisigStrk20ViewingKeys: [],
       shadowAccountScopes: [],

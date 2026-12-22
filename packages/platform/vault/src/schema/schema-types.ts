@@ -1,5 +1,5 @@
 /**
- * Legacy vault type declarations (schemas v1–v7) and the shared reference
+ * Legacy vault type declarations (schemas v1–v11) and the shared reference
  * shapes they build on, split from schema.ts on the size budget. Types only —
  * every validator stays beside the current schema in schema.ts.
  */
@@ -9,6 +9,7 @@ import type {
   LegacyV6AccountRef,
 } from "@bramble/wallet-model/accounts";
 import type { AccountSecretRef } from "../accounts/account-secrets";
+import type { ImportedSeedRef } from "./schema-seeds";
 
 /**
  * Encrypted-vault reference from an account id to its private key.
@@ -116,3 +117,31 @@ export type VaultV7 = Omit<VaultV4, "accounts" | "schemaVersion"> & {
   readonly accounts: readonly AccountRef[];
   readonly schemaVersion: 7;
 };
+
+/**
+ * Legacy encrypted vault schema. Version 8 retains imported seeds so accounts
+ * recovered from another wallet's phrase stay re-derivable and revealable; its
+ * Ledger derivations may only follow Bramble's `LedgerW` scheme.
+ */
+export type VaultV8 = Omit<VaultV7, "schemaVersion"> & {
+  readonly importedSeeds: readonly ImportedSeedRef[];
+  readonly schemaVersion: 8;
+};
+/**
+ * Schema-v9 vault, accepted only by the adjacent v10 migration. Admits a Ledger
+ * derivation under Ready's `argentx` path scheme beside Bramble's `LedgerW`; the
+ * record shape is unchanged from v8.
+ */
+export type VaultV9 = Omit<VaultV8, "schemaVersion"> & { readonly schemaVersion: 9 };
+/**
+ * Schema-v10 vault. Version 10 admits Braavos accounts, and Argent
+ * accounts at any release they could have been deployed with; the record shape
+ * is unchanged, only the values a record may hold have widened.
+ */
+export type VaultV10 = Omit<VaultV9, "schemaVersion"> & { readonly schemaVersion: 10 };
+/**
+ * Schema-v11 vault, accepted only by the adjacent v12 migration. Version 11
+ * admits accounts derived with Ready's ETH-seeded scheme (`argentx-bip44`,
+ * issue 505); the record shape is unchanged from v10.
+ */
+export type VaultV11 = Omit<VaultV10, "schemaVersion"> & { readonly schemaVersion: 11 };
