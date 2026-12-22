@@ -13,6 +13,7 @@
     "./deployment": "./src/transactions/deployment.ts",
     "./pq-deployment": "./src/transactions/pq-deployment.ts",
     "./fee-bounds": "./src/rpc/fee-bounds.ts",
+    "./l1-node": "./src/l1/l1-node.ts",
     "./multisig-dapp-invoke": "./src/rpc/multisig-dapp-invoke.ts",
     "./multisig-invoke": "./src/rpc/multisig-invoke.ts",
     "./node-rejection": "./src/rpc/node-rejection.ts",

@@ -76,6 +76,11 @@ export const SECURITY_FACTS: ReadonlySet<string> = new Set([
   "Invalid Starknet L1 key input",
   "Krusty KMS returned an invalid Starknet L1 address",
   "Krusty KMS returned an invalid Starknet L1 public key",
+  // Starknet L1 node reads (issue 1230): the node answered with an error, or
+  // with a network or account that failed its check.
+  "Starknet L1 node refused the request",
+  "Starknet L1 node returned an invalid account",
+  "Starknet L1 node returned an invalid network",
 ]);
 
 // Private-balance, fee-ceiling, relay, and site-request facts in developer
