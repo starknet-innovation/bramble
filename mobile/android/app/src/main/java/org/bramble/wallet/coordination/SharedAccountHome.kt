@@ -337,7 +337,10 @@ private fun syncMessage(outcome: Result<org.bramble.core.CoordinationSyncOutcome
         },
     )
 
-/** "Stop watching", confirmed in place (iOS's confirmation dialog) before the record is removed. */
+/**
+ * "Stop watching", confirmed in place (iOS's confirmation dialog) before the record is removed. A
+ * refusal stays here with its reason; when the core asks for a second press, the next one confirms.
+ */
 @Composable
 private fun StopWatching(
     store: WalletStore,
@@ -346,25 +349,39 @@ private fun StopWatching(
 ) {
     val scope = rememberCoroutineScope()
     var confirming by remember { mutableStateOf(false) }
+    var removing by remember { mutableStateOf(false) }
+    var confirmed by remember { mutableStateOf(false) }
+    var refusal by remember { mutableStateOf<String?>(null) }
     Column(Modifier.padding(top = BrambleSpace.md), verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
         Caption("Removing stops local tracking only. It never changes the on-chain account.")
         if (!confirming) {
             PillButton("Stop watching", kind = PillKind.GHOST) { confirming = true }
         } else {
             RowTitle("Stop watching this shared account?")
-            PillButton("Stop watching", kind = PillKind.DANGER) {
+            StatusLine(refusal, StatusTone.DANGER)
+            PillButton("Stop watching", kind = PillKind.DANGER, busy = removing) {
+                removing = true
                 scope.launch {
                     // Removing the record recomposes this home without it, which drops this scope:
                     // finish under NonCancellable so the page refresh and back() still run.
                     withContext(NonCancellable) {
-                        runCatching { store.coordination.removeShared(record.id) }
-                            .onSuccess { store.refreshPageAccounts() }
-                            .onFailure(store::showError)
-                        back()
+                        runCatching { store.coordination.removeShared(record.id, confirmed) }
+                            .onSuccess {
+                                store.refreshPageAccounts()
+                                back()
+                            }.onFailure {
+                                confirmed = it is CoreException.MultisigRemovalUnconfirmed
+                                refusal = describeRefusal(it)
+                            }
+                        removing = false
                     }
                 }
             }
-            PillButton("Cancel", kind = PillKind.GHOST) { confirming = false }
+            PillButton("Cancel", kind = PillKind.GHOST) {
+                confirming = false
+                confirmed = false
+                refusal = null
+            }
         }
     }
 }

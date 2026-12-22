@@ -22,6 +22,15 @@ class ErrorTextTest {
         val held = "an earlier private transaction is still unresolved"
         assertEquals(PrivacyCopy.unlockBody, describe(CoreException.Strk20PriorWriteUnresolved(held)))
         assertEquals(PrivacyCopy.unlockBody, describe(CoreException.Strk20PriorWriteInFlight(held)))
+        assertEquals(
+            "This multisig isn't deployed. Removing it deletes the setup needed to deploy it. " +
+                "Press again to remove it.",
+            describe(CoreException.MultisigRemovalUnconfirmed("confirm removal of an undeployed Argent multisig")),
+        )
+        assertEquals(
+            "This contact is saved with different keys. Remove it first if you mean to replace them.",
+            describe(CoreException.InvalidInput("Contact keys changed")),
+        )
         val generic = "Something went wrong. Try again."
         assertEquals(generic, describe(CoreException.NoWallet()))
         assertEquals(generic, describe(CoreException.Storage("remove vault")))

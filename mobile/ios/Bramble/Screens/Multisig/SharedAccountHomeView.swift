@@ -20,6 +20,11 @@ struct SharedAccountHomeView: View {
     @State private var syncFailed = false
     @State private var syncing = false
     @State private var confirmingRemove = false
+    @State private var removing = false
+    /// Why the core refused the last removal, shown under the button.
+    @State private var removeRefusal: String?
+    /// True once the core asked for a second press: the next one confirms.
+    @State private var removeConfirmed = false
     @State private var intents: [MultisigIntent] = []
     /// False until the first read, so the empty line never shows ahead of the list.
     @State private var intentsLoaded = false
@@ -253,7 +258,10 @@ struct SharedAccountHomeView: View {
         VStack(alignment: .leading, spacing: BrambleSpace.sm) {
             Text("Removing stops local tracking only. It never changes the on-chain account.")
                 .brambleText(BrambleTypeScale.caption).foregroundStyle(skin.muted)
-            PillButton("Stop watching", kind: .ghost) { confirmingRemove = true }
+            PillButton("Stop watching", kind: .ghost, busy: removing) {
+                if removeConfirmed { stopWatching(record.id) } else { confirmingRemove = true }
+            }
+            StatusLine(text: removeRefusal, tone: .danger)
         }
         .padding(.top, BrambleSpace.md)
         .confirmationDialog(
@@ -261,11 +269,25 @@ struct SharedAccountHomeView: View {
             isPresented: $confirmingRemove,
             titleVisibility: .visible
         ) {
-            Button("Stop watching", role: .destructive) {
-                Task {
-                    try? await store.coordination.removeShared(record.id)
-                    dismiss()
+            Button("Stop watching", role: .destructive) { stopWatching(record.id) }
+        }
+    }
+
+    /// Leaves only once the account is gone; a refusal stays here with its reason.
+    private func stopWatching(_ id: String) {
+        removing = true
+        Task {
+            defer { removing = false }
+            do {
+                try await store.coordination.removeShared(id, confirmed: removeConfirmed)
+                dismiss()
+            } catch {
+                if case .MultisigRemovalUnconfirmed? = error as? CoreError {
+                    removeConfirmed = true
+                } else {
+                    removeConfirmed = false
                 }
+                removeRefusal = describeRefusal(error)
             }
         }
     }

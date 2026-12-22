@@ -9,7 +9,7 @@ import java.util.Locale
 
 /**
  * User-facing text for a core error, in the iOS (and extension) wording. Never includes user
- * input: reviewed Ledger rejections use generated copy, and other `InvalidInput` reasons go
+ * input: reviewed rejections use generated copy, and other `InvalidInput` reasons go
  * through [redact] (the core's
  * `redactEndpoints`), as every failure text does before it is shown, logged or reported: an RPC
  * override URL may carry an API key.
@@ -23,7 +23,8 @@ fun describe(
         is CoreException.Throttled -> throttledText(error.retryAfterMs.toLong())
         is CoreException.BiometricInvalidated -> securityCopy(BrambleCopy.biometricInvalidated)
         is CoreException.InvalidInput -> invalidInputError(error.reason, redact)
-        is CoreException.Rpc -> ledgerAccountError(error.reason) ?: GENERIC_STORE_ERROR
+        is CoreException.MultisigRemovalUnconfirmed -> friendlyError(error.reason)
+        is CoreException.Rpc -> reviewedError(error.reason) ?: GENERIC_STORE_ERROR
         is CoreException.Strk20PriorWriteUnresolved, is CoreException.Strk20PriorWriteInFlight -> PrivacyCopy.unlockBody
         is CoreException.WalletExists -> "A wallet already exists on this device"
         is CoreException.Locked -> "The wallet is locked"
@@ -35,11 +36,16 @@ private const val GENERIC_STORE_ERROR = "Something went wrong. Try again."
 private fun invalidInputError(
     reason: String,
     redact: (String) -> String,
-): String = ledgerAccountError(reason) ?: redact(reason.replaceFirstChar { it.uppercase() })
+): String = reviewedError(reason) ?: redact(reason.replaceFirstChar { it.uppercase() })
 
-private fun ledgerAccountError(reason: String): String? =
+/** The refusals the extension's reviewed copy words, read through it; null for any other. */
+private fun reviewedError(reason: String): String? =
     when (reason) {
-        "braavos ledger account not found", "braavos ledger account status unavailable" -> friendlyError(reason)
+        "braavos ledger account not found",
+        "braavos ledger account status unavailable",
+        "Contact keys changed",
+        -> friendlyError(reason)
+
         else -> null
     }
 

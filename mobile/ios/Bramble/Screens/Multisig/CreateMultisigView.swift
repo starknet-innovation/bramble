@@ -66,7 +66,12 @@ struct CreateMultisigView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: BrambleMetrics.Screen.gap) {
                 if picking {
-                    ParticipantPickerView(known: knownParticipants(), select: add) { picking = false }
+                    ParticipantPickerView(
+                        known: knownParticipants(),
+                        select: add,
+                        unselect: { refused in participants.removeAll { $0.publicKeyX == refused.publicKeyX } },
+                        close: { picking = false }
+                    )
                 } else {
                     FlowHeader(
                         title: resumeId == nil ? MultisigSetupCopy.listCreate : MultisigSetupCopy.deployCompleteTitle,

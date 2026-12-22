@@ -161,7 +161,7 @@ class DappMultisigTest {
             assertEquals(listOf(emptyList(), listOf(address)), sent)
 
             // Removing the multisig drops its grant and the selection; the store's refresh re-reads both.
-            core.removeMultisig(multisigId)
+            core.removeMultisig(multisigId, true)
             sink.multisig.walletChanged(NetworkId.SEPOLIA)
             assertEquals(DappPresented.Active, sink.multisig.presented)
             assertEquals(emptyList<String>(), sent.last())
