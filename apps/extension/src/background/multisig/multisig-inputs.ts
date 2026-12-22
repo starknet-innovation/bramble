@@ -263,7 +263,12 @@ export const argentMultisigIntentPackage = (
   intent: ArgentMultisigSigningIntent,
 ): ArgentMultisigIntentPackage => {
   // The stale reason is local (mc-wallet 673); older co-signers refuse unknown keys.
-  const { staleOutcome: _localOutcome, staleReason: _local, ...shared } = intent;
+  const {
+    notFoundCount: _misses,
+    staleOutcome: _localOutcome,
+    staleReason: _local,
+    ...shared
+  } = intent;
   return { intent: shared, kind: "bramble.argent-multisig-intent", version: 1 };
 };
 
@@ -276,6 +281,7 @@ export const locallyDerivedImportedIntent = (
 ): ArgentMultisigSigningIntent => {
   const {
     broadcastTransactionHash: _remoteBroadcast,
+    notFoundCount: _remoteMisses,
     staleOutcome: _remoteOutcome,
     staleReason: _remote,
     ...imported
@@ -323,11 +329,16 @@ export const mergeImportedArgentMultisigIntent = (
     }
   }
   const sorted = sortedArgentMultisigSignatures(signatures);
+  const state = sorted.length === threshold ? "ready" : "collecting";
   return {
     ...incoming,
     configSnapshot: current.configSnapshot,
+    // Keep the local tally on a same-state merge; omitting it conflicts.
+    ...(state === current.state && current.notFoundCount !== undefined
+      ? { notFoundCount: current.notFoundCount }
+      : {}),
     signatures: sorted,
-    state: sorted.length === threshold ? "ready" : "collecting",
+    state,
     summary: current.summary,
   };
 };

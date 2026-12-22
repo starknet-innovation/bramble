@@ -74,7 +74,8 @@ export type ArgentMultisigConfigSnapshot = {
 };
 
 /**
- * Lifecycle of one locally collected exact-hash signature set.
+ * Lifecycle of one frozen hash. A broadcast state may hold fewer than
+ * `threshold` signatures when a co-signer finished that hash elsewhere.
  */
 export type ArgentMultisigIntentState =
   | "accepted"
@@ -100,6 +101,8 @@ export type ArgentMultisigSigningIntent = {
   readonly staleOutcome?: ArgentMultisigStaleOutcome;
   /** Why it went stale; read only while `state` is `stale`. Absent on older records. */
   readonly staleReason?: ArgentMultisigStaleReason;
+  /** Local not-found tally while still open. The shared package omits it. */
+  readonly notFoundCount?: number;
   readonly state: ArgentMultisigIntentState;
   readonly summary: string;
 };
@@ -330,21 +333,20 @@ const accountScopeMatchesPrepared = (
   );
 };
 
+// Open states carry no broadcast hash. A broadcast state binds the prepared
+// hash, and every signature still present has to verify.
+const isOpenMissCount = (value: unknown): boolean =>
+  typeof value === "number" && Number.isSafeInteger(value) && value >= 1;
+
 const hasStateConsistentAuthority = (intent: ArgentMultisigSigningIntent): boolean => {
   const count = intent.signatures.length;
   const threshold = intent.configSnapshot.threshold;
   const broadcast = intent.broadcastTransactionHash;
-  if (intent.state === "collecting") {
-    return count < threshold && broadcast === undefined;
-  }
-  if (intent.state === "ready") {
-    return count === threshold && broadcast === undefined;
-  }
-  if (intent.state === "stale") {
-    return count <= threshold && broadcast === undefined;
-  }
+  if (intent.state === "collecting") return count < threshold && broadcast === undefined;
+  if (intent.state === "ready") return count === threshold && broadcast === undefined;
+  if (intent.state === "stale") return count <= threshold && broadcast === undefined;
   return (
-    count === threshold &&
+    count <= threshold &&
     canonicalNonZeroFelt(broadcast) &&
     sameFelt(broadcast, intent.prepared.transactionHash)
   );
@@ -366,11 +368,15 @@ export const isArgentMultisigSigningIntent = (
       "id",
       "prepared",
       "signatures",
+      "notFoundCount",
       "staleOutcome",
       "staleReason",
       "state",
       "summary",
     ]) ||
+    (value["notFoundCount"] !== undefined &&
+      ((value["state"] !== "collecting" && value["state"] !== "ready") ||
+        !isOpenMissCount(value["notFoundCount"]))) ||
     (value["staleReason"] !== undefined && !isArgentMultisigStaleReason(value["staleReason"])) ||
     (value["staleOutcome"] !== undefined &&
       (value["state"] !== "stale" || !isArgentMultisigStaleOutcome(value["staleOutcome"]))) ||
@@ -415,7 +421,7 @@ const validStateTransition = (
   const allowed: Readonly<Record<ArgentMultisigIntentState, readonly ArgentMultisigIntentState[]>> =
     {
       accepted: ["accepted"],
-      collecting: ["collecting", "ready", "stale"],
+      collecting: ["collecting", "ready", "stale", "submitted"],
       ready: ["accepted", "ready", "rejected", "stale", "submitted"],
       rejected: ["rejected"],
       stale: ["stale", "submitted"],
@@ -426,7 +432,8 @@ const validStateTransition = (
 
 /**
  * Allows only monotonic signature collection and lifecycle transitions while
- * keeping every reviewed/hash-bound field immutable.
+ * keeping every reviewed/hash-bound field immutable. `collecting` may become
+ * `submitted` when the broadcast hash is the prepared hash.
  */
 export const canReplaceArgentMultisigSigningIntent = (
   current: ArgentMultisigSigningIntent,
@@ -442,7 +449,8 @@ export const canReplaceArgentMultisigSigningIntent = (
   current.signatures.every((signature) =>
     next.signatures.some((candidate) => sameSignature(signature, candidate)),
   ) &&
-  validStateTransition(current.state, next.state);
+  validStateTransition(current.state, next.state) &&
+  (next.state !== current.state || (next.notFoundCount ?? 0) >= (current.notFoundCount ?? 0));
 
 /**
  * Strictly validates one durable operation claim and its deterministic id.
