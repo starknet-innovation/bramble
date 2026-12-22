@@ -19,6 +19,7 @@ import {
   parseNostrEventJson,
 } from "@bramble/wallet-model/nostr";
 import { isMnemonicPassphrase, isMnemonicText } from "@bramble/wallet-model/passphrase";
+import { l1Accounts } from "./l1";
 import { postQuantumSigners } from "./post-quantum";
 
 type Callable = (...args: unknown[]) => unknown;
@@ -158,6 +159,7 @@ export const createKrustyKms = (moduleValue: unknown): KmsPort => {
   const wrapNostrApplicationData = requireFunction(module, "wrapNostrApplicationData");
 
   return {
+    ...l1Accounts(module, ready),
     ...postQuantumSigners(module, ready),
     async deriveNostrPublicKey(mnemonic, addressIndex, accountIndex, passphrase) {
       await ready;

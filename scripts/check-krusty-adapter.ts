@@ -221,3 +221,77 @@ for (const [scheme, passphrase, index, hash, keyDigest, signatureDigest] of pqVe
     );
   }
 }
+
+// Starknet L1 accounts (issue 1230), required: a build without them is not the
+// reviewed one. Krusty's own vectors (l1_account_mnemonic_vectors.json at
+// Krusty 4.3.0), over the published BIP-39 test phrase: two accounts per
+// scheme, one of them behind a BIP-39 passphrase.
+const l1Vectors = [
+  [
+    1,
+    0,
+    "TREZOR",
+    "16d1c67ac121843b54598fb31e792e9b1ff875edf074bf350bcc74929574f8a1",
+    "e942c53b5dc4888a5896fc0e331c411e63d20a3f40057b41f933fbc43e991437",
+  ],
+  [
+    1,
+    1,
+    undefined,
+    "45b39b37d45fa3224464ba07a5687e1a32bdf855f68a810178323d15056936e6",
+    "c02beb0a51a5e840f880aeacf26d200ae4dd777858200fa8016ae80bb38c7d0c",
+  ],
+  [
+    2,
+    0,
+    "TREZOR",
+    "bb4af100e9b2fcc208e6700bfbea48cb2e6605aa2f95681749a6ee8b708146fd",
+    "1fe72cb92f56c298955ed9e80ba5ca31b933f5a18b8bf537aec26b2b33835d34",
+  ],
+  [
+    2,
+    1,
+    undefined,
+    "1a3b0cbabee04a3c44699b753582e82e453029449b8d0a62dd5c0f19441bfdb3",
+    "c5d759f2ed5f37320ad3c7436e0cde888f730182b3349e480ad1a87686ce72b6",
+  ],
+  [
+    3,
+    0,
+    "TREZOR",
+    "3b69012d0be988a5ee4dc91840025986e97adad35541fe2c03456c180bf3b27f",
+    "7d6eba4e09658aab549aea46310b1d90b0e4cf3e17ad3fa9bae9490435891d10",
+  ],
+  [
+    3,
+    1,
+    undefined,
+    "2e0fd44e977ac9c842538370e3f546957bc418d8c0f8ce6a28e46f0828cfeb0b",
+    "ab6f456fbb5bc4fbdd01eb755f32d9dabd1fefe3c01b919232549730fceb52f8",
+  ],
+  [
+    4,
+    0,
+    "TREZOR",
+    "198964955e5b6599cc761ec01ac68b7d8d4a89bfb30a0e688259529051d365f4",
+    "eda57bdd06defc91ffb98ba9c308bd5e9196c1380fa79271a10c230fd737e3b6",
+  ],
+  [
+    4,
+    1,
+    undefined,
+    "fdbb57ded0f722217376c845953cf48aa9c0b62d04bb79675840f94a73bdff64",
+    "187cd70fa3f7c494b21bac9452bca606c23d8c94cfbc56c9720e6c1f4d83d70a",
+  ],
+] as const;
+if (!kms.deriveL1Account) {
+  throw new Error("Krusty KMS lacks the Starknet L1 accounts");
+}
+for (const [scheme, accountIndex, passphrase, publicKey, address] of l1Vectors) {
+  const account = await kms.deriveL1Account(pqMnemonic, scheme, accountIndex, passphrase);
+  if (account.publicKey !== `0x${publicKey}` || account.address !== `0x${address}`) {
+    throw new Error(
+      `Krusty KMS Starknet L1 vectors do not match the reviewed build (scheme ${scheme})`,
+    );
+  }
+}

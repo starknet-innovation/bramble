@@ -71,6 +71,11 @@ export const SECURITY_FACTS: ReadonlySet<string> = new Set([
   "post-quantum public key has the wrong shape",
   "post-quantum signature has the wrong shape",
   "post-quantum-only account takes no Stark signature",
+  // Starknet L1 account derivation (issue 1230): an input the adapter refused
+  // before Krusty, or a Krusty result that failed its check.
+  "Invalid Starknet L1 key input",
+  "Krusty KMS returned an invalid Starknet L1 address",
+  "Krusty KMS returned an invalid Starknet L1 public key",
 ]);
 
 // Private-balance, fee-ceiling, relay, and site-request facts in developer

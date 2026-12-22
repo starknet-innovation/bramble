@@ -161,6 +161,9 @@ export const SECRET_MATERIAL_FILES = new Set([
   // The adapter's post-quantum half (issue 1140): passes the phrase into Krusty
   // and returns only public keys and signatures; nothing is logged or kept.
   "packages/platform/kms-krusty/src/post-quantum.ts",
+  // The adapter's Starknet L1 half (issue 1230): passes the phrase into Krusty
+  // and returns only a public key and its address; nothing is logged or kept.
+  "packages/platform/kms-krusty/src/l1.ts",
   "packages/foundation/wallet-model/src/accounts/signing.ts",
   // Post-quantum account shapes (issue 1140): validates the layout of public
   // account signatures and keys; it holds, derives and logs no secret.

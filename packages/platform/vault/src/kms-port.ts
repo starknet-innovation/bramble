@@ -1,6 +1,7 @@
 /**
  * Privileged cryptographic capability required by the encrypted vault.
  */
+import type { L1AccountKey, L1Scheme } from "@bramble/wallet-model/l1-account";
 import type { PqScheme } from "@bramble/wallet-model/post-quantum";
 import type { StarkSignature } from "@bramble/wallet-model/signing";
 
@@ -92,6 +93,19 @@ export type KmsPort = {
     messageHash: string,
     passphrase?: string,
   ) => Promise<readonly string[]>;
+  /**
+   * The Starknet L1 key and address of `scheme` at `accountIndex`, derived
+   * inside Krusty from the phrase on L1's own path, so it shares no key with
+   * a Starknet account. Returns public values only. Absent when the loaded
+   * Krusty build has no L1 exports: every caller treats absence as "Starknet
+   * L1 unavailable" and fails closed.
+   */
+  readonly deriveL1Account?: (
+    mnemonic: string,
+    scheme: L1Scheme,
+    accountIndex: number,
+    passphrase?: string,
+  ) => Promise<L1AccountKey>;
   readonly openNostrApplicationData: (
     mnemonic: string,
     addressIndex: number,

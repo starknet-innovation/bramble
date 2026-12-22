@@ -38,7 +38,7 @@ export type L1Network = {
   readonly rpcUrls: readonly [string, ...string[]];
 };
 
-const L1_ADDRESS_PATTERN = /^0x[0-9a-f]{64}$/;
+const L1_BYTES32_PATTERN = /^0x[0-9a-f]{64}$/;
 const MAX_NETWORK_NUMBER = (1n << 64n) - 1n;
 const MAX_L1_RPC_URLS = 8;
 
@@ -55,7 +55,7 @@ export const parseL1Address = (value: unknown): L1Address | null => {
     return null;
   }
   const lower = value.trim().toLowerCase();
-  return L1_ADDRESS_PATTERN.test(lower) ? (lower as L1Address) : null;
+  return L1_BYTES32_PATTERN.test(lower) ? (lower as L1Address) : null;
 };
 
 /**
@@ -63,7 +63,15 @@ export const parseL1Address = (value: unknown): L1Address | null => {
  * check for stored records, which must not be re-spelled on read.
  */
 export const isL1Address = (value: unknown): value is L1Address =>
-  typeof value === "string" && L1_ADDRESS_PATTERN.test(value);
+  typeof value === "string" && L1_BYTES32_PATTERN.test(value);
+
+/**
+ * Whether an untrusted value is 32 bytes in the lowercase `0x` spelling every
+ * Starknet L1 hash, key and address shares. The one grammar for all three;
+ * {@link isL1Address} is this check under the address's own type.
+ */
+export const isL1Bytes32 = (value: unknown): value is string =>
+  typeof value === "string" && L1_BYTES32_PATTERN.test(value);
 
 /** Cuts an L1 address for display as `0x05e1…f2e4`. */
 export const l1AddressLabel = (address: L1Address): string =>
