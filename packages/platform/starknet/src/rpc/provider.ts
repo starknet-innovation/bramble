@@ -94,9 +94,10 @@ const coolDownRpcUrl = (
 export const resetRpcEndpointCooldownsForTests = (): void => endpointCooldowns.clear();
 
 /**
- * Safe marker for a write whose transport failed after submission began. The
- * message is curated for display; no RPC error, request body, or proof material
- * is retained on the instance.
+ * Safe marker for a write whose transport failed after submission began, or
+ * whose hash the node says it already holds (DUPLICATE_TX). The message is
+ * curated for display; no RPC error, request body, or proof material is
+ * retained on the instance.
  */
 export class IndeterminateRpcWriteError extends WalletError {
   public constructor(message: string) {
@@ -242,6 +243,13 @@ export const isTransportRpcError = (error: unknown): boolean => {
 const PREPARATION_UNAVAILABLE =
   "Transaction could not be prepared. Check your connection or RPC endpoint.";
 
+// DUPLICATE_TX: the node already holds a transaction with the signed hash, so
+// its answer to a broadcast is not a refusal of that transaction.
+const isDuplicateTransactionError = (error: unknown): boolean => {
+  const baseError = (error as { readonly baseError?: unknown } | null | undefined)?.baseError;
+  return isRecord(baseError) && baseError["code"] === 59;
+};
+
 const runRpcBroadcast = async <T>(broadcast: () => Promise<T>): Promise<T> => {
   try {
     return await broadcast();
@@ -253,7 +261,7 @@ const runRpcBroadcast = async <T>(broadcast: () => Promise<T>): Promise<T> => {
     if (error instanceof RpcRefusedError) {
       throw error;
     }
-    if (isTransportRpcError(error)) {
+    if (isTransportRpcError(error) || isDuplicateTransactionError(error)) {
       throw new IndeterminateRpcWriteError(INDETERMINATE_RPC_WRITE_MESSAGE);
     }
     throw error;
