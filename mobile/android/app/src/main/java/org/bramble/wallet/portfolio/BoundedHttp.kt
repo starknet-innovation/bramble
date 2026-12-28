@@ -7,6 +7,7 @@ import org.bramble.core.HttpMethod
 import org.bramble.core.HttpOutcome
 import org.bramble.core.HttpRequest
 import org.bramble.wallet.GatewayAnalytics
+import org.bramble.wallet.postOnce
 import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
@@ -91,10 +92,7 @@ object BoundedHttp : PortfolioTransport {
             .filterNot { GatewayAnalytics.isAnalyticsHeader(it.name) }
             .forEach { connection.setRequestProperty(it.name, it.value) }
         GatewayAnalytics.apply(connection)
-        request.body?.let { body ->
-            connection.doOutput = true
-            connection.outputStream.use { it.write(body.toByteArray()) }
-        }
+        request.body?.let { connection.postOnce(it.toByteArray()) }
     }
 
     /** A `Content-Length` that is not plain digits, or over [limit], refuses the body unread. */
