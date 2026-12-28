@@ -1,7 +1,7 @@
 /**
  * `chrome.alarms` boundary for the live phishing feed's refresh cadence.
  *
- * The feed refetches when its cache is older than its TTL, but only when
+ * The feed refetches when its list is older than its TTL, but only when
  * something asks it to. Asking once per worker start tied the cadence to how
  * often the MV3 worker happened to restart, so a long-lived worker could serve
  * a list of any age (Sherlock 182). A recurring alarm wakes the worker on a
