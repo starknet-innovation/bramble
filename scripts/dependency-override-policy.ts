@@ -2,8 +2,14 @@
  * The reviewed security pins for transitive dependencies used by build/terminal tooling, held in
  * `package.json` `overrides`. Each is the first release without the advisory it closes.
  */
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
 import { isDeepStrictEqual } from "node:util";
 
+// domutils (web-ext via addons-linter's cheerio, which asks for ^3): 4.1.0 is the first release
+// without GHSA-42h4-gpjh-8xhf or GHSA-67qx-9g9r-35qr; no 3.x has the fix.
+// 4.x stopped re-exporting domhandler's type guards, which cheerio-select 2 and css-select 5 call,
+// so patches/domutils@4.1.0.patch adds them back. Drop both once cheerio takes domutils 4.
 // source-map-js (postcss via vite, jsdom, web-ext's addons-linter, and madge):
 // 1.2.2 is the first release without GHSA-68fv-2mgg-jv7q. sharp (wrangler/miniflare):
 // 0.35.5 is the first release without GHSA-wq5f-xc86-pv6w. shell-quote (web-ext via
@@ -18,6 +24,7 @@ import { isDeepStrictEqual } from "node:util";
 // already-patched ^8.10.2): 7.30.1 is the first 7.x without GHSA-xjj6-f33q-929c. An 8.x
 // pin would move miniflare off 7.x. Drop it once miniflare no longer pins 7.29.1.
 const REVIEWED_OVERRIDES = {
+  domutils: "4.1.0",
   "happy-dom": "21.0.4",
   moment: "2.31.0",
   qs: "6.16.0",
@@ -38,3 +45,31 @@ export const dependencyOverrideFailures = (overrides: unknown): string[] =>
   isDeepStrictEqual(overrides, REVIEWED_OVERRIDES)
     ? []
     : ["package.json must retain the reviewed security overrides"];
+
+/** The reviewed dependency patches: each `package.json` `patchedDependencies` file, by sha256. */
+const REVIEWED_PATCHES = {
+  "domutils@4.1.0": {
+    path: "patches/domutils@4.1.0.patch",
+    sha256: "e25cd664d0439707d454857e11fb6756af27add6e09e8cdcd0d755ffdc5b416c",
+  },
+} as const;
+
+/**
+ * Failures when `patchedDependencies` is anything but exactly the reviewed patches, or a patch
+ * file's bytes changed: a patch rewrites installed code, so neither can land without review here.
+ */
+export const dependencyPatchFailures = async (patched: unknown): Promise<string[]> => {
+  const reviewed = Object.entries(REVIEWED_PATCHES);
+  const paths = Object.fromEntries(reviewed.map(([name, patch]) => [name, patch.path]));
+  if (!isDeepStrictEqual(patched, paths)) {
+    return ["package.json must retain the reviewed dependency patches"];
+  }
+  const failures: string[] = [];
+  for (const [, { path, sha256 }] of reviewed) {
+    const bytes = await readFile(path);
+    if (createHash("sha256").update(bytes).digest("hex") !== sha256) {
+      failures.push(`${path} differs from its reviewed sha256`);
+    }
+  }
+  return failures;
+};
