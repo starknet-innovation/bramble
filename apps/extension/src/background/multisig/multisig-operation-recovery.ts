@@ -189,9 +189,11 @@ export const observeSignedHash = async (
 
 /**
  * Journals a hash this wallet observed rather than broadcast: pool maturity,
- * allowances, then an activity line only when the log has none for that hash.
- * An existing row — including an accepted chain-history transfer — is left
- * as it is. A failed activity read writes nothing and does not throw.
+ * allowances, then an activity line only when this multisig has none for that
+ * hash. Its existing row — including an accepted chain-history transfer — is
+ * left as it is. Another account's row, such as the recipient's, does not
+ * count: only the multisig's own row settles the intent. A failed activity
+ * read writes nothing and does not throw.
  */
 export const journalObservedSubmission = async (
   deps: MultisigOpsDeps,
@@ -211,6 +213,7 @@ export const journalObservedSubmission = async (
   await recordSubmittedActivityIfAbsent(
     deps.activity,
     intentActivity(intent, observed.record.networkId, intent.prepared.transactionHash),
+    "own-account",
   ).catch(() => false);
 };
 

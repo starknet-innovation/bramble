@@ -88,6 +88,10 @@ describe("value at submission", () => {
 
     expect(await log.recordIfAbsent(send)).toBe(true);
     expect((await only())?.submittedPrice?.unitPrice).toBe(0.12);
+    // Whose rows count passes through: another account's row blocks only the default.
+    const other = { ...send, accountId: `${send.networkId}:0x2` };
+    expect(await log.recordIfAbsent(other)).toBe(false);
+    expect(await log.recordIfAbsent(other, "own-account")).toBe(true);
   });
 
   test("leaves the row unpriced when the price is stale, undated, missing or failing", async () => {

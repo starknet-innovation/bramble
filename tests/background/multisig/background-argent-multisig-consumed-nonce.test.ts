@@ -268,6 +268,45 @@ describe("refresh of an intent whose nonce was consumed", () => {
     ]);
   });
 
+  test("another account's row for the hash does not keep the intent from settling", async () => {
+    // A payment to one of the user's own accounts: the recipient's history sync
+    // stored the incoming transfer under this hash before the multisig refreshed.
+    for (const signers of [[harnessAccountA.id], [harnessAccountA.id, harnessAccountB.id]]) {
+      const t = await setup();
+      const mine = await t.collect(signers);
+      const hash = mine.prepared.transactionHash;
+      const recipient = { accountId: harnessAccountB.id, networkId: "SN_MAIN" } as const;
+      await t.harness.activity.record({
+        ...recipient,
+        hash,
+        kind: "transfer",
+        summary: "Received 0.02 STRK",
+      });
+      await t.harness.activity.updateStatuses({ [hash]: { status: "accepted" } }, recipient);
+      t.chain.nonce = 8n;
+      t.chain.sighting = "accepted";
+
+      await t.refresh();
+
+      expect((await t.stored(mine.id))?.state).toBe("submitted");
+      const rows = await t.harness.activity.list();
+      expect(rows).toHaveLength(2);
+      expect(rows.find((row) => row.accountId === recipient.accountId)).toMatchObject({
+        status: "accepted",
+        summary: "Received 0.02 STRK",
+      });
+      expect(rows.find((row) => row.accountId === HARNESS_MULTISIG_ID)).toMatchObject({ hash });
+
+      // The status observer settles the multisig's own row; the intent follows it.
+      await t.harness.activity.updateStatuses(
+        { [hash]: { status: "accepted" } },
+        { accountId: HARNESS_MULTISIG_ID, networkId: "SN_MAIN" },
+      );
+      await t.refresh();
+      expect((await t.stored(mine.id))?.state).toBe("accepted");
+    }
+  });
+
   test("a recorded config reason survives a consumed nonce until the hash is seen", async () => {
     const t = await setup();
     const intent = await t.collect([harnessAccountA.id]);

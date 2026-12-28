@@ -105,7 +105,7 @@ const recordExecutedIntent = async (
     broadcastTransactionHash: intent.prepared.transactionHash,
     state: "submitted",
   };
-  // Journal only from a fresh sighting, and only when the log has no row yet.
+  // Journal only from a fresh sighting, and only when the multisig has no row yet.
   // An accepted history line is what later promotes this intent.
   if (observed) await journalObservedSubmission(deps, intent, observed);
   await deps.multisigStore.upsertIntent(submitted).catch(() => "invalid" as const);
@@ -188,7 +188,7 @@ const settleConsumedNonceIntent = async (
  *
  * A seen accepted or in-flight observation of the exact prepared hash records
  * the intent `submitted`. The activity line is written only when that hash is
- * not already in the log. A seen rejection or revert on a short set
+ * not already in the multisig's log. A seen rejection or revert on a short set
  * is stored with that outcome. One not-found increments a local tally; the
  * miss that reaches the activity threshold marks the intent stale with reason
  * `nonce`. An activity row that is already accepted or reverted is the
