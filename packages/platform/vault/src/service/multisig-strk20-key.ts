@@ -93,6 +93,7 @@ export const multisigStrk20KeyMethods = (
   | "createMultisigStrk20Key"
   | "forgetMultisigStrk20Key"
   | "forgetMultisigStrk20Keys"
+  | "holdsMultisigStrk20Key"
   | "multisigStrk20KeyStatus"
   | "packageMultisigStrk20Key"
 > => ({
@@ -191,6 +192,10 @@ export const multisigStrk20KeyMethods = (
       guard,
     );
     return true;
+  },
+  async holdsMultisigStrk20Key(input): Promise<boolean> {
+    const vault = await readVaultSnapshot(input.vaultPassphrase);
+    return vault.multisigStrk20ViewingKeys.some((key) => key.multisigId === input.multisigId);
   },
   async multisigStrk20KeyStatus(input: MultisigStrk20KeyRequest): Promise<MultisigStrk20KeyState> {
     const scope = scopeOf(input);

@@ -251,7 +251,7 @@ struct SharedAccountHomeView: View {
 
     private func remove(_ record: MultisigRecord) -> some View {
         VStack(alignment: .leading, spacing: BrambleSpace.sm) {
-            Text("Removing stops local tracking only. It never changes the on-chain account.")
+            Text("Removing deletes its history and any viewing key from this wallet. The on-chain account stays.")
                 .brambleText(BrambleTypeScale.caption).foregroundStyle(skin.muted)
             PillButton("Stop watching", kind: .ghost) { confirmingRemove = true }
         }

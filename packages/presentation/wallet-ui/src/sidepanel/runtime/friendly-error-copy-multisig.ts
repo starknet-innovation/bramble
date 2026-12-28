@@ -182,6 +182,20 @@ export const MULTISIG_ERROR_COPY: readonly (readonly [string, string])[] = [
     "Press again to delete this multisig's history.",
   ],
   ["confirm removal of an undeployed argent multisig", UNDEPLOYED_REMOVAL_PROMPT],
+  // The viewing key can't be derived again, and one press removes everything
+  // named here.
+  [
+    "confirm removal of an argent multisig and its strk20 viewing key",
+    "Removing this multisig deletes its viewing key. If no co-owner has the key, its private balance can't be recovered. Press again to remove it.",
+  ],
+  [
+    "confirm removal of an argent multisig, its strk20 viewing key and terminal history",
+    "Removing this multisig deletes its viewing key and history. If no co-owner has the key, its private balance can't be recovered. Press again to remove it.",
+  ],
+  [
+    "confirm removal of an undeployed argent multisig and its strk20 viewing key",
+    "This multisig isn't deployed. Removing it deletes its viewing key and the setup needed to deploy it. If no co-owner has the key, its private balance can't be recovered. Press again to remove it.",
+  ],
 
   // Co-signer coordination over the relay. The fallback is always the same:
   // copy the package and send it yourself.

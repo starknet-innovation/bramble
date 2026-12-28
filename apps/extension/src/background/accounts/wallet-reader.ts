@@ -86,6 +86,8 @@ export type WalletStatusReader = Partial<
   ) => Promise<boolean>;
   /** Forgets every key and conflict mark for one multisig. Optional for partial stubs. */
   readonly forgetMultisigStrk20Keys?: (input: MultisigStrk20KeyRemoval) => Promise<boolean>;
+  /** Whether any viewing key is held for one multisig. Optional for partial stubs. */
+  readonly holdsMultisigStrk20Key?: WalletVaultService["holdsMultisigStrk20Key"];
   /** Reports whether the multisig viewing key is held. The key is not returned. */
   readonly multisigStrk20KeyStatus?: (
     input: MultisigStrk20KeyRequest,
@@ -271,6 +273,9 @@ export const createWalletReader = (
     },
     async forgetMultisigStrk20Keys(input) {
       return (await required()).forgetMultisigStrk20Keys(input);
+    },
+    async holdsMultisigStrk20Key(input) {
+      return (await required()).holdsMultisigStrk20Key(input);
     },
     async multisigStrk20KeyStatus(input) {
       return (await required()).multisigStrk20KeyStatus(input);

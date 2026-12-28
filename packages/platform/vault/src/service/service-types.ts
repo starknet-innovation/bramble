@@ -324,6 +324,10 @@ export type WalletVaultService = PqVaultMethods & {
    * A lock before the commit starts leaves them stored.
    */
   readonly forgetMultisigStrk20Keys: (input: MultisigStrk20KeyRemoval) => Promise<boolean>;
+  /** Whether this wallet holds a key for one multisig, whatever the chain or pool. */
+  readonly holdsMultisigStrk20Key: (
+    input: Omit<MultisigStrk20KeyRemoval, "isAuthorized">,
+  ) => Promise<boolean>;
   /** Whether this wallet holds the key. The key itself is not returned. */
   readonly multisigStrk20KeyStatus: (
     input: MultisigStrk20KeyRequest,
