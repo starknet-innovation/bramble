@@ -26,6 +26,8 @@ struct ParticipantPickerView: View {
     let known: [MultisigParticipant]
     /// Returns an error message when the participant cannot be added.
     let select: (MultisigParticipant) -> String?
+    /// Takes back a selection `select` made, when the contact save after it is refused.
+    let unselect: (MultisigParticipant) -> Void
     let close: () -> Void
     @State private var method = Method.publicKey
     @State private var publicKey = ""
@@ -219,6 +221,8 @@ struct ParticipantPickerView: View {
                 )
                 close()
             } catch {
+                // Otherwise the card's keys would join the signers while the screen reports the refusal.
+                unselect(participant)
                 result = describe(error)
             }
         }

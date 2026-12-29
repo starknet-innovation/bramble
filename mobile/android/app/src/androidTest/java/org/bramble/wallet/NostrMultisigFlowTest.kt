@@ -7,6 +7,9 @@ import androidx.compose.ui.test.isEnabled
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.bramble.core.ContactCardParse
+import org.bramble.core.NetworkId
+import org.bramble.core.walletContactCardParse
 import org.bramble.wallet.ui.shortAddress
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -86,8 +89,41 @@ class NostrMultisigFlowTest {
         r.tap("Stop watching")
         r.waitForText("Stop watching this shared account?")
         r.tap("Stop watching")
+        // Never deployed: this record holds the only copy of its setup, so the core asks again.
+        r.waitForText(
+            "This multisig isn't deployed. Removing it deletes the setup needed to deploy it. " +
+                "Press again to remove it.",
+        )
+        r.tap("Stop watching")
         r.waitForText("No shared accounts are saved on this network yet.", TIMEOUT_MS)
         assertEquals("nothing is ever broadcast", 0, node.writes.get())
+    }
+
+    /** A card whose keys differ from the saved contact's is refused, and its key does not stay a signer. */
+    @Test
+    fun aCardWithOtherKeysIsNotAdded() {
+        val card = fixture().getString("cosignerCardMainnet")
+        val r = Robot(rule, name.methodName)
+        r.waitForButton("Create a new wallet")
+        openPublicWalletOn(FixtureNode(deployed = true))
+        r.waitForHome()
+        onMainThread {
+            val bob = (walletContactCardParse(card, NetworkId.MAINNET) as ContactCardParse.Valid).card
+            coordination.saveContact("Bob", bob.address, "0x1234", null)
+        }
+
+        r.tapDescribed("Settings")
+        r.tap("Shared accounts")
+        r.tap("Create a multisig")
+        r.waitForText("1 signer")
+        r.tap("Add participant")
+        r.tap("Wallet card")
+        r.typeSecret("Participant name", "Bob")
+        r.typeSecret("Shared wallet card", card)
+        r.tap("Add full contact")
+        r.waitForText("This contact is saved with different keys. Remove it first if you mean to replace them.")
+        r.tapDescribed("Back to signer setup")
+        r.waitForText("1 signer")
     }
 
     private companion object {

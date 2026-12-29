@@ -189,9 +189,16 @@ class CoordinationStore(
         return record
     }
 
-    /** Removes the shared account [id] from this wallet; the core's error propagates. */
-    suspend fun removeShared(id: String) {
-        work { core.removeMultisig(id) }
+    /**
+     * Removes the shared account [id] from this wallet; the core's error propagates. Without
+     * [confirmed] the core refuses with `MultisigRemovalUnconfirmed` when that would lose an
+     * undeployed setup or stored history; it refuses a pending operation either way.
+     */
+    suspend fun removeShared(
+        id: String,
+        confirmed: Boolean,
+    ) {
+        work { core.removeMultisig(id, confirmed) }
         refresh()
     }
 

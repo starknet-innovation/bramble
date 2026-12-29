@@ -55,6 +55,14 @@ final class SecurityTests: XCTestCase {
         let held = "an earlier private transaction is still unresolved"
         XCTAssertEqual(describe(CoreError.Strk20PriorWriteUnresolved(reason: held)), PrivacyCopy.unlockBody)
         XCTAssertEqual(describe(CoreError.Strk20PriorWriteInFlight(reason: held)), PrivacyCopy.unlockBody)
+        XCTAssertEqual(
+            describe(CoreError.MultisigRemovalUnconfirmed(reason: "confirm removal of an undeployed Argent multisig")),
+            "This multisig isn't deployed. Removing it deletes the setup needed to deploy it. Press again to remove it."
+        )
+        XCTAssertEqual(
+            describe(CoreError.InvalidInput(reason: "Contact keys changed")),
+            "This contact is saved with different keys. Remove it first if you mean to replace them."
+        )
         XCTAssertEqual(BrambleCopy.idleLockMs, 1_800_000)
         XCTAssertEqual(
             Bundle.main.object(forInfoDictionaryKey: "NSFaceIDUsageDescription") as? String,

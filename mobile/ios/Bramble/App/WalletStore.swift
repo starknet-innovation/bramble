@@ -437,7 +437,11 @@ func describe(_ error: Error) -> String {
     case .BiometricInvalidated:
         BrambleCopy.biometricInvalidated.replacingOccurrences(of: "{biometry}", with: BiometricKeychain.name)
 
-    case .InvalidInput(let reason) where reason == "braavos ledger account not found":
+    case .InvalidInput(let reason)
+        where ["braavos ledger account not found", "Contact keys changed"].contains(reason):
+        FriendlyError.message(reason)
+
+    case .MultisigRemovalUnconfirmed(let reason):
         FriendlyError.message(reason)
 
     case .Rpc(let reason) where reason == "braavos ledger account status unavailable":
