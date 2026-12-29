@@ -25,7 +25,7 @@ import {
   REQUIRED_COMPILER_OPTIONS,
   SEMVER,
 } from "./config-standards-policy";
-import { dependencyOverrideFailures } from "./dependency-override-policy";
+import { dependencyOverrideFailures, dependencyPatchFailures } from "./dependency-override-policy";
 import { EXPECTED_RUNTIME_FILES } from "./extension-runtime-files";
 import { vendorPinFailures } from "./vendor-pin-policy";
 import { workflowSecurityFailures } from "./workflow-security-policy";
@@ -68,6 +68,7 @@ if (
     "name",
     "overrides",
     "packageManager",
+    "patchedDependencies",
     "private",
     "scripts",
     "type",
@@ -79,6 +80,7 @@ if (
 }
 
 failures.push(...dependencyOverrideFailures(packageJson["overrides"]));
+failures.push(...(await dependencyPatchFailures(packageJson["patchedDependencies"])));
 
 if (!hasOnlyKeys(tsconfigJson, ["compilerOptions", "include"])) {
   failures.push("tsconfig.json top-level keys must stay explicit");
