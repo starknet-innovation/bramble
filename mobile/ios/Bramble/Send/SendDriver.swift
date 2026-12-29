@@ -7,7 +7,8 @@ import Foundation
 /// Host-side guarantees the core cannot see (mobile/docs/transactions.md §3, "Endpoint binding"):
 /// the first `ChainId` step picks the first endpoint that proves the plan's chain, and every later
 /// step of the plan goes to that same endpoint, with no failover; a write is sent exactly once,
-/// never retried, never redirected.
+/// never retried, never redirected. The reads the plan offers ahead (`readAhead`) are posted beside
+/// its step, to that endpoint only.
 ///
 /// A Ledger account's plan asks for its device (`Device`, `DeviceRetry`): the driver relays each
 /// APDU through `signer` and, after a refusal, asks the person to try again or cancel. A cancel
@@ -79,12 +80,19 @@ actor SendDriver {
         using: (any DeviceSigning) -> Void
     ) async throws -> SendStep {
         var reply = initial
+        var reads: [RpcResponse] = []
         while true {
-            let step = try plan.advance(reply: reply)
+            let step = try plan.advanceWith(reply: reply, reads: reads)
+            reads = []
             switch step {
             case let .rpc(id, body, purpose, isWrite):
                 await onStep(step)
-                reply = await endpoint.exchange(id: id, body: body, purpose: purpose, write: isWrite)
+                if isWrite {
+                    reply = await endpoint.exchange(id: id, body: body, purpose: purpose, write: true)
+                } else {
+                    let ahead = plan.readAhead()
+                    (reply, reads) = await endpoint.read(id: id, body: body, purpose: purpose, ahead: ahead)
+                }
 
             case let .wait(delayMs):
                 try await Task.sleep(for: .milliseconds(Int(delayMs)))
@@ -160,7 +168,7 @@ actor RpcEndpoint {
     /// `bindsChain` marks its chain-id step.
     func exchange(id: UInt64, body: String, bindsChain: Bool, write: Bool) async -> StepReply {
         if endpoint == nil, bindsChain, !write {
-            return await bind(id: id, body: body)
+            return await bind(id: id, body: body, ahead: []).reply
         }
         // A status-only plan (activity refresh) has no ChainId step of its own: prove an
         // endpoint first with a chain probe of the driver's own. Never for a write.
@@ -177,6 +185,39 @@ actor RpcEndpoint {
         }
     }
 
+    /// `exchange` for a read, posting the plan's `ahead` reads beside it to the same endpoint. One
+    /// that failed is left out, so the plan asks for it again. While no endpoint has proved the
+    /// chain they go beside each candidate's chain read, and only the proven one's are used.
+    func read(
+        id: UInt64,
+        body: String,
+        purpose: RpcPurpose,
+        ahead: [RpcRequest]
+    ) async -> (reply: StepReply, reads: [RpcResponse]) {
+        if endpoint == nil, purpose == .chainId { return await bind(id: id, body: body, ahead: ahead) }
+        guard let endpoint else {
+            return (await exchange(id: id, body: body, purpose: purpose, write: false), [])
+        }
+        async let reads = answers(to: ahead, from: endpoint)
+        let reply = await exchange(id: id, body: body, purpose: purpose, write: false)
+        return (reply, await reads)
+    }
+
+    /// The replies to `requests` that `url` gave in full, posted at the same time.
+    private func answers(to requests: [RpcRequest], from url: URL) async -> [RpcResponse] {
+        await withTaskGroup(of: RpcResponse?.self) { group in
+            for request in requests {
+                group.addTask { [transport] in
+                    let body = try? await transport.post(request.body, to: url, write: false)
+                    return body.map { RpcResponse(id: request.id, body: $0) }
+                }
+            }
+            var answers: [RpcResponse] = []
+            for await case let answer? in group { answers.append(answer) }
+            return answers
+        }
+    }
+
     private func probe() async {
         for url in urls {
             guard let text = try? await transport.post(rpcChainIdRequest(id: 0), to: url, write: false),
@@ -187,17 +228,22 @@ actor RpcEndpoint {
     }
 
     /// Picks the first endpoint that proves the chain, as the extension's `selectWriteProvider`.
-    private func bind(id: UInt64, body: String) async -> StepReply {
+    private func bind(
+        id: UInt64,
+        body: String,
+        ahead: [RpcRequest]
+    ) async -> (reply: StepReply, reads: [RpcResponse]) {
         var mismatch: String?
         for url in urls {
+            async let reads = answers(to: ahead, from: url)
             guard let text = try? await transport.post(body, to: url, write: false) else { continue }
             if (try? rpcVerifyChainId(body: text, id: id, network: network)) == true {
                 endpoint = url
-                return .rpc(id: id, body: text, nowMs: now())
+                return (.rpc(id: id, body: text, nowMs: now()), await reads)
             }
             mismatch = mismatch ?? text
         }
-        if let mismatch { return .rpc(id: id, body: mismatch, nowMs: now()) }
-        return .transportFailure(id: id, nowMs: now())
+        if let mismatch { return (.rpc(id: id, body: mismatch, nowMs: now()), []) }
+        return (.transportFailure(id: id, nowMs: now()), [])
     }
 }
