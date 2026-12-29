@@ -1,0 +1,130 @@
+{
+  "mnemonic": "habit hope tip crystal because grunt nation idea electric witness alert like",
+  "password": "parity vault passphrase",
+  "payload": {
+    "accounts": [
+      {
+        "accountContractType": "openzeppelin",
+        "address": "0x208361e3911b1d93a704400b88e7e53a89171fce64dbb48f8479e4f44b398d9",
+        "classHash": "0x1d1777db36cdd06dd62cfde77b1b6ae06412af95d57a13dc40ac77b8a702381",
+        "derivation": {
+          "accountIndex": 0,
+          "addressIndex": 0,
+          "kind": "starknet-bip44"
+        },
+        "id": "SN_MAIN:0x208361e3911b1d93a704400b88e7e53a89171fce64dbb48f8479e4f44b398d9",
+        "networkId": "SN_MAIN",
+        "publicKeyX": "0x426212993d56613e1886a4cbc5b58810570023581c2aab0b423277776b79d2e",
+        "publicKeyY": "0x42168e85622280f636c3a93e92f6d9daff6e49304b1e5676203feba109944d1"
+      },
+      {
+        "accountContractType": "openzeppelin",
+        "address": "0x3fa78c2861131190760b151f3ee110f473940eca3fec8cc423ecc307b5241a3",
+        "classHash": "0x1d1777db36cdd06dd62cfde77b1b6ae06412af95d57a13dc40ac77b8a702381",
+        "derivation": {
+          "accountIndex": 1,
+          "addressIndex": 0,
+          "kind": "starknet-bip44"
+        },
+        "id": "SN_MAIN:0x3fa78c2861131190760b151f3ee110f473940eca3fec8cc423ecc307b5241a3",
+        "networkId": "SN_MAIN",
+        "publicKeyX": "0x7873b5322cbee02f90349e3dea6af8daa6e26dec9b13940b7ab7358617f32bd",
+        "publicKeyY": "0x36fa073772acf24db34409b0eb625722b049d2b6e0349d3f9c5c69a4eb27724"
+      },
+      {
+        "accountContractType": "openzeppelin",
+        "address": "0x38edc72089195878bc5240c9e25fcbb7eeeaea193e900d8830097e00cf3b54c",
+        "classHash": "0x1d1777db36cdd06dd62cfde77b1b6ae06412af95d57a13dc40ac77b8a702381",
+        "derivation": {
+          "accountIndex": 2,
+          "addressIndex": 0,
+          "kind": "starknet-bip44"
+        },
+        "id": "SN_MAIN:0x38edc72089195878bc5240c9e25fcbb7eeeaea193e900d8830097e00cf3b54c",
+        "networkId": "SN_MAIN",
+        "publicKeyX": "0x5c9c7b49024d4323f5397f6ffe428288729d1829b24a8a95c0376cc057c230c",
+        "publicKeyY": "0x7044850bb41dcd255bdf10bd70e292b115a5ee637f0f465448419d17b14f93f"
+      },
+      {
+        "accountContractType": "openzeppelin",
+        "address": "0x4777b46fd92c0aaafa6cb6b795ba325738f0c9cbc1c1aa51bde060e90cec396",
+        "classHash": "0xa60c75061c9650d7f15e11e1bb687917da5bddf23a36eeddee24b2611d6754",
+        "derivation": {
+          "accountIndex": 3,
+          "addressIndex": 0,
+          "kind": "starknet-bip44"
+        },
+        "id": "SN_MAIN:0x4777b46fd92c0aaafa6cb6b795ba325738f0c9cbc1c1aa51bde060e90cec396",
+        "networkId": "SN_MAIN",
+        "publicKeyX": "0x68c3b6ddef032da45b3ac0803a7eaa404ffdc54d7944e6ac70384db8c9ee6e",
+        "publicKeyY": "0x1bb0e5d8d457b80343e6e85f592f4a2904ee711cada3f88279fa9e2ee655f3c"
+      }
+    ],
+    "activeAccountId": "SN_MAIN:0x38edc72089195878bc5240c9e25fcbb7eeeaea193e900d8830097e00cf3b54c",
+    "originGrants": [],
+    "schemaVersion": 15,
+    "signingKeys": [
+      {
+        "accountId": "SN_MAIN:0x208361e3911b1d93a704400b88e7e53a89171fce64dbb48f8479e4f44b398d9",
+        "privateKey": "0x78936b8dc426c649fccf3a9a8022b9795bdcd558dfb83956d66a25ae76992df"
+      },
+      {
+        "accountId": "SN_MAIN:0x3fa78c2861131190760b151f3ee110f473940eca3fec8cc423ecc307b5241a3",
+        "privateKey": "0x677245b98098108c724e9c42272d0ab6361c69d48aceeebdcf4a12ee71e5a6f"
+      },
+      {
+        "accountId": "SN_MAIN:0x38edc72089195878bc5240c9e25fcbb7eeeaea193e900d8830097e00cf3b54c",
+        "privateKey": "0x5e8d6bb32a61397166a157692de0e041f96f3bd889993b226b75a6f7c5425bc"
+      },
+      {
+        "accountId": "SN_MAIN:0x4777b46fd92c0aaafa6cb6b795ba325738f0c9cbc1c1aa51bde060e90cec396",
+        "privateKey": "0x23464b4ed1a96512280a04415f733afc0836ba0cbf36cea390fad38bccad646"
+      }
+    ],
+    "mnemonic": "habit hope tip crystal because grunt nation idea electric witness alert like",
+    "accountSecrets": [],
+    "importedSeeds": [],
+    "shadowAccountScopes": [],
+    "multisigStrk20KeyConflicts": [],
+    "multisigStrk20ViewingKeys": [],
+    "pqSigners": {
+      "SN_MAIN:0x208361e3911b1d93a704400b88e7e53a89171fce64dbb48f8479e4f44b398d9": {
+        "mode": 1,
+        "origin": "upgraded",
+        "publicKey": ["0xcde07f3a818bfdf726701f85dd6f71c1", "0x612c41af4f422707afff6c2328c64e9"],
+        "scheme": 1
+      },
+      "SN_MAIN:0x4777b46fd92c0aaafa6cb6b795ba325738f0c9cbc1c1aa51bde060e90cec396": {
+        "mode": 1,
+        "origin": "created",
+        "publicKey": ["0xab6a81a679a7d90e553058c3e38bfa52", "0xab43b69bb5c0f7152e757e5efcae411e"],
+        "scheme": 1
+      }
+    },
+    "pqPending": {
+      "SN_MAIN:0x3fa78c2861131190760b151f3ee110f473940eca3fec8cc423ecc307b5241a3": {
+        "mode": 1,
+        "publicKey": ["0xcf80e3c8c0452eeb09bbfbb15790ba0a", "0xc394c24ff67b3a12cc6197b9ddc4fa5d"],
+        "scheme": 1,
+        "since": 1765400000000,
+        "transactionHash": "0x5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a01"
+      }
+    },
+    "accountProvenance": {
+      "SN_MAIN:0x4777b46fd92c0aaafa6cb6b795ba325738f0c9cbc1c1aa51bde060e90cec396": "created"
+    }
+  },
+  "scope": "bramble:encrypted-store:bramble:vault",
+  "sealed": {
+    "cipher": "AES-256-GCM",
+    "commit": "5ZQ+4swawlvtlN24Ny4wwA==",
+    "data": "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",
+    "iterations": 600000,
+    "iv": "wKe8ce4+nPlGj311",
+    "kdf": "PBKDF2-SHA-256",
+    "lineage": "9b36b5c07bb4b4d035d8186eac5c737e",
+    "salt": "7XsAMimq7DC7NpRnbTwC9A==",
+    "scope": "bramble:encrypted-store:bramble:vault",
+    "version": 3
+  }
+}
