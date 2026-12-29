@@ -118,7 +118,7 @@ final class TransferBridgeTests: XCTestCase {
         let deploymentUnconfirmed = try XCTUnwrap(failures["deploymentUnconfirmed"])
         XCTAssertEqual(
             SendFailureText.message(SendFailure(code: .deploymentUnconfirmed, hash: "0xabc")),
-            SendCopy.failurePrefix + deploymentUnconfirmed.replacingOccurrences(of: "{hash}", with: "0xabc")
+            deploymentUnconfirmed.replacingOccurrences(of: "{hash}", with: "0xabc")
         )
         XCTAssertEqual(SendFailureText.message(SendFailure(code: .nodeError, hash: nil)), SendCopy.failureDefault)
     }

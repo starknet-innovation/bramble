@@ -82,10 +82,22 @@ object SendFailureText {
             }
 
             else -> {
-                SendCopy.failurePrefix +
-                    reason.replace("{hash}", failure.hash ?: "").replace("{label}", failure.detail ?: "")
+                worded(failure, reason)
             }
         }
+    }
+
+    /**
+     * [reason] with its blanks filled. A write that may be on chain is never called "not sent"
+     * ([mayHaveReachedChain]): its sentence stands alone, as the extension's `outcomeUnknownReason`
+     * leaves it.
+     */
+    private fun worded(
+        failure: SendFailure,
+        reason: String,
+    ): String {
+        val prefix = if (mayHaveReachedChain(failure.code)) "" else SendCopy.failurePrefix
+        return prefix + reason.replace("{hash}", failure.hash ?: "").replace("{label}", failure.detail ?: "")
     }
 
     /** True when a failure with [code] may still have put the write on chain, so its hash is kept. */

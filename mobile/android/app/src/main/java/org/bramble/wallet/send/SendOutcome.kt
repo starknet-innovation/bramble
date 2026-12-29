@@ -272,8 +272,8 @@ internal fun finishLabel(completesDeployment: Boolean): String =
     if (completesDeployment) SendCopy.exitDeployMultisig else SendCopy.back
 
 /**
- * A lost gasless execute: not a failure, so no re-send. The core's sentence with its copy control,
- * then Activity, which settles it, or Back.
+ * A write that may be on chain: not a failure, so no re-send. The sentence with its copy control,
+ * the hash if one is known, then Activity, which settles it, or Back.
  */
 @Composable
 private fun UnknownOutcome(
@@ -290,6 +290,7 @@ private fun UnknownOutcome(
         SendCopy.statusUnknownTitle,
         detail = {
             CopyableMessage(store, message, SendCopy.copyError)
+            model.hash?.let { TransactionHash(store, it) }
         },
     ) {
         PillButton(SendCopy.viewActivity, icon = BrambleIconName.ACTIVITY, onClick = viewActivity)

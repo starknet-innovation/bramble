@@ -58,7 +58,7 @@ final class SendFlowModel {
     private(set) var failureMessage: String?
     /// The tokens the core offers to pay the network fee in, when the review found STRK short.
     private(set) var gaslessOffers: [GaslessOffer] = []
-    /// The failure is an unknown outcome (a gasless execute whose answer was lost): "Status
+    /// The failure is an unknown outcome (a write whose answer was lost or says it may have landed): "Status
     /// unknown", and Activity rather than a re-send.
     private(set) var outcomeUnknown = false
     /// Opened to fund a multisig deployment (`completeTo: "multisig-deploy"`): the receipt finishes
@@ -413,7 +413,7 @@ final class SendFlowModel {
         failureMessage = SendFailureText.message(failure)
         if SendFailureText.mayHaveReachedChain(failure.code) {
             hash = failure.hash ?? hash
-            if nftSend { outcomeUnknown = true }
+            outcomeUnknown = true
         }
         driver = nil
         stage = .failed
