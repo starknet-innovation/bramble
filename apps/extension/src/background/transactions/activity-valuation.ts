@@ -93,7 +93,7 @@ const withPrice = async (
 export const withSubmittedPrice = (log: ActivityLog, deps: ValuationDeps): ActivityLog => ({
   ...log,
   record: async (entry) => log.record(await withPrice(entry, deps)),
-  recordIfAbsent: async (entry) => log.recordIfAbsent(await withPrice(entry, deps)),
+  recordIfAbsent: async (entry, holder) => log.recordIfAbsent(await withPrice(entry, deps), holder),
 });
 
 /**

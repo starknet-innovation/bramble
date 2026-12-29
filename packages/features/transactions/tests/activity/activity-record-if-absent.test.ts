@@ -81,6 +81,19 @@ for (const [name, makeLog] of logs) {
         { accountId: OTHER_ACCOUNT_ID, feePaid: { amount: "0x10", unit: "FRI" }, kind: "transfer" },
       ]);
     });
+
+    test("own-account looks only at the entry's account and network", async () => {
+      const log = makeLog();
+      const other = { accountId: OTHER_ACCOUNT_ID, networkId: "SN_MAIN" } as const;
+      await log.record({ ...other, hash: "0x5ab", kind: "transfer", summary: "Received 1 STRK" });
+      expect(await log.recordIfAbsent(deployRow(ACCOUNT_ID), "own-account")).toBe(true);
+      expect(await log.recordIfAbsent(deployRow(ACCOUNT_ID, "0x05ab"), "own-account")).toBe(false);
+      const rows = await log.list();
+      expect(rows.map((row) => row.accountId).sort()).toEqual([ACCOUNT_ID, OTHER_ACCOUNT_ID]);
+      expect(rows.find((row) => row.accountId === OTHER_ACCOUNT_ID)?.summary).toBe(
+        "Received 1 STRK",
+      );
+    });
   });
 }
 
