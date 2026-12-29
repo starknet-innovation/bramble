@@ -75,6 +75,7 @@ import {
   renderOwnAccountsParity,
 } from "./mobile-parity-own-accounts";
 import { PORTFOLIO_PARITY_FIXTURE_PATH, renderPortfolioParity } from "./mobile-parity-portfolio";
+import { PQ_SIGNING_PARITY_FIXTURE_PATH, renderPqSigningParity } from "./mobile-parity-pq-signing";
 import {
   RELAY_SIGNATURES_PARITY_FIXTURE_PATH,
   renderRelaySignaturesParity,
@@ -316,6 +317,10 @@ console.log(`wrote ${DAPP_PARITY_FIXTURE_PATH}`);
 
 await writeFile(NFTS_PARITY_FIXTURE_PATH, await renderNftsParity());
 console.log(`wrote ${NFTS_PARITY_FIXTURE_PATH}`);
+
+// Post-quantum account signing: the composite signature and the validation floor (P18).
+await writeFile(PQ_SIGNING_PARITY_FIXTURE_PATH, await renderPqSigningParity());
+console.log(`wrote ${PQ_SIGNING_PARITY_FIXTURE_PATH}`);
 
 // So are the privacy fixture and the privacy copy tables.
 await import("./generate-mobile-privacy-vectors");
