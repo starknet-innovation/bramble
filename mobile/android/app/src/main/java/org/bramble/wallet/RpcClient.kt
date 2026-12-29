@@ -156,10 +156,9 @@ class RpcClient(
                 connection.readTimeout = TIMEOUT_MS
                 connection.useCaches = false
                 connection.instanceFollowRedirects = !write
-                connection.doOutput = true
                 connection.setRequestProperty("Content-Type", "application/json")
                 GatewayAnalytics.apply(connection)
-                connection.outputStream.use { it.write(body.toByteArray()) }
+                connection.postOnce(body.toByteArray())
                 val code = connection.responseCode
                 if (code == HTTP_TOO_MANY) status = code
                 if (write && code != HttpURLConnection.HTTP_OK) {
