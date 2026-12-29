@@ -193,6 +193,66 @@ const gatewayAnswer = (code: string, status: number): Answer => ({
   status,
 });
 
+const nodeError = (code: number): Answer => ({
+  body: JSON.stringify({
+    error: { code, message: "A transaction with the same hash already exists in the mempool" },
+    id: 1,
+    jsonrpc: "2.0",
+  }),
+  status: 200,
+});
+
+describe("DUPLICATE_TX (59) on a broadcast says the node already holds the hash", () => {
+  beforeEach(() => resetRpcEndpointCooldownsForTests());
+
+  test("it is outcome-unknown on every broadcast method, and sent once", async () => {
+    for (const method of [
+      "starknet_addInvokeTransaction",
+      "starknet_addDeployAccountTransaction",
+      "starknet_addDeclareTransaction",
+    ]) {
+      resetRpcEndpointCooldownsForTests();
+      let sends = 0;
+      const rejection = await withRpcWrite(
+        [NODE_URL, CUSTOM_URL],
+        CHAIN_ID,
+        (selected) => {
+          sends += 1;
+          return fetchThroughChannel(selected, method);
+        },
+        scriptedProvider(nodeError(59)),
+      ).catch((error: unknown) => error);
+      expect(rejection).toBeInstanceOf(IndeterminateRpcWriteError);
+      expect((rejection as Error).message).toBe(INDETERMINATE_RPC_WRITE_MESSAGE);
+      expect(sends).toBe(1);
+    }
+  });
+
+  test("every other code is still the node's refusal, whatever its text says", async () => {
+    for (const code of [-32_603, 0, 52, 53, 54, 55, 56, 57, 58, 60, 61, 62]) {
+      resetRpcEndpointCooldownsForTests();
+      const rejection = await broadcastFailure(nodeError(code));
+      expect(rejection).not.toBeInstanceOf(IndeterminateRpcWriteError);
+      expect(isTransportRpcError(rejection)).toBe(false);
+    }
+  });
+
+  test("a read answered with 59 stays a semantic error that never fails over", async () => {
+    const seen: string[] = [];
+    const rejection = await withRpcFallback(
+      [NODE_URL, CUSTOM_URL],
+      (provider) => {
+        seen.push(provider.channel.nodeUrl);
+        return fetchThroughChannel(provider, "starknet_getNonce");
+      },
+      scriptedProvider(nodeError(59)),
+    ).catch((error: unknown) => error);
+    expect(rejection).not.toBeInstanceOf(IndeterminateRpcWriteError);
+    expect(isTransportRpcError(rejection)).toBe(false);
+    expect(seen).toEqual([NODE_URL]);
+  });
+});
+
 describe("a gateway's coded refusal of a broadcast is definitely not sent", () => {
   beforeEach(() => resetRpcEndpointCooldownsForTests());
 
