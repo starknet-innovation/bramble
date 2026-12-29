@@ -101,6 +101,7 @@
     "starknet": "10.8.0"
   },
   "overrides": {
+    "domutils": "4.1.0",
     "happy-dom": "21.0.4",
     "moment": "2.31.0",
     "parse5": "8.1.1",
@@ -112,5 +113,8 @@
     "vite": "8.3.7",
     "ws": "8.23.0",
     "zod": "4.6.6"
+  },
+  "patchedDependencies": {
+    "domutils@4.1.0": "patches/domutils@4.1.0.patch"
   }
 }
