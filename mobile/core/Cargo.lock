@@ -216,8 +216,8 @@ dependencies = [
 
 [[package]]
 name = "bramble-core"
-version = "0.22.0"
-source = "git+https://github.com/starknet-innovation/wallet-core?tag=v0.22.0#1a3999f1a614800336336953665da105e64de31d"
+version = "0.23.0"
+source = "git+https://github.com/starknet-innovation/wallet-core?tag=v0.23.0#f2c48573e4469fcff3d54066eff69276280f155f"
 dependencies = [
  "bip39",
  "serde",
@@ -1019,9 +1019,9 @@ dependencies = [
 
 [[package]]
 name = "krusty-kms"
-version = "4.2.0"
+version = "4.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ef4d64974f70d154adc2a941092fd795ef37822960cc84bf9eb3ace120b4e7f9"
+checksum = "ce0d6c460620ab4fe15313d62f05d7bb5f491b125e3cb3b4eb8d8489d2ec808e"
 dependencies = [
  "aes",
  "base64 0.22.1",
@@ -1060,9 +1060,9 @@ dependencies = [
 
 [[package]]
 name = "krusty-kms-common"
-version = "4.2.0"
+version = "4.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c31f0a4fd8830ab60cf0c783b349f845f1f8f752b145a066c84bf3fed21d9abd"
+checksum = "627fb45d313c3386e95807b08dc60958b6c91d69738c0ebf62d0aa952e072704"
 dependencies = [
  "hex",
  "serde",
@@ -1863,8 +1863,8 @@ dependencies = [
 
 [[package]]
 name = "starknet-wallet-core"
-version = "0.22.0"
-source = "git+https://github.com/starknet-innovation/wallet-core?tag=v0.22.0#1a3999f1a614800336336953665da105e64de31d"
+version = "0.23.0"
+source = "git+https://github.com/starknet-innovation/wallet-core?tag=v0.23.0#f2c48573e4469fcff3d54066eff69276280f155f"
 dependencies = [
  "aes-gcm",
  "base64 0.22.1",
