@@ -22,7 +22,7 @@ suspend fun WalletStore.switchNetwork(next: NetworkId) {
 
 /** Sends an open page `accountsChanged` when what it sees changed; nothing when no browser ran. */
 fun WalletStore.refreshPageAccounts() {
-    browserRequests?.page?.refresh(network.value)
+    browserRequests?.multisig?.walletChanged(network.value)
 }
 
 /** Reflects the account already selected by a dapp switch approval. */

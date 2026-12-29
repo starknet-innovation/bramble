@@ -5,6 +5,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import org.bramble.core.ActivityContact
+import org.bramble.core.MultisigRecord
 import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
 import org.bramble.core.TrackedToken
@@ -30,6 +31,16 @@ fun WalletStore.collectNetworkInfo(): NetworkInfo = endpointNetwork(network.coll
 /** [WalletStore.accounts] as last read; recomposes when the core's account state changes. */
 @Composable
 fun WalletStore.collectAccounts(): AccountsSnapshot = accounts.collectAsState().value
+
+/** The multisigs of the network on screen: just after a switch the list can still hold the last network's. */
+@Composable
+fun WalletStore.collectNetworkMultisigs(): List<MultisigRecord> {
+    val shown by network.collectAsState()
+    return coordination.multisigs
+        .collectAsState()
+        .value
+        .filter { it.network == shown }
+}
 
 /** [PortfolioStore.tracked], recomposing on a scope change and on Show or Add (its preferences revision). */
 @Composable

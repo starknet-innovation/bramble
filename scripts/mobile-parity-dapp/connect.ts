@@ -10,14 +10,17 @@
  * Each case fixes the wallet's state, sends one or two page requests, and, for a request held
  * for the person, takes a decision on the card. Written: the state as the core reads it (grants,
  * active account, lock, block, active chain id), each request's page answer (`pending` while
- * held), the decision's outcome for the panel, and the grant the decision wrote.
+ * held), the decision's outcome for the panel, and the grant the decision wrote. A decided
+ * `wallet_switchStarknetChain` card (audit A10) also writes `after`: the active account and the
+ * chain id the page reads once it applied, and the cards then waiting (a switch that lands outside
+ * the site's grant queues the reconnect prompt).
  */
 import type { Json } from "@bramble/core/json";
 import { createOriginGuard } from "@bramble/permissions/blocklist";
 import { createPreferencesStore, type WalletPreferencesStore } from "@bramble/settings/preferences";
 import { createMemoryStore } from "@bramble/store/kv";
 import type { OriginGrantInput } from "@bramble/vault/service";
-import type { AccountRef } from "@bramble/wallet-model/accounts";
+import type { AccountRef, DerivedAccountRef } from "@bramble/wallet-model/accounts";
 import { STARKNET_NETWORKS, type StarknetNetworkId } from "@bramble/wallet-model/networks";
 import {
   type ProviderMethod,
@@ -53,6 +56,8 @@ type State = {
   readonly granted?: readonly string[];
   /** Which account is active: the first (granted) or the second. */
   readonly active?: "first" | "second";
+  /** The vault also holds {@link mainnetAccount}, and the site's grant names it. */
+  readonly mainnet?: boolean;
 };
 
 export type Ask = { readonly method: ProviderMethod; readonly params?: Json };
@@ -77,6 +82,14 @@ export const ask = (method: ProviderMethod, params?: Json): Ask =>
   params === undefined ? { method } : { method, params };
 const accounts = ask("wallet_requestAccounts");
 const silent = ask("wallet_requestAccounts", { silent_mode: true });
+const switchTo = (chainId: string) => ask("wallet_switchStarknetChain", { chainId });
+const toMainnet = switchTo(STARKNET_NETWORKS.SN_MAIN.chainId);
+/** The first account's mainnet twin, as the vault derives it on a first switch there. */
+const mainnetAccount: DerivedAccountRef = {
+  ...account,
+  id: "SN_MAIN:0xabcabcdef",
+  networkId: "SN_MAIN",
+};
 const READS: readonly Ask[] = [
   ask("wallet_getPermissions"),
   ask("wallet_requestChainId"),
@@ -98,7 +111,12 @@ const STATES: readonly (readonly [string, State])[] = [
 
 const CASES: readonly Case[] = [
   ...STATES.flatMap(([label, state]) =>
-    [...READS, accounts, ask("mc_requestAccounts")].map((one) => ({
+    [
+      ...READS,
+      accounts,
+      ask("mc_requestAccounts"),
+      switchTo(STARKNET_NETWORKS.SN_SEPOLIA.chainId),
+    ].map((one) => ({
       asks: [one],
       name: `${one.method}${one.params ? ` ${JSON.stringify(one.params)}` : ""}, ${label}`,
       state,
@@ -157,6 +175,29 @@ const CASES: readonly Case[] = [
     decision: { decide: "approve" },
     name: "approve grants the active account beside the one already granted",
     state: { active: "second" },
+  },
+  {
+    asks: [switchTo("0x1")],
+    name: "switch to a chain the wallet does not have",
+    state: {},
+  },
+  {
+    asks: [toMainnet],
+    decision: { decide: "approve", echo: "none" },
+    name: "approve a switch to a network the site holds no account on",
+    state: {},
+  },
+  {
+    asks: [toMainnet],
+    decision: { decide: "approve", echo: "none" },
+    name: "approve a switch to a network the site holds an account on",
+    state: { mainnet: true },
+  },
+  {
+    asks: [toMainnet],
+    decision: { decide: "deny", echo: "none" },
+    name: "deny a switch to another network",
+    state: {},
   },
 ];
 
@@ -243,10 +284,13 @@ const runCase = async ({ asks, decision, name, state }: Case) => {
   let blocked = state.blocked === true;
   let active = state.active === "second" ? secondAccount : account;
   const initial = active;
-  const grantedIds = state.granted ?? [account.id];
+  const grantedIds = state.granted ?? [account.id, ...(state.mainnet ? [mainnetAccount.id] : [])];
   const grants: OriginGrantInput[] = [];
+  // Read on every vault read, so the mainnet account a switch derives joins the vault.
+  const vaultAccounts: DerivedAccountRef[] = [account, secondAccount];
+  if (state.mainnet) vaultAccounts.push(mainnetAccount);
   const { handler, session } = await createBackground({
-    accounts: [account, secondAccount],
+    accounts: vaultAccounts,
     active: () => active,
     blocked: () => blocked,
     grantedIds,
@@ -257,17 +301,31 @@ const runCase = async ({ asks, decision, name, state }: Case) => {
     // validates the origin, but the handler has already checked both before it calls here
     // (the session's authorization, and `grantedOrigin` is a valid https origin in every case),
     // and the stub never wrote anything this block records, so no recorded outcome changes.
+    // A network switch selects (or, with none there, derives) an account as the vault service
+    // does; the stub's own answers would leave the active account on Sepolia.
     wallet: (stub) => ({
       ...stub,
       async grantOrigin(input: OriginGrantInput) {
         grants.push(input);
         return [input.accountId === secondAccount.id ? secondAccount : account];
       },
+      async setActiveAccount({ accountId }: { readonly accountId: string }) {
+        // The vault refuses an id it does not hold (`findVaultAccount`); so does the generator.
+        const found = vaultAccounts.find(({ id }) => id === accountId);
+        if (!found) throw new Error(`no vault account ${accountId}`);
+        active = found;
+        return active;
+      },
+      async ensureNetworkAccount() {
+        if (!vaultAccounts.includes(mainnetAccount)) vaultAccounts.push(mainnetAccount);
+        active = mainnetAccount;
+        return active;
+      },
     }),
   });
   const { answers, held } = await askPage(handler, asks);
 
-  let decided: unknown = null;
+  let decided: Record<string, unknown> | null = null;
   if (decision) {
     const listed = (await handler({ type: "wallet.pendingApprovals" }, extensionSender)) as {
       readonly pending: readonly { readonly id: string; readonly kind: string }[];
@@ -297,6 +355,20 @@ const runCase = async ({ asks, decision, name, state }: Case) => {
       reply: "error" in reply ? { error: reply["error"] } : { ok: reply["ok"] },
     };
     await flushHeld();
+    if (card?.kind === "switch-chain") {
+      const waiting = (await handler({ type: "wallet.pendingApprovals" }, extensionSender)) as {
+        readonly pending: readonly { readonly kind: string }[];
+      };
+      const read = await askPage(handler, [ask("wallet_requestChainId")]);
+      decided = {
+        ...decided,
+        after: {
+          activeAccountId: active.id,
+          chainId: read.answers[0],
+          pending: waiting.pending.map(({ kind }) => kind),
+        },
+      };
+    }
   }
   await Promise.race([Promise.all(held), flushHeld()]);
 

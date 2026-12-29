@@ -72,7 +72,6 @@ internal object MultisigTxText {
     const val CHANGE_READY = "Signer change ready for multisig review"
     const val FAILURE_DEFAULT = SendCopy.failureDefault
     private const val FEE_REFUSED = MultisigCopy.staleFeeRefused
-    private const val MAY_HAVE_BEEN_SENT = MultisigCopy.staleMayHaveBeenSent
 
     fun signatureCount(intent: MultisigIntent): String = "${intent.signedPublicKeys.size} of ${intent.threshold}"
 
@@ -184,10 +183,10 @@ internal object MultisigTxText {
             MultisigTxFailure.HASH_MISMATCH -> SendCopy.failureHashMismatch
             MultisigTxFailure.SUBMISSION_INDETERMINATE -> SendCopy.failureIndeterminate
             MultisigTxFailure.FEE_EXPIRED -> FEE_REFUSED
-            MultisigTxFailure.ALREADY_SENT -> "This transaction was already sent."
-            MultisigTxFailure.RESEND_UNCONFIRMED -> "$MAY_HAVE_BEEN_SENT Press again to send it anyway."
-            MultisigTxFailure.NOT_STORED -> "This transaction could not be saved for the signers."
-            MultisigTxFailure.LOCKED -> "The wallet is locked"
+            MultisigTxFailure.ALREADY_SENT -> SendCopy.failureMultisigAlreadySent
+            MultisigTxFailure.RESEND_UNCONFIRMED -> SendCopy.failureMultisigResendUnconfirmed
+            MultisigTxFailure.NOT_STORED -> SendCopy.failureMultisigNotStored
+            MultisigTxFailure.LOCKED -> SendCopy.failureWalletLocked
             MultisigTxFailure.NODE_ERROR, MultisigTxFailure.BOUNDS_OUT_OF_RANGE -> SendCopy.failureDefault
         }
 }

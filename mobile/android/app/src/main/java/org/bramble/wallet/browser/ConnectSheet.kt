@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalBottomSheetProperties
@@ -41,6 +42,7 @@ import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.select
 import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectNetworkMultisigs
 import org.bramble.wallet.ui.wallet.AccountRow
 import org.bramble.wallet.visible
 
@@ -51,13 +53,16 @@ private const val ARM_DELAY_MS = 500L
  * The connection card (the extension's `approval-connect-card.ts`), as iOS `ConnectSheet`: the
  * site, its warnings, the account it would see, and Cancel before Connect. The core shares the
  * active account, so choosing another account switches to it first. A blocked site can only be
- * cancelled; only a decision closes the sheet. [decide] gets the approved account's id, or null;
- * [leave] cancels and closes the browser, so a site that keeps asking cannot hold the person here.
+ * cancelled; only a decision closes the sheet. [decide] gets the approved account's id (echoed as
+ * `reviewed_account_id`), or null; [leave] cancels and closes the browser, so a site that keeps
+ * asking cannot hold the person here. With a multisig presented, the card shows it and Connect
+ * shares it; while the saved choice cannot be opened, Connect waits until the person picks one.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun ConnectSheet(
     store: WalletStore,
+    sink: DappRequestSink,
     card: DappRequestSink.Card,
     leave: () -> Unit,
     decide: (String?) -> Unit,
@@ -68,7 +73,7 @@ internal fun ConnectSheet(
         delay(ARM_DELAY_MS)
         armed = true
     }
-    val active = store.collectAccounts().active
+    val shared = sharedAccountId(store, sink)
     val busy by store.busy.collectAsState()
     ModalBottomSheet(
         onDismissRequest = { /* Only Cancel or Connect closes it. */ },
@@ -97,14 +102,56 @@ internal fun ConnectSheet(
                 style = textStyle(BrambleTypeScale.body, BrambleWeight.semibold, mono = true),
             )
             card.warnings.forEach { StatusLine(it, if (card.blocked) StatusTone.DANGER else StatusTone.MUTED) }
-            AccountChoices(store)
+            PresentedAccountPicker(store, sink)
+            PresentedAccount(store, sink)
             StatusLine(DappCopy.connectShares)
             StatusLine(DappCopy.connectNoFee)
-            Decisions(connectable = armed && !card.blocked && active != null && !busy, leave = leave) { connect ->
-                decide(if (connect) active?.id else null)
+            Decisions(connectable = armed && !card.blocked && shared != null && !busy, leave = leave) { connect ->
+                decide(if (connect) shared else null)
             }
         }
     }
+}
+
+/**
+ * The account the card shows: a spinner while the presented multisig loads, the presented
+ * multisig's address, else this network's accounts to choose from.
+ */
+@Composable
+private fun PresentedAccount(
+    store: WalletStore,
+    sink: DappRequestSink,
+) {
+    val multisigs = store.collectNetworkMultisigs()
+    val presented = sink.multisig.presented
+    val multisig = presented.presentedMultisig(multisigs)
+    when {
+        presented.multisigLoading(
+            multisigs,
+            store.network.collectAsState().value,
+        ) -> CircularProgressIndicator(color = LocalSkin.current.muted)
+
+        multisig != null -> DappAddress(multisig.address)
+
+        else -> AccountChoices(store)
+    }
+}
+
+/**
+ * The account Connect shares and echoes as `reviewed_account_id`: the presented multisig, else the
+ * active account; none while the saved choice cannot be opened.
+ */
+@Composable
+private fun sharedAccountId(
+    store: WalletStore,
+    sink: DappRequestSink,
+): String? {
+    val presented = sink.multisig.presented
+    val multisigs = store.collectNetworkMultisigs()
+    val network by store.network.collectAsState()
+    val active = store.collectAccounts().active
+    if (presented == DappPresented.Unreadable || presented.multisigLoading(multisigs, network)) return null
+    return presented.presentedMultisig(multisigs)?.id ?: active?.id
 }
 
 /** The accounts on this network; choosing one makes it active, the one the core shares. */

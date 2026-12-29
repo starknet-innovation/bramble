@@ -32,13 +32,21 @@ const GASLESS_COPY: readonly (readonly [string, string])[] = [
   ["deployFailed", reviewFeeMessages.en["cost.deploy.failed"]],
 ];
 
-// Failure reasons wallet-core v0.14–v0.16 added codes for, read from the extension's sources.
+// Failure reasons wallet-core added codes for, read from the extension's sources.
 const CORE_FAILURE_COPY: readonly (readonly [string, string])[] = [
   ["failureDeploymentInProgress", DEPLOYMENT_IN_PROGRESS],
   [
     "failureMultisigAuthorityChanged",
     friendly("this multisig changed since this request was reviewed."),
   ],
+  // `MultisigTxFailure`'s own outcomes: the multisig table's words, and the locked wallet's.
+  ["failureMultisigAlreadySent", friendly("argent multisig intent was already sent")],
+  [
+    "failureMultisigResendUnconfirmed",
+    friendly("confirm resending calls an earlier argent multisig intent may have sent"),
+  ],
+  ["failureMultisigNotStored", friendly("this transaction could not be saved for the signers.")],
+  ["failureWalletLocked", friendly("wallet locked")],
 ];
 
 type Json = Record<string, unknown>;

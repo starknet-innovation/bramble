@@ -28,6 +28,9 @@ internal class MultisigNode(
 
     @Volatile var nonce = "0x5"
 
+    /** The threshold the chain reports; changing it moves the signers away from any intent. */
+    @Volatile var threshold = config.getInt("threshold")
+
     @Volatile var landed = false
 
     /** The node refuses the next writes' signed fee, as a sequencer does once gas prices rose. */
@@ -113,7 +116,7 @@ internal class MultisigNode(
 
     private fun callResult(selector: String): JSONArray =
         if (selector.startsWith("0x1753")) {
-            JSONArray(listOf("0x" + config.getInt("threshold").toString(16)))
+            JSONArray(listOf("0x" + threshold.toString(16)))
         } else {
             JSONArray(listOf("0x" + guids.size.toString(16)) + guids)
         }
