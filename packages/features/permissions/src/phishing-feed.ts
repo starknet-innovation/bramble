@@ -58,7 +58,7 @@ const systemClock = (): number => Date.now();
 export const DEFAULT_PHISHING_FEED_URL =
   "https://raw.githubusercontent.com/MetaMask/eth-phishing-detect/main/src/config.json";
 
-// Refresh cadence: refetch only when the cache is older than this. The MV3
+// Refresh cadence: refetch only when the list in use is older than this. The MV3
 // worker warms the feed on startup, so in practice the list refreshes on the
 // first wake after the TTL lapses.
 const DEFAULT_TTL_MS = 6 * 60 * 60 * 1000;
@@ -159,10 +159,12 @@ export const parsePhishingFeed = (body: unknown): readonly string[] | null => {
 
 /**
  * Creates the storage-backed phishing feed. On {@link PhishingFeed.refresh} it
- * loads the last cached list into memory, then refetches only when the cache is
- * stale (or absent); a failed or malformed fetch keeps the cached snapshot so
- * the domain set never regresses on a transient outage. The clock and fetch are
- * injected; the background wires the real ones.
+ * loads the last cached list into memory unless the list in use is newer, then
+ * refetches only when the list in use is past its TTL, dated after the clock, or
+ * absent; a failed or malformed fetch keeps the snapshot so the domain set never
+ * regresses on a transient outage. A fresh list whose cache write failed is
+ * written again instead. The clock and fetch are injected; the background wires
+ * the real ones.
  */
 export const createPhishingFeed = ({
   fetch,
@@ -213,6 +215,22 @@ export const createPhishingFeed = ({
     }
   };
 
+  // A list dated after the clock (it moved back) has no known age, so it is not
+  // fresh.
+  const isFresh = (at: number | null, currentTime: number): at is number =>
+    at !== null && at <= currentTime && currentTime - at < ttlMs;
+
+  // Persisting is best effort (the list is live either way) but a failure is
+  // recorded, not swallowed.
+  const persist = async (domains: readonly string[], fetchedAt: number): Promise<void> => {
+    try {
+      await writePhishingCache(store, { domains, fetchedAt, source });
+      writeFailed = false;
+    } catch {
+      writeFailed = true;
+    }
+  };
+
   return {
     blockedDomains: () => snapshot,
     cacheWriteFailed: () => writeFailed,
@@ -220,31 +238,30 @@ export const createPhishingFeed = ({
     async refresh() {
       const currentTime = now();
       const cache = await readPhishingCache(store, source, currentTime);
-      if (cache) {
+      // A failed write leaves an older list in the cache: it must not replace the
+      // one in use.
+      const promoted = cache !== null && (loadedAt === null || cache.fetchedAt >= loadedAt);
+      if (promoted) {
         // Promote the last good list into memory before any network work, so a
         // slow or failing fetch still leaves the cached protection in place.
         setSnapshot(cache.domains, cache.fetchedAt);
       }
-      if (cache && currentTime - cache.fetchedAt < ttlMs) {
+      if (isFresh(loadedAt, currentTime)) {
+        if (writeFailed && !promoted) {
+          await persist([...snapshot], loadedAt);
+        }
         return snapshot;
       }
       const fetched = await fetchDomains();
       if (fetched === null) {
-        // Unreachable or malformed: keep the cached snapshot (or the empty set,
+        // Unreachable or malformed: keep the snapshot (or the empty set,
         // with the bundled baseline list still enforced by isBlockedOrigin).
         failures += 1;
         return snapshot;
       }
       failures = 0;
       const fetchedAt = now();
-      // Persisting is best effort for this refresh (the fetched list is live
-      // either way) but the failure is recorded, not swallowed.
-      try {
-        await writePhishingCache(store, { domains: fetched, fetchedAt, source });
-        writeFailed = false;
-      } catch {
-        writeFailed = true;
-      }
+      await persist(fetched, fetchedAt);
       return setSnapshot(fetched, fetchedAt);
     },
   };
