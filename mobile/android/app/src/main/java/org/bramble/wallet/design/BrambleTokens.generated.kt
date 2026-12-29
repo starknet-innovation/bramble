@@ -257,7 +257,7 @@ object BrambleToast {
 }
 
 /** Every stroke icon in `ui-kit/src/components/icons.ts`, bound to its vector drawable. */
-enum class BrambleIconName(@DrawableRes val drawable: Int) {
+enum class BrambleIconName(@param:DrawableRes val drawable: Int) {
     ACTIVITY(R.drawable.ic_activity),
     ALERT(R.drawable.ic_alert),
     ARROW_DOWN(R.drawable.ic_arrow_down),

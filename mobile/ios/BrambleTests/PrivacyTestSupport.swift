@@ -20,6 +20,9 @@ func privacyFixture(_ part: String, rows: [String]) throws -> [String: Any] {
 
 func mainnet() throws -> NetworkInfo { try XCTUnwrap(supportedNetworks().first { $0.network == .mainnet }) }
 
+/// A fresh wallet's tracked tokens on Mainnet: the bundled ones.
+func mainnetTracked() -> [TokenConfig] { TokenPreferences(persisted: nil).tracked(network: .mainnet).map(\.token) }
+
 /// The Mainnet record `unlockedCore()` ensured: the account the privacy fixture's reads belong to.
 func mainnetAccountId(_ core: WalletCore) throws -> String {
     try XCTUnwrap(try core.ensureNetworkAccount(network: .mainnet)).id

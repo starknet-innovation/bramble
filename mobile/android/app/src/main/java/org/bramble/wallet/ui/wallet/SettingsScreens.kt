@@ -48,6 +48,8 @@ import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.hasRecoveryPhrase
 import org.bramble.wallet.privacy.PrivacyCopy
 import org.bramble.wallet.privacy.PrivacyWrites
+import org.bramble.wallet.privacy.ShadowAccounts
+import org.bramble.wallet.privacy.shadowScopes
 import org.bramble.wallet.securityCopy
 import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.setTheme
@@ -65,6 +67,8 @@ fun SettingsHubScreen(
 ) {
     val skin = LocalSkin.current
     val info = remember { coreInfo() }
+    // An in-memory vault read on each composition, so a scope recorded since shows the row.
+    val shadowAccountsShown = ShadowAccounts.shown(store.shadowScopes(), PrivacyWrites.anyWrite)
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
         Text("Settings", color = skin.text, style = textStyle(BrambleTypeScale.title, BrambleWeight.bold))
         Eyebrow("Accounts & networks")
@@ -89,6 +93,10 @@ fun SettingsHubScreen(
             MenuRow(BrambleIconName.LINK, DappCopy.sitesTitle) { open(Flow.CONNECTED_SITES) }
             MenuDivider()
             MenuRow(BrambleIconName.COINS, AllowanceCopy.settingsRow) { open(Flow.ALLOWANCES) }
+            if (shadowAccountsShown) {
+                MenuDivider()
+                MenuRow(BrambleIconName.SHIELD, DappCopy.shadowAccountsTitle) { open(Flow.SHADOW_ACCOUNTS) }
+            }
         }
         Eyebrow("Preferences")
         MenuGroup {

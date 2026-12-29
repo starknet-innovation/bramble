@@ -26,6 +26,7 @@ already exists.
 
 | Package | Override | Why it is temporary | Drop when |
 | --- | --- | --- | --- |
+| `domutils` | `4.1.0` | `web-ext` → `addons-linter` → `cheerio` asks for `^3.2.2`, inside [GHSA-42h4-gpjh-8xhf](https://github.com/advisories/GHSA-42h4-gpjh-8xhf) and [GHSA-67qx-9g9r-35qr](https://github.com/advisories/GHSA-67qx-9g9r-35qr) (both `<= 4.0.2`), and no 3.x release has the fix. 4.x no longer re-exports `domhandler`'s type guards, which `cheerio-select` and `css-select` call, so `patches/domutils@4.1.0.patch` adds that one line back. Without it `bun run check:firefox` crashes. | `addons-linter` takes a `cheerio` that asks for a patched `domutils`. Then delete the override, the patch, its `patchedDependencies` entry and its row in `scripts/dependency-override-policy.ts`. |
 | `undici` | `7.30.1` | `wrangler`'s `miniflare` pins `undici` exactly at 7.29.1, inside [GHSA-xjj6-f33q-929c](https://github.com/advisories/GHSA-xjj6-f33q-929c) (`>= 7.18.0, < 7.30.1`). 7.30.1 is the first patched 7.x release. One root pin also replaces the already-patched `undici@8.12.2` that `jsdom` requests (`^8.10.2`); 8.x would move `miniflare` off the 7.x line. | A `miniflare` release no longer pins `undici` 7.29.1. Then delete the override from `package.json` and `scripts/check-config-standards.ts`. |
 
 ## Removed

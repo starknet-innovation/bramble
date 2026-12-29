@@ -14,6 +14,8 @@ final class Strk20ActivationTests: XCTestCase {
         registered: @escaping () async -> Void = { /* Not observed. */ }
     ) throws -> Strk20Activation {
         let core = try unlockedCore()
+        // The core enforces the STRK20 capabilities itself: turn every write on, as the DEBUG switch does.
+        try core.debugSetPrivacyCapabilities(capabilities: PrivacyWrites.all)
         let account = try XCTUnwrap(try core.ensureNetworkAccount(network: .mainnet))
         let fixture = FixturePrivacyTransport(scenario: "unregistered")
         let rpc: RpcTransport = accepting ? AcceptingNode(base: fixture, core: core, accountId: account.id) : fixture

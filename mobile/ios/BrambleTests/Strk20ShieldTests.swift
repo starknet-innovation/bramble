@@ -8,6 +8,8 @@ import XCTest
 final class Strk20ShieldTests: XCTestCase {
     private func shield(scenario: String) throws -> Strk20Shield {
         let core = try unlockedCore()
+        // The core enforces the STRK20 capabilities itself: turn every write on, as the DEBUG switch does.
+        try core.debugSetPrivacyCapabilities(capabilities: PrivacyWrites.all)
         let account = try XCTUnwrap(try core.ensureNetworkAccount(network: .mainnet))
         let network = try mainnet()
         let fixture = FixturePrivacyTransport(scenario: scenario)

@@ -2,6 +2,7 @@ package org.bramble.wallet
 
 import org.bramble.core.CoreException
 import org.bramble.wallet.design.BrambleCopy
+import org.bramble.wallet.privacy.PrivacyCopy
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -17,6 +18,10 @@ class ErrorTextTest {
         assertEquals("Invalid recovery phrase", describe(CoreException.InvalidInput("invalid recovery phrase")) { it })
         assertEquals("A wallet already exists on this device", describe(CoreException.WalletExists()))
         assertEquals("The wallet is locked", describe(CoreException.Locked()))
+        // An earlier private write, whether unlock can clear it or not, reads the pause line.
+        val held = "an earlier private transaction is still unresolved"
+        assertEquals(PrivacyCopy.unlockBody, describe(CoreException.Strk20PriorWriteUnresolved(held)))
+        assertEquals(PrivacyCopy.unlockBody, describe(CoreException.Strk20PriorWriteInFlight(held)))
         val generic = "Something went wrong. Try again."
         assertEquals(generic, describe(CoreException.NoWallet()))
         assertEquals(generic, describe(CoreException.Storage("remove vault")))

@@ -211,7 +211,7 @@ private fun FlowScreen(
         }
 
         Flow.MANAGE_ACCOUNTS, Flow.NETWORK, Flow.APPEARANCE, Flow.SECURITY,
-        Flow.REVEAL, Flow.REMOVE, Flow.PRIVACY_UNLOCK, Flow.CONNECTED_SITES,
+        Flow.REVEAL, Flow.REMOVE, Flow.PRIVACY_UNLOCK, Flow.CONNECTED_SITES, Flow.SHADOW_ACCOUNTS,
         -> {
             SettingsFlowScreen(flow, store, pop)
         }

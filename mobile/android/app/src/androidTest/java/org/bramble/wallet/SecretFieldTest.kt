@@ -46,7 +46,23 @@ class SecretFieldTest {
     ): SecretEditText =
         SecretEditText(InstrumentationRegistry.getInstrumentation().targetContext).apply { configure(kind, action) }
 
-    private fun editorInfo(edit: SecretEditText): EditorInfo = EditorInfo().also { edit.onCreateInputConnection(it) }
+    /**
+     * What [edit] hands the IME. Android 17's TextView adds
+     * TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED to every editor, number fields too, whatever
+     * the app sets: an accessibility hint that reports a picked conversion candidate. It turns no
+     * suggestions on, so by default ([ignoreSuggestionSelected]) it alone is cleared from
+     * `inputType`; any other added flag still fails the exact matches.
+     */
+    private fun editorInfo(
+        edit: SecretEditText,
+        ignoreSuggestionSelected: Boolean = true,
+    ): EditorInfo =
+        EditorInfo().also { info ->
+            edit.onCreateInputConnection(info)
+            if (ignoreSuggestionSelected) {
+                info.inputType = info.inputType and InputType.TYPE_TEXT_FLAG_ENABLE_TEXT_SUGGESTION_SELECTED.inv()
+            }
+        }
 
     @Test
     fun releaseWipesWithoutAnEdit() {

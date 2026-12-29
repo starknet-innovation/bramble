@@ -4,6 +4,7 @@ import org.bramble.core.CoreException
 import org.bramble.core.redactEndpoints
 import org.bramble.wallet.design.BrambleCopy
 import org.bramble.wallet.errors.friendlyError
+import org.bramble.wallet.privacy.PrivacyCopy
 import java.util.Locale
 
 /**
@@ -23,6 +24,7 @@ fun describe(
         is CoreException.BiometricInvalidated -> securityCopy(BrambleCopy.biometricInvalidated)
         is CoreException.InvalidInput -> invalidInputError(error.reason, redact)
         is CoreException.Rpc -> ledgerAccountError(error.reason) ?: GENERIC_STORE_ERROR
+        is CoreException.Strk20PriorWriteUnresolved, is CoreException.Strk20PriorWriteInFlight -> PrivacyCopy.unlockBody
         is CoreException.WalletExists -> "A wallet already exists on this device"
         is CoreException.Locked -> "The wallet is locked"
         else -> GENERIC_STORE_ERROR

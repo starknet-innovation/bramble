@@ -55,7 +55,8 @@ final class PrivacyModel {
     /// (Sepolia, or any OHTTP network) settles as `unconfigured` without creating a plan. The read
     /// covers `preferences`' tracked tokens and the curated untracked ones, and tracks a curated
     /// token held privately (`trackPrivatelyHeldTokens`). True when it finished, so the caller
-    /// saves the preferences.
+    /// saves the preferences. `prepare` opens another account's plan instead (a shared account's,
+    /// `prepareMultisigPrivacyRead`); a throw reads as a failed read.
     @discardableResult
     func refresh(
         core: WalletCore,
@@ -64,7 +65,8 @@ final class PrivacyModel {
         preferences: TokenPreferences,
         rpc: RpcTransport,
         transports: (privacy: PrivacyTransport, rpc: RpcTransport)? = nil,
-        quiet: Bool = false
+        quiet: Bool = false,
+        prepare: (() throws -> PrivacyReadPlan)? = nil
     ) async -> Bool {
         // A quiet re-read (the settle poll) keeps the reading on screen and applies only a success,
         // as the extension's settle poll does. It skips while an ordinary read is loading, which
@@ -77,7 +79,8 @@ final class PrivacyModel {
             reading = .unconfigured
             return false
         }
-        guard let prepared = try? core.preparePrivacyRead(accountId: accountId, preferences: preferences) else {
+        let open = prepare ?? { try core.preparePrivacyRead(accountId: accountId, preferences: preferences) }
+        guard let prepared = try? open() else {
             if !quiet { reading = .failed }
             return false
         }

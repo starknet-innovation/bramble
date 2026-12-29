@@ -36,13 +36,20 @@ final class Strk20ProofDriverTests: XCTestCase {
         XCTAssertFalse(Strk20ProofDriver.allowed(try XCTUnwrap(URL(string: gateway + "prover")), gateway: nil))
     }
 
-    func testTheDebugSwitchTurnsOnEveryWrite() {
-        XCTAssertEqual(PrivacyWrites.capabilities(arguments: []), privacyCapabilities())
-        let granted = PrivacyWrites.capabilities(arguments: [PrivacyWrites.argument])
-        XCTAssertEqual(
-            granted,
-            PrivacyCapabilities(canRegister: true, canShield: true, canSendPrivately: true, canUnshield: true)
-        )
+    /// The switch turns every write on in the core itself, so the core's write entries agree with
+    /// the screens; without it the core keeps what it ships.
+    func testTheDebugSwitchTurnsOnEveryWriteInTheCore() throws {
+        func core() throws -> WalletCore {
+            let dir = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+            try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+            return try WalletCore(dataDir: dir.path, clock: DeviceClock())
+        }
+        let plain = try core()
+        try PrivacyWrites.apply(to: plain, arguments: [])
+        XCTAssertEqual(plain.strk20Capabilities(), privacyCapabilities())
+        let switched = try core()
+        try PrivacyWrites.apply(to: switched, arguments: [PrivacyWrites.argument])
+        XCTAssertEqual(switched.strk20Capabilities(), PrivacyWrites.all)
     }
 
     func testAPostOutsideTheGatewayIsNeverSentAndItsBodyIsWiped() async throws {
@@ -178,6 +185,7 @@ final class Strk20ProofDriverTests: XCTestCase {
 
     func testARegistrationIsPreparedOfflineAndQuotedOnTheSameNode() async throws {
         let core = try unlockedCore()
+        try core.debugSetPrivacyCapabilities(capabilities: PrivacyWrites.all)
         let account = try mainnetAccountId(core)
         let fixture = FixturePrivacyTransport(scenario: "unregistered")
         let endpoint = try RpcEndpoint(network: mainnet(), transport: fixture)
@@ -201,6 +209,7 @@ final class Strk20ProofDriverTests: XCTestCase {
 
     func testAnAccountAlreadyRegisteredIsRefusedBeforeProving() async throws {
         let core = try unlockedCore()
+        try core.debugSetPrivacyCapabilities(capabilities: PrivacyWrites.all)
         let fixture = FixturePrivacyTransport(scenario: "registered")
         let driver = try Strk20ProofDriver(
             endpoint: RpcEndpoint(network: mainnet(), transport: fixture),

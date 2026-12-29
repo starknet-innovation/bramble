@@ -20,6 +20,18 @@ final class PrivacyUnlockTests: XCTestCase {
         XCTAssertFalse(try core.unlockStrk20PendingWrite(accountId: mainnetAccountId(core)))
     }
 
+    /// A write the person started on one account and that lands after they switched starts no
+    /// settle poll and no re-read: the new account's reading is left as it is.
+    @MainActor
+    func testAWriteThatLandsAfterASwitchLeavesTheNewAccountAlone() async throws {
+        let core = try unlockedCore()
+        let store = WalletStore(core: core)
+        let started = try ozRecord(core, .sepolia, 0)
+        store.activeRecord = try ozRecord(core, .sepolia, 1)
+        await store.privateWriteLanded(started.id)
+        XCTAssertNil(store.privacy.settle)
+    }
+
     func testAnUnknownAccountIsRefused() throws {
         let core = try unlockedCore()
         XCTAssertThrowsError(try core.unlockStrk20PendingWrite(accountId: "missing"))

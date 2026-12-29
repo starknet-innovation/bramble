@@ -63,6 +63,21 @@ extension WalletStore {
         }
     }
 
+    /// A private write of `accountId` was accepted: the settle poll, a re-read and, with `balances`,
+    /// the public balances, only while it is still the active account. A write that lands after
+    /// an account switch (a confirmed spend outlives its screen) leaves the new account alone.
+    func privateWriteLanded(
+        _ accountId: String,
+        balances: Bool = true,
+        until settled: ((WalletStore) -> Bool)? = nil
+    ) async {
+        guard activeRecord?.id == accountId else { return }
+        // Start the poll first: a screen that leaves cancels this callback at its next await.
+        settlePrivacy(until: settled)
+        await refreshPrivacy()
+        if balances { await refreshBalances() }
+    }
+
     /// Whether the last read says this account is registered (ends an activation's settle).
     var privacyRegistered: Bool { privacy.reading == .settled(registration: .registered) }
 
@@ -87,9 +102,7 @@ extension WalletStore {
             reading: privacy.state,
             track: { [weak self] plan in self?.plans.append(plan) },
             registered: { [weak self] in
-                // Start the poll first: a screen that leaves cancels this callback at its next await.
-                self?.settlePrivacy { $0.privacyRegistered }
-                await self?.refreshPrivacy()
+                await self?.privateWriteLanded(account.id, balances: false) { $0.privacyRegistered }
             }
         )
     }
@@ -110,12 +123,7 @@ extension WalletStore {
             token: token,
             transports: PrivacyTransports.launch(rpc: rpc.transport),
             track: { [weak self] plan in self?.shieldPlans.append(plan) },
-            shielded: { [weak self] in
-                // Start the poll first: a screen that leaves cancels this callback at its next await.
-                self?.settlePrivacy()
-                await self?.refreshPrivacy()
-                await self?.refreshBalances()
-            }
+            shielded: { [weak self] in await self?.privateWriteLanded(account.id) }
         )
     }
 
@@ -143,12 +151,7 @@ extension WalletStore {
                         accountId: account.id, tokenAddress: token.address, amount: amount, recipient: recipient
                     )
             },
-            spent: { [weak self] in
-                // Start the poll first: a screen that leaves cancels this callback at its next await.
-                self?.settlePrivacy()
-                await self?.refreshPrivacy()
-                await self?.refreshBalances()
-            }
+            spent: { [weak self] in await self?.privateWriteLanded(account.id) }
         )
     }
 

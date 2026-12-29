@@ -65,6 +65,9 @@ enum class Flow {
     /** Settings › Connected sites (wallet-core A9). */
     CONNECTED_SITES,
 
+    /** Settings › Shadow accounts: the active account's recorded STRK20 shadow scopes. */
+    SHADOW_ACCOUNTS,
+
     /** Staking (M21), offered only where the core's policy allows it. */
     STAKING,
 

@@ -446,6 +446,9 @@ func describe(_ error: Error) -> String {
     case .InvalidInput(let reason):
         redactEndpoints(text: reason.prefix(1).uppercased() + reason.dropFirst())
 
+    case .Strk20PriorWriteUnresolved, .Strk20PriorWriteInFlight:
+        PrivacyCopy.unlockBody
+
     case .WalletExists:
         "A wallet already exists on this device"
 
@@ -468,7 +471,7 @@ extension WalletStore {
 
     /// Sends an open page `accountsChanged` when what it sees changed; nothing when no browser ran.
     func refreshPageAccounts() {
-        browserRequests?.page.refresh(shown: network)
+        browserRequests?.walletChanged(shown: network)
     }
 
     func revealPhrase(password: String) async throws -> [String] {

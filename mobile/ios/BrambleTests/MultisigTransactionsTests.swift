@@ -151,6 +151,15 @@ final class MultisigTransactionsTests: XCTestCase {
 
     func testFailureCopyIsTheExtensions() {
         XCTAssertEqual(MultisigTxText.failure(.alreadySent), "This transaction was already sent.")
+        XCTAssertEqual(
+            MultisigTxText.failure(.locked), "The wallet is locked or unavailable. Unlock it and try again."
+        )
+        XCTAssertEqual(
+            MultisigTxText.failure(.notStored), "This transaction could not be saved for the signers."
+        )
+        XCTAssertEqual(
+            MultisigTxText.failure(.feeExpired), "The network refused this version: the fee rose above what was signed."
+        )
         XCTAssertEqual(MultisigTxText.failure(.submissionIndeterminate), SendCopy.failureIndeterminate)
         XCTAssertEqual(MultisigTxText.failure(.nodeError), SendCopy.failureDefault)
     }

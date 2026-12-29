@@ -69,7 +69,8 @@ class PrivacyModel {
      * Reads one account record's private balances; an unrouted network settles as `Unconfigured`.
      * The read covers [preferences]' tracked tokens and the curated untracked ones, and tracks a
      * curated token held privately (`trackPrivatelyHeldTokens`). True when it finished, so the
-     * caller saves the preferences.
+     * caller saves the preferences. [prepare] opens another account's plan instead (a shared
+     * account's, `prepareMultisigPrivacyRead`); a throw reads as a failed read.
      */
     suspend fun refresh(
         core: WalletCore,
@@ -77,6 +78,7 @@ class PrivacyModel {
         accountId: String,
         preferences: TokenPreferences,
         quiet: Boolean = false,
+        prepare: (() -> PrivacyReadPlan)? = null,
     ): Boolean {
         // A quiet re-read (the settle poll) keeps the reading on screen and applies only a success,
         // as the extension's settle poll does. It skips while an ordinary read is loading, which
@@ -87,7 +89,11 @@ class PrivacyModel {
         this.scope = Pair(network.network, accountId)
         val configured = privacyConfigured(network.network)
         val prepared =
-            if (configured) runCatching { core.preparePrivacyRead(accountId, preferences) }.getOrNull() else null
+            if (configured) {
+                runCatching { prepare?.invoke() ?: core.preparePrivacyRead(accountId, preferences) }.getOrNull()
+            } else {
+                null
+            }
         var finished = false
         when {
             !configured -> reading = PrivacyReading.Unconfigured

@@ -37,6 +37,7 @@ import kotlinx.coroutines.launch
 import org.bramble.core.DappCard
 import org.bramble.core.DappCard.Strk20Balances
 import org.bramble.core.DappCard.Strk20Invoke
+import org.bramble.core.DappCard.Strk20Notice
 import org.bramble.core.DappCard.Strk20Register
 import org.bramble.core.DappCard.Strk20ShadowCommitment
 import org.bramble.core.NetworkId
@@ -94,6 +95,8 @@ fun BrowserScreen(
         }
     bridge.shown = store.network
     LaunchedEffect(bridge) { bridge.run() }
+    // This network's multisigs, for the presented-account choice, and a presented one's signers.
+    LaunchedEffect(store.network) { refreshPresented(store) }
     Column(
         Modifier.fillMaxSize().padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
@@ -104,6 +107,7 @@ fun BrowserScreen(
             invalid = url == null
             if (url != null) page = url
         }
+        PresentedAccountPicker(store, bridge.sink)
         blockedSite?.let { BlockedSitePanel(it, back) }
         val open = page
         if (script == null) {
@@ -124,14 +128,14 @@ private fun CardSheet(
 ) {
     val scope = rememberCoroutineScope()
     val sink = bridge.sink
-    val card = sink.invoking ?: sink.cards.firstOrNull() ?: return
+    val card = sink.strk20.active ?: sink.invoking ?: sink.cards.firstOrNull() ?: return
     val leave = {
         bridge.deliver(sink.deny(card))
         back()
     }
     when (card.kind) {
         DappCard.Connect -> {
-            ConnectSheet(store, card, leave) { accountId ->
+            ConnectSheet(store, sink, card, leave) { accountId ->
                 if (accountId == null) {
                     bridge.deliver(sink.deny(card))
                 } else {
@@ -145,11 +149,7 @@ private fun CardSheet(
             card.sign?.let { sign ->
                 SignSheet(store, card, sign, leave) { approved ->
                     if (approved) {
-                        scope.launch {
-                            bridge.deliver(
-                                sink.decisions.sign(card),
-                            )
-                        }
+                        scope.launch { bridge.deliver(sink.decisions.sign(card)) }
                     } else {
                         bridge.deliver(sink.deny(card))
                     }
@@ -182,7 +182,9 @@ private fun CardSheet(
             DappInvokeSheet(store, bridge, card, card.kind, back)
         }
 
-        is Strk20Register, is Strk20Balances, is Strk20ShadowCommitment, is Strk20Invoke -> {} // sink declines
+        is Strk20Register, is Strk20Balances, is Strk20ShadowCommitment, is Strk20Invoke, is Strk20Notice -> {
+            DappStrk20Sheet(store, bridge, card, back)
+        }
     }
 }
 

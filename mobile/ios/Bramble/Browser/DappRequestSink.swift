@@ -64,7 +64,8 @@ final class DappRequestSink {
     /// Methods that can raise a card.
     private static let cardMethods: Set<String> = [
         "wallet_requestAccounts", "mc_requestAccounts", "wallet_signTypedData",
-        "wallet_switchStarknetChain", "wallet_watchAsset", "wallet_addInvokeTransaction"
+        "wallet_switchStarknetChain", "wallet_watchAsset", "wallet_addInvokeTransaction", "mc_strk20Register",
+        "wallet_strk20Balances", "wallet_strk20InvokeTransaction", "wallet_strk20ShadowAccountCommitment"
     ]
 
     /// The cards waiting, oldest first.
@@ -72,10 +73,16 @@ final class DappRequestSink {
     private(set) var invoking: Card?
     /// True while a confirmed plan is submitting, so a page that leaves cannot close its receipt.
     var submitting = false
+    /// The account sites see (`readPresented`): the active one, a saved multisig, or none.
+    private(set) var presented = Presented.active
     @ObservationIgnored let tokens: TokenPreferences
+    /// The approved STRK20 card's flow (`DappStrk20Flow`).
+    @ObservationIgnored let strk20: DappStrk20Flow
+    /// The STRK20 writes this build offers (`PrivacyWrites`); a card needing another is declined.
+    @ObservationIgnored private let writes: () -> PrivacyCapabilities
     @ObservationIgnored private let session: DappSession
-    @ObservationIgnored private let core: WalletCore
-    @ObservationIgnored private let rpc: RpcTransport
+    @ObservationIgnored let core: WalletCore
+    @ObservationIgnored let rpc: RpcTransport
     /// The Ledger a Ledger account signs on; nil is the app's Bluetooth one (`LedgerSigner.shared`).
     @ObservationIgnored private let signer: (any DeviceSigning)?
     @ObservationIgnored private let http: PortfolioTransport
@@ -102,15 +109,22 @@ final class DappRequestSink {
         rpc: RpcTransport = RpcTransports.launch,
         signer: (any DeviceSigning)? = nil,
         http: PortfolioTransport = BoundedHttp.shared,
+        privacy: PrivacyTransport? = nil,
+        writes: @escaping () -> PrivacyCapabilities = { PrivacyWrites.capabilities },
         now: @escaping () -> Double = { Date().timeIntervalSince1970 * DappRequestSink.millisecondsPerSecond }
     ) {
         self.tokens = tokens
-        session = DappSession(wallet: core, tokens: tokens)
+        let dapp = DappSession(wallet: core, tokens: tokens)
+        session = dapp
+        self.writes = writes
+        strk20 = Self.strk20Flow(dapp, core: core, rpc: rpc, privacy: privacy, now: now)
         self.core = core
         self.rpc = rpc
         self.signer = signer
         self.http = http
         self.now = now
+        strk20.finish = { [weak self] in self?.finish($0) ?? [] }
+        readPresented()
         page.read = { [weak self] origin, shown in
             guard let self else { return nil }
             lastRequestId += 1
@@ -207,12 +221,11 @@ final class DappRequestSink {
     }
 
     /// Starts the reviewed batch; the plan still needs a fee review and a separate confirmation.
+    /// A multisig's card keeps its sheet whatever the core answers, so its outcome is shown.
     func invoke(_ card: Card, feeBalance: String?) -> DappInvokeStart {
         let start = session.approveInvoke(approvalId: card.id, feeBalance: feeBalance, nowMs: now())
-        if case .plan = start {
-            invoking = card
-            reload()
-        }
+        if case .plan = start { invoking = card } else if Self.multisigThreshold(card.kind) != nil { invoking = card }
+        reload()
         return start
     }
 
@@ -314,21 +327,18 @@ final class DappRequestSink {
         return finish(session.deny(approvalId: card.id, nowMs: now()))
     }
 
-    /// Cards with no screen yet, declined on arrival: STRK20 (v0.13.0) and a multisig's invoke
-    /// (v0.14.0; a deny after approval answers nothing). Returns this request's answer if refused.
+    /// Cards declined on arrival: a STRK20 card needing a write this build does not offer.
+    /// Returns this request's answer if refused.
     private func refuseUnshown(_ requestId: UInt64) -> String? {
-        let settled = cards.filter { Self.isUnshown($0.kind) }
+        let settled = cards.filter { Self.isUnshown($0.kind, writes: writes) }
             .flatMap { finish(session.deny(approvalId: $0.id, nowMs: now())) }
         return settled.first { $0.requestId == requestId }?.json
     }
 
-    nonisolated static func isUnshown(_ kind: DappCard) -> Bool {
+    nonisolated static func isUnshown(_ kind: DappCard, writes: () -> PrivacyCapabilities) -> Bool {
         switch kind {
         case .strk20Register, .strk20Balances, .strk20ShadowCommitment, .strk20Invoke:
-            true
-
-        case let .invoke(_, _, _, _, _, multisigThreshold):
-            multisigThreshold != nil
+            DappStrk20Cards.needsAbsentWrite(kind, writes: writes())
 
         default:
             false
@@ -359,6 +369,8 @@ final class DappRequestSink {
         }
         // A submitting plan keeps its sheet, so the person still sees the receipt or the unknown status.
         if !submitting { invoking = nil }
+        // A STRK20 write in flight keeps running and its sheet stays; anything else is cancelled.
+        strk20.close()
         // A signature in progress is dropped by the core; its Ledger sheet closes with the page, and
         // the signer cancels its pending connect and device waits, so the old loop settles as refused.
         signing = nil
@@ -393,6 +405,28 @@ final class DappRequestSink {
     }
 }
 
+/// A presented multisig's reads of the session (`DappRequestSink+Multisig`), kept in this file
+/// for its private state.
+extension DappRequestSink {
+    /// A threshold-above-1 card after its authority `read` ran: the proposal to run, or the refusal.
+    func proposeInvoke(_ card: Card, read: MultisigAuthorityRead) -> DappInvokeStart {
+        session.proposeInvoke(approvalId: card.id, read: read)
+    }
+
+    /// Re-reads which account sites see. A selection file that exists but cannot be opened is
+    /// `.unreadable`: sites then see no account until the person clears it (`present(nil)`).
+    func readPresented() {
+        do {
+            presented = try core.selectedMultisig().map(Presented.multisig) ?? .active
+        } catch CoreError.Storage {
+            presented = .unreadable
+        } catch {
+            // Locked: sites see nothing anyway, and the core refuses them on its own.
+            presented = .active
+        }
+    }
+}
+
 extension DappRequestSink {
     nonisolated private static func signRequest(_ card: DappCard) -> SignRequest? {
         // ponytail: the card's decoded `domain`/`message` rows are not shown; the sheet shows the
@@ -409,35 +443,6 @@ extension DappRequestSink {
             outsideExecution: outsideExecution,
             poisoned: flags.contains { $0.code == .addressPoisoning }
         )
-    }
-
-    /// A site warning in the extension's words (`insight-messages.ts`).
-    static func copy(_ warning: SiteWarning) -> String {
-        switch warning {
-        case .unparseable:
-            DappCopy.siteInsightUnparseable
-
-        case .blocklisted:
-            DappCopy.siteInsightBlocklisted
-
-        case .punycode:
-            DappCopy.siteInsightPunycode
-
-        case let .lookalike(target):
-            DappCopy.siteInsightLookalike.replacingOccurrences(of: "{target}", with: target)
-
-        case let .riskyTld(tld):
-            DappCopy.siteInsightRiskyTld.replacingOccurrences(of: "{tld}", with: tld)
-
-        case .connectedBefore:
-            DappCopy.siteInsightConnectedBefore
-
-        case .firstSeen:
-            DappCopy.siteInsightFirstSeen
-
-        case .newSite:
-            DappCopy.siteInsightNewSite
-        }
     }
 
     /// The page's `{ id, result | error }`. `id` is a validated UUID and `result` the core's JSON,

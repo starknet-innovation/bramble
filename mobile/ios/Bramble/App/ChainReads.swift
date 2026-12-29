@@ -77,7 +77,7 @@ enum ChainReads {
 
     /// Posts each request `read` plans to `url` until it has none; a transport failure is reported
     /// to the read, never thrown.
-    private static func run(_ read: some ChainRead, at url: URL, via transport: RpcTransport) async {
+    static func run(_ read: some ChainRead, at url: URL, via transport: RpcTransport) async {
         while let request = read.nextRequest() {
             do {
                 let body = try await transport.post(

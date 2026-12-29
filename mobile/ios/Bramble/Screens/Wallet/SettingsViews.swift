@@ -42,10 +42,7 @@ struct SettingsHubView: View {
                     MenuRow(icon: .lock, title: PrivacyCopy.unlockTitle) { open(.privacyUnlock) }
                 }
             }
-            SettingsSection(title: AllowanceCopy.settingsSection) {
-                MenuRow(icon: .link, title: DappCopy.sitesTitle) { open(.connectedSites) }
-                MenuRow(icon: .coins, title: AllowanceCopy.settingsRow) { open(.allowances(nil)) }
-            }
+            accessSection
             SettingsSection(title: "Preferences") {
                 MenuRow(
                     icon: .settings,
@@ -61,6 +58,17 @@ struct SettingsHubView: View {
                 .foregroundStyle(skin.muted)
                 .frame(maxWidth: .infinity)
                 .padding(.top, BrambleSpace.sm)
+        }
+    }
+
+    /// Sites and what they may do; Shadow accounts once the account has a record or a write is on.
+    private var accessSection: some View {
+        SettingsSection(title: AllowanceCopy.settingsSection) {
+            MenuRow(icon: .link, title: DappCopy.sitesTitle) { open(.connectedSites) }
+            MenuRow(icon: .coins, title: AllowanceCopy.settingsRow) { open(.allowances(nil)) }
+            if store.shadowAccountsShown {
+                MenuRow(icon: .shield, title: DappCopy.shadowAccountsTitle) { open(.shadowAccounts) }
+            }
         }
     }
 
