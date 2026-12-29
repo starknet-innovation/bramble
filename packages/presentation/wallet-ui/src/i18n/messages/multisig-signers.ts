@@ -97,7 +97,7 @@ const en = {
   "multisig.signers.prepareFailedShort": "Prepare signer change failed",
   "multisig.signers.recognized": "Recognized on-chain",
   "multisig.signers.removeNote":
-    "Removing stops local tracking only. It never changes the on-chain account.",
+    "Removing deletes its history and any viewing key from this wallet. The on-chain account stays.",
   "multisig.signers.replaceWith": "Replace with",
   "multisig.signers.required": "Required",
   "multisig.signers.reviewAddition": "Review signer addition",
@@ -213,7 +213,8 @@ export const multisigSignerMessages = {
     "multisig.signers.prepareFailed": "无法准备该签名者更改",
     "multisig.signers.prepareFailedShort": "签名者更改准备失败",
     "multisig.signers.recognized": "已在链上识别",
-    "multisig.signers.removeNote": "移除后，本设备将不再显示该账户，链上账户不会有任何变化。",
+    "multisig.signers.removeNote":
+      "移除会从此钱包删除其历史记录和查看密钥（如有）。链上账户不会有任何变化。",
     "multisig.signers.replaceWith": "替换为",
     "multisig.signers.required": "所需批准数",
     "multisig.signers.reviewAddition": "审核新增签名者",

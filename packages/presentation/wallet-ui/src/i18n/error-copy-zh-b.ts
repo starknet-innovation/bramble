@@ -216,6 +216,12 @@ export const ERROR_COPY_ZH_B: Readonly<Record<string, string>> = {
     "自检查此请求以来，此多签账户已发生变化。",
   "This multisig isn't deployed. Removing it deletes the setup needed to deploy it. Press again to remove it.":
     "此多签账户尚未部署。移除它会删除部署所需的设置。再按一次以移除。",
+  "This multisig isn't deployed. Removing it deletes its viewing key and the setup needed to deploy it. If no co-owner has the key, its private balance can't be recovered. Press again to remove it.":
+    "此多签账户尚未部署。移除它会删除其查看密钥和部署所需的设置。如果没有共同所有者持有该密钥，其隐私余额将无法恢复。再按一次以移除。",
+  "Removing this multisig deletes its viewing key. If no co-owner has the key, its private balance can't be recovered. Press again to remove it.":
+    "移除此多签账户会删除其查看密钥。如果没有共同所有者持有该密钥，其隐私余额将无法恢复。再按一次以移除。",
+  "Removing this multisig deletes its viewing key and history. If no co-owner has the key, its private balance can't be recovered. Press again to remove it.":
+    "移除此多签账户会删除其查看密钥和历史记录。如果没有共同所有者持有该密钥，其隐私余额将无法恢复。再按一次以移除。",
   "This multisig isn't the pinned account.": "此多签账户不是固定的账户。",
   "This multisig needs more than one signer.": "此多签账户需要多于一个签名者。",
   "This multisig was imported without its deployment details, so it can't be deployed from here.":

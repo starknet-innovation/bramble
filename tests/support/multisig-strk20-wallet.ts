@@ -99,6 +99,9 @@ export const multisigStrk20WalletMethods = (maxKeys = MAX_MULTISIG_STRK20_VIEWIN
       ledger = next.ledger;
       return next.removed;
     },
+    async holdsMultisigStrk20Key(input: { readonly multisigId: string }) {
+      return ledger.keys.some((key) => key.multisigId === input.multisigId);
+    },
     async multisigStrk20KeyStatus(input: ScopeInput) {
       const { scope } = scopeOf(input);
       const state = multisigStrk20KeyState(ledger, scope);

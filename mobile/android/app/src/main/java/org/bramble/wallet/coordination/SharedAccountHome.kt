@@ -353,7 +353,7 @@ private fun StopWatching(
     var confirmed by remember { mutableStateOf(false) }
     var refusal by remember { mutableStateOf<String?>(null) }
     Column(Modifier.padding(top = BrambleSpace.md), verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {
-        Caption("Removing stops local tracking only. It never changes the on-chain account.")
+        Caption("Removing deletes its history and any viewing key from this wallet. The on-chain account stays.")
         if (!confirming) {
             PillButton("Stop watching", kind = PillKind.GHOST) { confirming = true }
         } else {
