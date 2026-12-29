@@ -11,6 +11,7 @@ import org.bramble.core.AccountRecord
 import org.bramble.core.NetworkId
 import org.bramble.core.NetworkInfo
 import org.bramble.core.NoHandle
+import org.bramble.core.RpcResponse
 import org.bramble.core.SendCancelOutcome
 import org.bramble.core.SendFailure
 import org.bramble.core.SendFailureCode
@@ -318,7 +319,10 @@ class LedgerSignerTest {
         @Volatile var locked = false
         private var next = 0
 
-        override fun advance(reply: StepReply): SendStep {
+        override fun advanceWith(
+            reply: StepReply,
+            reads: List<RpcResponse>,
+        ): SendStep {
             replies += reply
             val restart = reply is StepReply.Confirm || reply is StepReply.RetryDevice
             val refused =

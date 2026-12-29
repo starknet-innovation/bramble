@@ -390,16 +390,15 @@ and the notice copy are in the status and observation fixtures and drift-checked
 endpoint that proves the chain, not necessarily the one that took the write, as the extension's
 observer does.
 
-**Session generation (must-fix: lock is enforced in the core).** The generation is
-vault-security's `lock_epoch` (`wallet.rs`), not a second counter: it advances on `lock()`, on
-wallet deletion, and whenever a session is installed (unlock, biometric unlock, create/import),
-always under the session mutex, so an idle-expired session followed by a fresh unlock is also a
-new generation. `prepare_transfer` and `prepare_deployment` record it (a passive read that never
-renews the idle window). `Confirm` and every signing point compare
-it with the current one under the session lock and, if it moved, return `Failed { Locked }`
-and close the plan, even if the same wallet has been unlocked again since. This is the
-extension's `captureSessionAuthorization` / `isCurrent`. The host still calls `close()` on lock
-as defence in depth.
+**Session generation (must-fix: lock is enforced in the core).** The generation is vault-security's
+`lock_epoch` (`wallet.rs`), not a second counter: it advances on `lock()`, on wallet deletion, and
+whenever a session is installed (unlock, biometric unlock, create/import), always under the session
+mutex, so an idle-expired session followed by a fresh unlock is also a new generation.
+`prepare_transfer` and `prepare_deployment` record it (a passive read that never renews the idle
+window). `Confirm` and every signing point compare it with the current one under the session lock
+and, if it moved, return `Failed { Locked }` and close the plan, even if the same wallet has been
+unlocked again since. This is the extension's `captureSessionAuthorization` / `isCurrent`. The host
+still calls `close()` on lock as defence in depth.
 
 **Signing inside the core.** At a signing point the core runs `with_session(renew = true)`, which
 applies the idle lock first, checks the generation, passes the plan's record through the one
@@ -408,12 +407,13 @@ zeroizing `SecretFelt`), checks that the returned public key equals the plan's s
 `public_key`, signs, serialises the signature for the record's family (OZ `[r, s]`; Ready
 `[1, 0, public_key, r, s]`), and drops the key.
 
-**Endpoint binding (must-fix: stated as host-enforced).** The core cannot see endpoints, so it
-does not claim to. What the core enforces: each plan starts with a `ChainId` step, and the
-submit path starts with another; the reply is judged against the plan's `NetworkId` before
-anything else is emitted. What the host enforces, and `SendFlowModelTests` tests: every step of
-a plan goes to the endpoint that answered its `ChainId`, with no failover mid-plan, and a write
-is never retried or sent anywhere else (redirects are refused on write steps).
+**Endpoint binding (must-fix: stated as host-enforced).** The core cannot see endpoints, so it does
+not claim to. What the core enforces: each plan starts with a `ChainId` step, and the submit path
+starts with another; the reply is judged against the plan's `NetworkId` before anything else is
+emitted. What the host enforces, and `SendFlowModelTests` tests: every step of a plan goes to the
+endpoint that answered its `ChainId`, with no failover mid-plan, and a write is never retried or
+sent anywhere else (redirects are refused on write steps). Beside a read it posts the plan's
+`read_ahead()` there too; `advance_with` judges those in order.
 
 **Values the core refuses.** `max_amount` above `u64::MAX` or `max_price_per_unit` above
 `u128::MAX` after the margin, which Krusty's `ResourceBounds` would otherwise truncate

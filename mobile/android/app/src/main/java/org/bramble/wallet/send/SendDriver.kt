@@ -1,11 +1,18 @@
 package org.bramble.wallet.send
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import org.bramble.core.AccountRecord
 import org.bramble.core.NetworkInfo
 import org.bramble.core.RpcPurpose
+import org.bramble.core.RpcRequest
+import org.bramble.core.RpcResponse
 import org.bramble.core.SendFailure
 import org.bramble.core.SendFailureCode
 import org.bramble.core.SendStep
@@ -26,7 +33,8 @@ import java.net.URL
  *
  * Host guarantees (mobile/docs/transactions.md §3, "Endpoint binding"): the first endpoint that
  * proves the chain serves every later step of the plan, with no failover; a write is posted
- * exactly once, never retried, and never follows a redirect.
+ * exactly once, never retried, and never follows a redirect. The reads the plan offers ahead
+ * (`readAhead`) are posted beside its step, to that endpoint only.
  * HTTP goes through [RpcClient.post], the app's one bounded, redirect-refusing-for-writes path.
  *
  * A Ledger account's plan asks for its device (`Device`, `DeviceRetry`): each APDU goes through
@@ -81,13 +89,20 @@ class SendDriver(
         using: (DeviceSigning) -> Unit,
     ): SendStep {
         var next = reply
+        var reads = emptyList<RpcResponse>()
         while (true) {
-            val step = withContext(Dispatchers.Default) { plan.advance(next) }
+            val step = withContext(Dispatchers.Default) { plan.advanceWith(next, reads) }
+            reads = emptyList()
             next =
                 when (step) {
                     is SendStep.Rpc -> {
                         onStep(step)
-                        bound.exchange(step.id, step.body, step.purpose, step.isWrite)
+                        if (step.isWrite) {
+                            bound.exchange(step.id, step.body, step.purpose, true)
+                        } else {
+                            val ahead = withContext(Dispatchers.Default) { plan.readAhead() }
+                            bound.read(step.id, step.body, step.purpose, ahead).also { reads = it.ahead }.reply
+                        }
                     }
 
                     is SendStep.Wait -> {
@@ -190,10 +205,60 @@ class RpcEndpoint(
     ): StepReply =
         withContext(Dispatchers.IO) {
             if (endpoint == null && bindsChain && !write) {
-                bind(id, body)
+                bind(id, body, emptyList()).reply
             } else {
                 if (endpoint == null && !write) probe()
                 endpoint?.let { url -> relay(url, id, body, write) } ?: StepReply.TransportFailure(id, now())
+            }
+        }
+
+    /** What [read] got back. */
+    data class Reads(
+        /** The step's own reply. */
+        val reply: StepReply,
+        /** The replies to the reads posted beside it, those that arrived in full. */
+        val ahead: List<RpcResponse>,
+    )
+
+    /**
+     * [exchange] for a read, posting the plan's [ahead] reads beside it to the same endpoint. One
+     * that failed is left out, so the plan asks for it again. While no endpoint has proved the
+     * chain they go beside each candidate's chain read, and only the proven one's are used.
+     */
+    suspend fun read(
+        id: ULong,
+        body: String,
+        purpose: RpcPurpose,
+        ahead: List<RpcRequest>,
+    ): Reads =
+        withContext(Dispatchers.IO) {
+            val url = endpoint
+            when {
+                url != null -> {
+                    val answers = answers(ahead, url)
+                    Reads(exchange(id, body, purpose, false), answers.awaitAll().filterNotNull())
+                }
+
+                purpose == RpcPurpose.CHAIN_ID -> {
+                    bind(id, body, ahead)
+                }
+
+                else -> {
+                    Reads(exchange(id, body, purpose, false), emptyList())
+                }
+            }
+        }
+
+    /** Posts [requests] to [url] at the same time; one that fails answers null. */
+    private fun CoroutineScope.answers(
+        requests: List<RpcRequest>,
+        url: URL,
+    ): List<Deferred<RpcResponse?>> =
+        requests.map { request ->
+            async {
+                runCatching { transport.post(url, request.body, false) }
+                    .map { RpcResponse(request.id, it) }
+                    .getOrNull()
             }
         }
 
@@ -229,19 +294,26 @@ class RpcEndpoint(
             }
     }
 
-    private fun bind(
+    private suspend fun bind(
         id: ULong,
         body: String,
-    ): StepReply {
+        ahead: List<RpcRequest>,
+    ): Reads {
         var mismatch: String? = null
         for (url in urls) {
-            val text = runCatching { transport.post(url, body, false) }.getOrNull() ?: continue
+            val (text, answers) =
+                coroutineScope {
+                    val answers = answers(ahead, url)
+                    runCatching { transport.post(url, body, false) }.getOrNull() to answers.awaitAll().filterNotNull()
+                }
+            if (text == null) continue
             if (runCatching { rpcVerifyChainId(text, id, networkId) }.getOrDefault(false)) {
                 endpoint = url
-                return StepReply.Rpc(id, text, now())
+                return Reads(StepReply.Rpc(id, text, now()), answers)
             }
             if (mismatch == null) mismatch = text
         }
-        return mismatch?.let { StepReply.Rpc(id, it, now()) } ?: StepReply.TransportFailure(id, now())
+        val reply = mismatch?.let { StepReply.Rpc(id, it, now()) } ?: StepReply.TransportFailure(id, now())
+        return Reads(reply, emptyList())
     }
 }
