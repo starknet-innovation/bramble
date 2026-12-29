@@ -160,7 +160,7 @@ migrations, the background, content script and provider, value-moving features
 
 ### Merging
 
-- Merge with **squash** once `pr-guards`, `fast-checks`, and
+- Merge with **squash** once `pr-guards`, `pr-checklist`, `fast-checks`, and
   `release-validation` are green. The branch need not be up to date with
   `main`: GitHub still refuses a PR that conflicts, and the CI run on every
   push to `main` catches two PRs that only break together.
@@ -185,7 +185,7 @@ migrations, the background, content script and provider, value-moving features
 ## Layered CI
 
 Files: `.github/workflows/ci.yml`, `mobile.yml`, `nightly.yml`, `ledger-e2e.yml`,
-`mainnet-e2e.yml`. Only the `ci.yml` jobs and `mobile-checks` are merge gates.
+`mainnet-e2e.yml`. Only the `ci.yml` jobs, `pr-checklist` and `mobile-checks` are merge gates.
 
 ### 1. PR CI (`ci.yml`)
 
@@ -195,6 +195,9 @@ Trigger: every **`pull_request` into `main`**, and every **`push` to `main`**
 - **`pr-guards`** — advisory checks on a hosted runner: warns when the branch
   name does not follow the recommended pattern or no issue is linked. It never
   fails on naming.
+- **`pr-checklist`** (`pr-checklist.yml`) — **blocking**: fails until every box
+  in the PR's Checks section is ticked or marked `N/A: <reason>`. Re-runs when
+  the PR body is edited. It checks the claim, not the run.
 - **`fast-checks`** — the fast, offline-capable gates on a hosted
   `ubuntu-latest` runner: Biome lint (`check:lint`), typecheck (`check:types`),
   the `check:files` standards gate (file and config standards together) and the
@@ -224,7 +227,8 @@ Trigger: every **`pull_request` into `main`**, and every **`push` to `main`**
   Privacy and Ledger pin checks and the test suites that need the vendored
   artifacts are left. **Pull requests do not run E2E in CI**: the author runs
   `bun run test:e2e` locally and ticks the box in the PR's Checks section, and
-  `pr-guards` warns when the box is not ticked. **Fork PRs skip it** before merge — a fork cannot reach
+  the required `pr-checklist` check (`pr-checklist.yml`) fails until every Checks
+  box is ticked or marked `N/A: <reason>`. **Fork PRs skip it** before merge — a fork cannot reach
   the self-hosted runner — and are covered by the post-merge run.
 
 If a vendor step cannot complete (missing access or toolchain drift) it writes
@@ -299,6 +303,7 @@ unit tests before pushing a mobile change (`mobile/README.md`).
 | Lint, typecheck, file/config + manifest standards, import/cycle, unit/conformance tests, coverage | ✅ | ✅ (push only) | |
 | Vendored pin checks and vendor-gated tests (`check:vendored`) | | ✅ | |
 | Branch-name / linked-issue warnings (`pr-guards`) | ✅ (advisory) | | |
+| Checks section ticked or N/A (`pr-checklist`) | ✅ (blocking) | | |
 | Verify Krusty package, vendor Argent/Privacy, extension build, package | | ✅ | ✅ (build) |
 | Firefox package + AMO validation | | ✅ | |
 | Firefox build + smoke (`test:firefox:smoke`) | | | ✅ |
@@ -380,7 +385,7 @@ ruleset would let the trusted team merge on red checks.
 
 **`main-development` — applies to everyone, no bypass actors.**
 
-- **Require status checks to pass:** `pr-guards`, `fast-checks`,
+- **Require status checks to pass:** `pr-guards`, `pr-checklist`, `fast-checks`,
   `release-validation`, and `mobile-checks`. **Branches need not be up to date**
   with `main` (see "Merging"); `pr-guards` holds merges while `main` is red instead. A job
   skipped by a [job-level conditional reports success][skipped-job], so a fork

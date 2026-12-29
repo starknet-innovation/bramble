@@ -51,7 +51,8 @@ bun run package:extension
 
 CI runs the same gates, with one exception: pull-request CI does not run `bun run test:e2e`.
 You run it locally and tick the box in the PR's Checks section; CI runs it again on the push
-to `main` and nightly. Do not merge around a failing gate.
+to `main` and nightly. The `pr-checklist` check fails until every Checks box is ticked or marked
+`N/A: <reason>`. Tick only what you ran and saw pass. Do not merge around a failing gate.
 
 The unit-test coverage floor (`bun run check:coverage`, 95% of functions and lines)
 sits only a fraction of a point above the current figure. Bun reports the average of
@@ -71,7 +72,7 @@ short:
   straight into `main`. Rebase on `main` often and merge within a day or two.
 - Link the issue (`#N` / `Closes #N`), include tests, and stay in scope.
   Unfinished user-facing work stays unwired or behind a feature flag.
-- PRs are squash-merged once `pr-guards`, `fast-checks`, and
+- PRs are squash-merged once `pr-guards`, `pr-checklist`, `fast-checks`, and
   `release-validation` are green. Members of the `wallet-merge-team` may then
   merge their own PR without a review; everyone else also needs an approval
   from one code owner who did not push last. Ask for a careful review of
