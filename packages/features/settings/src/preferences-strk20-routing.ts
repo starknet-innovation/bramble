@@ -7,7 +7,7 @@
  * and the config guard rejects unknown keys, so an old record would fail the
  * whole preferences read with `Invalid stored preferences` and leave the wallet
  * without any of its settings. The old value is dropped rather than carried
- * over (#443, decision 3): it names an old-class anonymizer the pinned rc.8 SDK
+ * over (#443, decision 3): it names an old-class anonymizer the pinned SDK
  * only half-drives — address lookups fail and invokes are misrouted — so the
  * user re-enters a current anonymizer instead.
  *
