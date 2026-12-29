@@ -12,6 +12,8 @@
  * `{label}`, `{nonce}` and `{address}`. Settings › Shadow accounts reads `shadow-accounts-copy.ts`'s
  * `privacy.shadow.*` strings and its sweep review the background's `strk20Review.*` lines; the apps
  * fill `{address}`, `{nonces}`, `{nonce}`, `{origin}`, `{tokens}`, `{fee}`, `{amount}` and `{token}`.
+ * A presented multisig's invoke card (wallet-core v0.20.0) takes `approval.invoke.proposal` and
+ * `approval.invoke.saveForSigners`, and the presented-account choice `shell.header.multisigAccount`.
  */
 import { insightMessages } from "@bramble/permissions/insight-messages";
 import { strk20ReviewMessages } from "@bramble/privacy/review-messages";
@@ -49,6 +51,8 @@ const DAPP_MOBILE_ONLY = {
   closeRequest: "Close",
   watchNftClaim721: "Site reports ERC-721",
   watchNftClaim1155: "Site reports ERC-1155",
+  // The extension keeps its multisig choice in preferences, so it has no unreadable state.
+  presentedUnreadable: "Couldn't open your multisig choice. Choose an account for sites.",
 } as const;
 
 const camel = (key: string): string =>
@@ -170,6 +174,9 @@ const dappCopy = (): Readonly<Record<string, string>> => {
     signTitle: approvals["approval.sign.title"],
     signWontSend: approvals["approval.payment.wontSend"],
     invokeTitle: approvals["approval.invoke.title"],
+    invokeProposal: approvals["approval.invoke.proposal"],
+    invokeSaveForSigners: approvals["approval.invoke.saveForSigners"],
+    multisigAccount: shellMessages.en["shell.header.multisigAccount"],
     switchAction: approvals["approval.switch.action"],
     switchTitle: approvals["approval.switch.title"],
     watchAction: details["detail.watch.action"],

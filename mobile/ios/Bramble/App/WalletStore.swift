@@ -471,7 +471,7 @@ extension WalletStore {
 
     /// Sends an open page `accountsChanged` when what it sees changed; nothing when no browser ran.
     func refreshPageAccounts() {
-        browserRequests?.page.refresh(shown: network)
+        browserRequests?.walletChanged(shown: network)
     }
 
     func revealPhrase(password: String) async throws -> [String] {
