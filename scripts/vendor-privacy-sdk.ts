@@ -23,8 +23,8 @@ import { workspaceDigest } from "./workspace-digest";
 const repo = "https://github.com/starkware-libs/starknet-privacy.git";
 const target = "vendor/starknet-privacy";
 const sdk = `${target}/sdk`;
-const lockPath = `${sdk}/package-lock.json`;
-const PRIVACY_SDK_REVISION = "b40bf109c8e5b97d9d6e8ec6db48b16b9d10a106";
+const lockPath = `${target}/package-lock.json`;
+const PRIVACY_SDK_REVISION = "6127388c4dfe9f6c9e96aa6301e611fb1e1e948a";
 // The pinned upstream build source. Its contents are covered by the commit pin
 // above; the only thing this file supplies is a locked runtime for it.
 const BUILD_SOURCE = "scripts/build-browser.ts";
@@ -62,7 +62,7 @@ const walletState = async (): Promise<string> => {
 };
 
 const installedVersion = async (name: string): Promise<string> => {
-  const manifest = Bun.file(`${sdk}/node_modules/${name}/package.json`);
+  const manifest = Bun.file(`${target}/node_modules/${name}/package.json`);
   if (!(await manifest.exists())) {
     throw new Error(`privacy SDK build tool is not installed from the lockfile: ${name}`);
   }
@@ -82,7 +82,7 @@ await run(["git", "checkout", "--detach", PRIVACY_SDK_REVISION], target);
 // `npm ci` installs the lockfile graph exactly and refuses a manifest the lock
 // does not cover; `--ignore-scripts` keeps dependency lifecycle hooks out of
 // the install. Nothing after this line may reach the network.
-await run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"], sdk);
+await run(["npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund", "--workspace=sdk"], target);
 
 const lockFailures = lockedPackageFailures({
   lock: JSON.parse(await readFile(lockPath, "utf8")) as unknown,

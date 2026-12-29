@@ -33,13 +33,13 @@ import {
 const checkout = "vendor/starknet-privacy";
 const bundle = `${checkout}/sdk/dist/browser/starknet-sdk.min.js`;
 const sourceMap = `${bundle}.map`;
-const lockPath = `${checkout}/sdk/package-lock.json`;
+const lockPath = `${checkout}/package-lock.json`;
 const vendorScript = "scripts/vendor-privacy-sdk.ts";
-const expectedDigest = "b3d4c41a3e8784adc4f7b5dbd069a1e7a22a27e2eb1747abe46619c1f625c9c5";
+const expectedDigest = "98ed5607960d171c8891682d3d2f26dedb2ae3eacc305abb4378471f380e5f28";
 // SHA-256 of the source map emitted alongside the reviewed bundle. Its
 // `sources` are repository-relative, so it is byte-reproducible wherever the
 // pinned revision is built; update it only together with PRIVACY_SDK_REVISION.
-const expectedSourceMapDigest = "d89b6eebee646952d5acb61232bfeb315d76f944c6749b685d039dae9f4b5e57";
+const expectedSourceMapDigest = "57fcefafc81309f30e5d6dceed3219be2050b4855225201badb97a9143e24863";
 
 for (const path of [bundle, sourceMap]) {
   if (!(await Bun.file(path).exists())) {
@@ -84,7 +84,7 @@ if (provenanceFailures.length > 0) {
 }
 
 const installedVersion = async (name: string): Promise<string | undefined> => {
-  const manifest = Bun.file(`${checkout}/sdk/node_modules/${name}/package.json`);
+  const manifest = Bun.file(`${checkout}/node_modules/${name}/package.json`);
   if (!(await manifest.exists())) {
     return undefined;
   }

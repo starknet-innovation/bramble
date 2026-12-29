@@ -23,7 +23,8 @@ import {
   privacyBuildPackages,
 } from "../../scripts/vendor-pin-policy";
 
-const PRIVACY_SDK = "vendor/starknet-privacy/sdk";
+const PRIVACY_WORKSPACE = "vendor/starknet-privacy";
+const PRIVACY_SDK = `${PRIVACY_WORKSPACE}/sdk`;
 
 const vendorScriptPaths = async (): Promise<readonly string[]> => {
   const manifest = JSON.parse(await readFile("package.json", "utf8")) as {
@@ -246,15 +247,13 @@ describe("vendored privacy SDK build inputs", () => {
     },
   );
 
-  test.skipIf(!existsSync(`${PRIVACY_SDK}/package-lock.json`))(
+  test.skipIf(!existsSync(`${PRIVACY_WORKSPACE}/package-lock.json`))(
     "the build tools the vendoring step runs are locked with integrity",
     async () => {
       const packages: { readonly name: string; readonly version: string }[] = [];
       for (const name of privacyBuildPackages(process.platform, process.arch)) {
-        const manifest = Bun.file(`${PRIVACY_SDK}/node_modules/${name}/package.json`);
-        if (!(await manifest.exists())) {
-          continue;
-        }
+        const manifest = Bun.file(`${PRIVACY_WORKSPACE}/node_modules/${name}/package.json`);
+        expect(await manifest.exists()).toBe(true);
         const parsed = JSON.parse(await manifest.text()) as { readonly version?: unknown };
         expect(typeof parsed.version).toBe("string");
         packages.push({ name, version: String(parsed.version) });
@@ -262,8 +261,8 @@ describe("vendored privacy SDK build inputs", () => {
 
       expect(
         lockedPackageFailures({
-          lock: await readJson(`${PRIVACY_SDK}/package-lock.json`),
-          lockPath: `${PRIVACY_SDK}/package-lock.json`,
+          lock: await readJson(`${PRIVACY_WORKSPACE}/package-lock.json`),
+          lockPath: `${PRIVACY_WORKSPACE}/package-lock.json`,
           packages,
         }),
       ).toEqual([]);

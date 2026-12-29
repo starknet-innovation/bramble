@@ -1,6 +1,6 @@
 /**
  * End-to-end dapp flow for shadow accounts (#443, PRs 2, 4, 5) through the real
- * background router and the pinned rc.8 privacy SDK bundle:
+ * background router and the pinned privacy SDK bundle:
  * commitment → approval → invoke → scope recorded → Shadow accounts view →
  * balances on request → sweep built and relayed.
  *
@@ -63,7 +63,7 @@ type SdkBundle = PrivacySdkRuntime & {
   ) => bigint;
 };
 
-// The pinned rc.8 browser bundle the extension ships (built by vendor:privacy).
+// The pinned browser bundle the extension ships (built by vendor:privacy).
 // The PR fast-checks job runs without vendored artifacts, so this suite runs
 // wherever the bundle exists: locally after vendor:privacy, and in
 // release-validation, whose `bun run check` follows vendor:privacy and whose
@@ -201,7 +201,7 @@ const approveLatest = async (handler: ReturnType<typeof harness>["handler"]) => 
 
 const call = { calldata: ["0x1"], contract_address: STRK_TOKEN_ADDRESS, entry_point: "transfer" };
 
-describe.skipIf(!sdkBuilt)("shadow account lifecycle against the rc.8 SDK", () => {
+describe.skipIf(!sdkBuilt)("shadow account lifecycle against the pinned SDK", () => {
   test("commitment, invoke, record, view, balances, and sweep", async () => {
     const { activity, handler, heldAt, scopes, submitted } = harness();
 

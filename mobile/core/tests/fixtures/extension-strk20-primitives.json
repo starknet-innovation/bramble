@@ -83,8 +83,8 @@
     "{\"bytes\":\"93a24d5b63058a56b388051c729a28\",\"function\":\"generateRandom120\",\"reads\":[15],\"result\":\"0x93a24d5b63058a56b388051c729a28\"}"
   ],
   "sdk": {
-    "commit": "b40bf109c8e5b97d9d6e8ec6db48b16b9d10a106",
+    "commit": "6127388c4dfe9f6c9e96aa6301e611fb1e1e948a",
     "repository": "starkware-libs/starknet-privacy",
-    "version": "0.14.3-rc.8"
+    "version": "0.14.4-rc.3"
   }
 }
