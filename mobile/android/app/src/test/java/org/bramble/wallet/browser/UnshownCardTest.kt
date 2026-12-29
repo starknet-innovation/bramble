@@ -8,8 +8,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /**
- * Declined on arrival: a presented multisig's invoke, and a STRK20 card that needs a write the
- * build does not offer. A disclosure or a shadow commitment writes nothing, so it is always shown.
+ * Declined on arrival: a STRK20 card that needs a write the build does not offer. A disclosure or a
+ * shadow commitment writes nothing, and a presented multisig's invoke has its card, so both are shown.
  */
 class UnshownCardTest {
     private val off = PrivacyCapabilities(false, false, false, false)
@@ -24,9 +24,9 @@ class UnshownCardTest {
         DappCard.Invoke("a", "0x1", NetworkId.MAINNET, emptyList(), emptyList(), threshold)
 
     @Test
-    fun multisigInvokeDeclined() {
-        assertTrue(isUnshown(invoke(2u)) { off })
-        assertTrue(isUnshown(invoke(1u)) { off })
+    fun multisigInvokeShown() {
+        assertFalse(isUnshown(invoke(2u)) { off })
+        assertFalse(isUnshown(invoke(1u)) { off })
         assertFalse(isUnshown(invoke(null)) { off })
     }
 

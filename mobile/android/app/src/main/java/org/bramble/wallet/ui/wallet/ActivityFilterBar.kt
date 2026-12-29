@@ -112,7 +112,7 @@ internal fun statusText(status: TxStatus): String =
  * of [options] (shown text to value).
  */
 @Composable
-private fun <T> ActivitySelect(
+internal fun <T> ActivitySelect(
     label: String,
     options: List<Pair<String, T>>,
     selected: T,
