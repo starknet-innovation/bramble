@@ -13,6 +13,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -50,6 +51,7 @@ import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.ui.CopyButton
+import org.bramble.wallet.ui.collectNetworkLabel
 import org.bramble.wallet.ui.shortAddress
 
 // Compose counterparts of the iOS coordination screens, with the extension's copy, built from the
@@ -81,7 +83,7 @@ internal fun Page(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
     ) {
-        FlowHeader(title, subtitle = subtitle, network = store.networkLabel, back = back)
+        FlowHeader(title, subtitle = subtitle, network = store.collectNetworkLabel(), back = back)
         content()
     }
 }
@@ -158,7 +160,7 @@ fun AddressBookScreen(
             }
         }
     LaunchedEffect(Unit) { coordination.refresh() }
-    Page(store, "Address book", "${coordination.contacts.size} saved", back) {
+    Page(store, "Address book", "${coordination.contacts.collectAsState().value.size} saved", back) {
         ContactFields(store, draft)
         PillButton(
             "Save address",
@@ -204,7 +206,7 @@ private fun ContactFields(
         "Wallet card (optional)",
         "mcw:contact:1:…",
         draft.cardText,
-        { value -> draft.pasteCard(value, store.network) },
+        { value -> draft.pasteCard(value, store.network.value) },
         kind = SecretKind.ADDRESS,
         invalid = draft.cardInvalid,
         hint = CARD_HINT,
@@ -236,7 +238,10 @@ private fun SavedContacts(
     store: WalletStore,
     remove: (Contact) -> Unit,
 ) {
-    val contacts = store.coordination.contacts
+    val contacts =
+        store.coordination.contacts
+            .collectAsState()
+            .value
     if (contacts.isEmpty()) {
         Caption("No saved addresses yet. Save one to reuse it when sending.")
         return
@@ -287,16 +292,17 @@ fun CoordinationRelaySettings(store: WalletStore) {
     var relay by remember { mutableStateOf("") }
     var error by remember { mutableStateOf<String?>(null) }
     var busy by remember { mutableStateOf(false) }
+    val policy by coordination.relayPolicy.collectAsState()
     LaunchedEffect(Unit) {
         coordination.refresh()
         // As iOS: fill only a saved custom relay, so text typed during the read is kept.
-        relayFieldText(coordination.relayPolicy).takeIf { it.isNotEmpty() }?.let { relay = it }
+        relayFieldText(coordination.relayPolicy.value).takeIf { it.isNotEmpty() }?.let { relay = it }
     }
     Disclosure(
         "Multisig coordination relay",
         open = open,
         onToggle = { open = !open },
-        detail = if (coordination.relayPolicy?.isCustom == true) "Custom" else "Reviewed defaults",
+        detail = if (policy?.isCustom == true) "Custom" else "Reviewed defaults",
     ) {
         BrambleField(
             "Custom Nostr relay",
@@ -313,7 +319,7 @@ fun CoordinationRelaySettings(store: WalletStore) {
                     .onSuccess {
                         store.showNotice(it)
                         error = null
-                        relay = relayFieldText(coordination.relayPolicy)
+                        relay = relayFieldText(coordination.relayPolicy.value)
                     }.onFailure {
                         // Leaving the screen is not a failed save.
                         if (it is CancellationException) throw it

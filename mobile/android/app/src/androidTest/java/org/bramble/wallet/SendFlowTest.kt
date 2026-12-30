@@ -112,7 +112,7 @@ class SendFlowTest {
         val node = FixtureNode(deployed = false, funded = true)
         val r = open(node)
         // Once the deployment read has landed, Home still offers no deploy row.
-        rule.waitUntil(TIMEOUT_MS) { r.onMain { deployment } == DeploymentState.UNDEPLOYED }
+        rule.waitUntil(TIMEOUT_MS) { r.onMain { deployment.value } == DeploymentState.UNDEPLOYED }
         assertFalse("Home no longer flags an undeployed account", r.hasTextNow(SendCopy.settingsDeployRow))
         r.tapDescribed("Settings")
         r.tap("Deploy account")

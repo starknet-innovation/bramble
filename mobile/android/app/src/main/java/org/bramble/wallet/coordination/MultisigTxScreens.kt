@@ -3,6 +3,7 @@ package org.bramble.wallet.coordination
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -26,6 +27,7 @@ import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.SecretKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
+import org.bramble.wallet.ui.collectTracked
 import org.bramble.wallet.ui.shortAddress
 
 // Multisig transaction screens (M18), port of the iOS `MultisigProposeView.swift` and
@@ -65,7 +67,11 @@ private fun ProposalScreen(
     form: @Composable ColumnScope.(MultisigRecord, ProposalControl) -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val record = store.coordination.multisigs.firstOrNull { it.id == multisigId }
+    val record =
+        store.coordination.multisigs
+            .collectAsState()
+            .value
+            .firstOrNull { it.id == multisigId }
     var busy by remember { mutableStateOf(false) }
     var armed by remember { mutableStateOf<MultisigProposalRequest?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -111,7 +117,7 @@ internal fun MultisigProposeScreen(
     var amount by remember { mutableStateOf("") }
     val copy = ProposalCopy(MultisigTxText.NEW_TRANSACTION, MultisigTxText.READY)
     ProposalScreen(store, copy, multisigId, back) { _, control ->
-        val tokens = store.portfolio.tracked.map { it.token }
+        val tokens = store.portfolio.collectTracked().map { it.token }
         val selected = tokenId ?: tokens.firstOrNull()?.id
         val request = selected?.let { MultisigProposalRequest.Transfer(it, recipient, amount) }
         if (tokens.isEmpty()) {
@@ -227,7 +233,11 @@ internal fun MultisigImportScreen(
     back: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
-    val record = store.coordination.multisigs.firstOrNull { it.id == multisigId }
+    val record =
+        store.coordination.multisigs
+            .collectAsState()
+            .value
+            .firstOrNull { it.id == multisigId }
     var pkg by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     var error by remember { mutableStateOf<String?>(null) }
@@ -270,7 +280,11 @@ internal fun MultisigIntentScreen(
     intentId: String,
     back: () -> Unit,
 ) {
-    val record = store.coordination.multisigs.firstOrNull { it.id == multisigId }
+    val record =
+        store.coordination.multisigs
+            .collectAsState()
+            .value
+            .firstOrNull { it.id == multisigId }
     var intent by remember { mutableStateOf<MultisigIntent?>(null) }
     var loaded by remember { mutableStateOf(false) }
     LaunchedEffect(intentId) {

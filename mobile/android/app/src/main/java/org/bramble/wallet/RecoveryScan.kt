@@ -441,7 +441,7 @@ private const val PAUSED = "Account search paused. Check the network and retry."
  */
 suspend fun WalletStore.restoreRecoveredAccounts(
     selections: List<RecoverySelection>,
-    network: NetworkId = this.network,
+    network: NetworkId = this.network.value,
 ): Int = accountCall(reload = false) { it.restoreRecoveredAccounts(network, selections) }.size
 
 /**

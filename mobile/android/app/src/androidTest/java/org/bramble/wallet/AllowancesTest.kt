@@ -44,7 +44,7 @@ class AllowancesTest {
      * (Mainnet by default, as the listing reads it; a Sepolia record would never be listed).
      */
     private fun seed(): String {
-        val (owner, network) = onMainThread { activeRecord?.id.orEmpty() to network }
+        val (owner, network) = onMainThread { activeRecord?.id.orEmpty() to network.value }
         val id = "$owner:$STRK:$SPENDER"
         val record =
             JSONObject()

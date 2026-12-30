@@ -57,6 +57,7 @@ import org.bramble.wallet.ledger.LedgerStage
 import org.bramble.wallet.ledger.ledgerActivity
 import org.bramble.wallet.ledger.ledgerBluetoothPermissions
 import org.bramble.wallet.ledger.title
+import org.bramble.wallet.ui.collectNetworkInfo
 
 /**
  * The live model for [route]: Android Bluetooth, a new link and driver per connection, accounts
@@ -73,7 +74,8 @@ fun rememberLedgerModel(
 ): LedgerConnectModel {
     val context = LocalContext.current
     val scanner = remember { LedgerBleScanner(context) }
-    val model = remember { liveModel(context, scanner, route, LiveLedgerCore(store.rpc, store.networkInfo), existing) }
+    val network = store.collectNetworkInfo()
+    val model = remember { liveModel(context, scanner, route, LiveLedgerCore(store.rpc, network), existing) }
     val permissions =
         rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
             model.bluetoothChanged()

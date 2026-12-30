@@ -1,14 +1,23 @@
 package org.bramble.wallet.coordination
 
-import androidx.activity.compose.BackHandler
+import androidx.compose.animation.EnterTransition
+import androidx.compose.animation.ExitTransition
+import androidx.compose.animation.togetherWith
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.runtime.NavKey
+import androidx.navigation3.ui.NavDisplay
 import kotlinx.coroutines.launch
 import org.bramble.core.MultisigRecord
 import org.bramble.wallet.WalletStore
@@ -43,8 +52,14 @@ internal fun multisigDisplayName(record: MultisigRecord): String = record.name ?
 internal fun multisigConfigLabel(record: MultisigRecord): String =
     record.threshold?.let { "$it of ${record.signerCount} signers" } ?: "Authority unavailable"
 
-/** The multisig screens a shared-accounts entry point pushes (iOS `CoordinationFlow`). */
-internal sealed interface MultisigFlow {
+/**
+ * The multisig screens' Navigation 3 keys (iOS `CoordinationFlow`), nested inside the wallet's
+ * shared-accounts entry. A key carries only public ids (account and intent ids), never typed input.
+ */
+internal sealed interface MultisigFlow : NavKey {
+    /** The entry point's own screen: the gateway or the list. */
+    data object Root : MultisigFlow
+
     /** Add a shared account by address. */
     data object AddShared : MultisigFlow
 
@@ -89,39 +104,65 @@ internal sealed interface MultisigFlow {
 }
 
 /**
- * Hosts [root] and the multisig screens it opens on their own stack, so the shell keeps one flow
- * per entry point. The system back gesture pops this stack before the shell's.
+ * The multisig back stack, [MultisigFlow.Root] at the root. Created in the wallet entry's own
+ * ViewModelStore, so it survives a configuration change and is cleared when that entry pops or the
+ * wallet locks. Main-thread only.
+ */
+internal class MultisigStackModel : ViewModel() {
+    /** The open screens. */
+    val stack = mutableStateListOf<MultisigFlow>(MultisigFlow.Root)
+
+    /** Pushes [next] over the current screen. */
+    fun open(next: MultisigFlow) {
+        stack.add(next)
+    }
+
+    /** Back one screen; the root stays, so back from it leaves through the wallet's stack. */
+    fun pop() {
+        if (stack.size > 1) stack.removeAt(stack.lastIndex)
+    }
+}
+
+/**
+ * Hosts [root] and the multisig screens it opens on their own Navigation 3 stack, so the shell
+ * keeps one flow per entry point. The system back gesture pops this stack before the shell's.
  */
 @Composable
 private fun MultisigStack(
     store: WalletStore,
     root: @Composable (open: (MultisigFlow) -> Unit) -> Unit,
 ) {
-    var stack by remember { mutableStateOf(listOf<MultisigFlow>()) }
-    val open = { next: MultisigFlow -> stack = stack + next }
-    val pop = { stack = stack.dropLast(1) }
-    BackHandler(enabled = stack.isNotEmpty()) { pop() }
-    CompositionLocalProvider(LocalMultisigOpen provides open) { Top(store, stack.lastOrNull(), root, open, pop) }
+    val nav = viewModel { MultisigStackModel() }
+    CompositionLocalProvider(LocalMultisigOpen provides nav::open) {
+        NavDisplay(
+            backStack = nav.stack,
+            onBack = nav::pop,
+            // Screens switch with a cut, as the wallet's stack does.
+            transitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+            popTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+            predictivePopTransitionSpec = { EnterTransition.None togetherWith ExitTransition.None },
+        ) { key -> NavEntry(key) { Screen(store, key, root, nav::open, nav::pop) } }
+    }
 }
 
 @Composable
-private fun Top(
+private fun Screen(
     store: WalletStore,
-    top: MultisigFlow?,
+    key: MultisigFlow,
     root: @Composable (open: (MultisigFlow) -> Unit) -> Unit,
     open: (MultisigFlow) -> Unit,
     pop: () -> Unit,
 ) {
-    when (top) {
-        null -> root(open)
+    when (key) {
+        MultisigFlow.Root -> root(open)
         MultisigFlow.AddShared -> AddSharedAccountScreen(store, back = pop)
-        is MultisigFlow.Create -> CreateMultisigScreen(store, top.resume, back = pop)
-        is MultisigFlow.Account -> SharedAccountHomeScreen(store, top.id, top.tab, open, back = pop)
-        is MultisigFlow.Receive -> SharedReceiveScreen(store, top.id, back = pop)
-        is MultisigFlow.Propose -> MultisigProposeScreen(store, top.id, back = pop)
-        is MultisigFlow.Signers -> MultisigSignersScreen(store, top.id, back = pop)
-        is MultisigFlow.Import -> MultisigImportScreen(store, top.id, back = pop)
-        is MultisigFlow.Intent -> MultisigIntentScreen(store, top.multisigId, top.intentId, back = pop)
+        is MultisigFlow.Create -> CreateMultisigScreen(store, key.resume, back = pop)
+        is MultisigFlow.Account -> SharedAccountHomeScreen(store, key.id, key.tab, open, back = pop)
+        is MultisigFlow.Receive -> SharedReceiveScreen(store, key.id, back = pop)
+        is MultisigFlow.Propose -> MultisigProposeScreen(store, key.id, back = pop)
+        is MultisigFlow.Signers -> MultisigSignersScreen(store, key.id, back = pop)
+        is MultisigFlow.Import -> MultisigImportScreen(store, key.id, back = pop)
+        is MultisigFlow.Intent -> MultisigIntentScreen(store, key.multisigId, key.intentId, back = pop)
     }
 }
 
@@ -149,7 +190,8 @@ fun SharedAccountsScreen(
 ) = MultisigStack(store) { open ->
     val coordination = store.coordination
     LaunchedEffect(Unit) { coordination.refresh() }
-    val records = coordination.multisigs
+    val records by coordination.multisigs.collectAsState()
+    val openIntents by coordination.openIntents.collectAsState()
     Page(store, "Shared accounts", "${records.size} account${if (records.size == 1) "" else "s"}", back) {
         MenuGroup {
             MenuRow(BrambleIconName.PLUS, ADD_SHARED) { open(MultisigFlow.AddShared) }
@@ -163,7 +205,7 @@ fun SharedAccountsScreen(
             MenuGroup {
                 records.forEachIndexed { index, record ->
                     if (index > 0) MenuDivider()
-                    val pending = coordination.openIntents[record.id]?.takeIf { it > 0 }?.let { " · $it open" } ?: ""
+                    val pending = openIntents[record.id]?.takeIf { it > 0 }?.let { " · $it open" } ?: ""
                     MenuRow(
                         BrambleIconName.WALLET,
                         multisigDisplayName(record),

@@ -10,6 +10,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.contentDescription
@@ -82,7 +84,14 @@ internal fun MultisigStrk20Section(
                 StatusLine(strk20KeyLine(phase.status, model.dropArmed), StatusTone.MUTED)
                 if (phase.status == MultisigStrk20KeyStatus.HELD) {
                     Balances(model, scope)
-                    MultisigStrk20ActionsSection(model.actions, model.balances.reading, address, scope)
+                    MultisigStrk20ActionsSection(
+                        model.actions,
+                        model.balances.reading
+                            .collectAsState()
+                            .value,
+                        address,
+                        scope,
+                    )
                 }
                 Controls(model, strk20KeyControls(phase.status, canWrite), scope)
             }
@@ -110,7 +119,12 @@ private fun Balances(
     scope: CoroutineScope,
 ) {
     val skin = LocalSkin.current
-    when (model.balances.reading) {
+    val state by model.balances.state.collectAsState()
+    when (
+        model.balances.reading
+            .collectAsState()
+            .value
+    ) {
         PrivacyReading.Loading -> {
             StatusLine(MultisigSetupCopy.strk20Loading, StatusTone.MUTED)
         }
@@ -121,7 +135,7 @@ private fun Balances(
 
         PrivacyReading.Settled(PrivacyRegistration.REGISTERED) -> {
             val rows =
-                model.balances.state
+                state
                     ?.balances
                     .orEmpty()
             if (rows.isEmpty()) return

@@ -37,7 +37,9 @@ class TokenDetailTest {
         openPublicWalletOn(FixtureNode(deployed = false))
         val strk = onMainThread { portfolio.tracked.first { it.token.symbol == "STRK" }.token }
         rule.setContent {
-            BrambleTheme { TokenDetailScreen(appStore, strk.id, back = {}, send = {}, swap = {}, journey = {}) }
+            BrambleTheme {
+                TokenDetailScreen(appStore, strk.id, back = {}, send = {}, swap = {}, journey = { _, _ -> })
+            }
         }
         waitFor(hasText("Your balance".uppercase()))
         waitFor(hasText("Contract".uppercase()))
@@ -51,7 +53,13 @@ class TokenDetailTest {
         waitFor(hasText(PrivacyCopy.detailShield) and hasClickAction())
         val assumed =
             onMainThread {
-                tokenDetailPrivacy(network, DeploymentState.UNKNOWN, privacy.reading, strk.address, privacy.state)
+                tokenDetailPrivacy(
+                    network.value,
+                    DeploymentState.UNKNOWN,
+                    privacy.reading.value,
+                    strk.address,
+                    privacy.state.value,
+                )
             }
         assertNotEquals("the real deployment changes the answer", action, assumed.action)
     }

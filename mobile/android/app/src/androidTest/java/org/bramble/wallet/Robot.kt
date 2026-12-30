@@ -22,6 +22,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.printToString
+import androidx.lifecycle.ViewModelProvider
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.replaceText
 import androidx.test.espresso.matcher.ViewMatchers.withContentDescription
@@ -64,6 +65,9 @@ class Robot(
 ) {
     val store: WalletStore get() = (rule.activity.application as BrambleApplication).store
 
+    /** The activity's app-level UI state (tab, toast), the instance `MainActivity` created. */
+    val app: AppViewModel get() = rule.runOnUiThread { ViewModelProvider(rule.activity)[AppViewModel::class.java] }
+
     private fun exists(matcher: SemanticsMatcher): Boolean = rule.onAllNodes(matcher).fetchSemanticsNodes().isNotEmpty()
 
     /** Waits for [matcher]; a timeout fails with what the screen showed, so CI logs say why. */
@@ -89,7 +93,7 @@ class Robot(
             }.joinToString("\n")
 
     /**
-     * Runs [action] and waits until the store raises the toast [text]. Every toast is recorded as
+     * Runs [action] and waits until the app raises the toast [text]. Every toast is recorded as
      * it is raised, so one whose 3 s lifetime ran out on the test clock (which advances while the
      * core's vault write runs in real time) still counts; polling the screen would miss it.
      */
@@ -99,11 +103,11 @@ class Robot(
         action: () -> Unit,
     ) {
         val raised = CopyOnWriteArrayList<String>()
-        val wallet = store
+        val model = app
         // Undispatched, so the recorder is subscribed before the action can raise anything.
         val watch =
             CoroutineScope(Dispatchers.Main).launch(start = CoroutineStart.UNDISPATCHED) {
-                snapshotFlow { wallet.toast }.collect { toast -> toast?.let(raised::add) }
+                snapshotFlow { model.toast }.collect { toast -> toast?.let(raised::add) }
             }
         try {
             action()

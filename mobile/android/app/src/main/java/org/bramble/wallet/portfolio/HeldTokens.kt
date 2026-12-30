@@ -17,7 +17,7 @@ internal suspend fun PortfolioStore.trackHeldTokens(
     gen: Int,
     force: Boolean,
 ): List<TokenBalance>? {
-    val current = scope ?: return null
+    val current = scope.value ?: return null
     val key = "$gen:${current.accountId}"
     val now = clock().toLong().toULong()
     val held =
@@ -27,7 +27,7 @@ internal suspend fun PortfolioStore.trackHeldTokens(
             ran = { preferences.curatedProbeRan(key, now) },
             track = { preferences.trackHeld(current.network.network, it) },
         )
-    return held.takeIf { it.isNotEmpty() && gen == readGeneration }?.also { preferencesRevision += 1 }
+    return held.takeIf { it.isNotEmpty() && gen == readGeneration }?.also { preferencesRevision.value += 1 }
 }
 
 /**

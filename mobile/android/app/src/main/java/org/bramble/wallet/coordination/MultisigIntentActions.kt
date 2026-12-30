@@ -32,7 +32,7 @@ suspend fun CoordinationStore.updatedIntent(
 ): MultisigIntent {
     feeReplacement(stale)?.let { return it }
     val record =
-        multisigs.firstOrNull { it.id == stale.multisigId }
+        multisigs.value.firstOrNull { it.id == stale.multisigId }
             ?: throw CoreException.InvalidInput("That transaction is unavailable")
     return propose(MultisigProposalRequest.Repropose(stale.id), record, tokens, confirmResend)
 }

@@ -30,7 +30,7 @@ class SettingsDeployRowTest {
         val node = FixtureNode(deployed = false)
         openPublicWalletOn(node)
         r.waitForHome()
-        assertEquals(DeploymentState.UNDEPLOYED, r.onMain { deployment })
+        assertEquals(DeploymentState.UNDEPLOYED, r.onMain { deployment.value })
         assertFalse("Home shows no deploy notice", r.hasTextNow(SendCopy.settingsDeployRow))
 
         r.tapDescribed("Settings")
@@ -44,7 +44,7 @@ class SettingsDeployRowTest {
 
         node.deployed = true
         r.onMain { refreshSendState() }
-        assertEquals(DeploymentState.DEPLOYED, r.onMain { deployment })
+        assertEquals(DeploymentState.DEPLOYED, r.onMain { deployment.value })
         r.tap(SendCopy.settingsDeployRow)
         r.waitForText(SendCopy.alreadyDeployed, TIMEOUT_MS)
         assertEquals("nothing reaches the node from these screens", 0, node.writes.get())

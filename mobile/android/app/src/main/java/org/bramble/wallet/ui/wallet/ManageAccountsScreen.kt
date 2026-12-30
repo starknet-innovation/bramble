@@ -11,6 +11,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -45,9 +46,11 @@ import org.bramble.wallet.ledger.LedgerRoute
 import org.bramble.wallet.saveLabel
 import org.bramble.wallet.select
 import org.bramble.wallet.ui.CopyButton
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectNetworkLabel
 import org.bramble.wallet.ui.ledger.LedgerAddAccountFlow
 import org.bramble.wallet.ui.ledger.LedgerCopy
-import org.bramble.wallet.visibleRecords
+import org.bramble.wallet.visible
 
 /** A label or group name, as the core's `is_account_label` bounds it (1–64 characters, trimmed). */
 internal const val NAME_LIMIT = 64
@@ -77,7 +80,7 @@ fun ManageAccountsScreen(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
             verticalArrangement = Arrangement.spacedBy(BrambleSpace.lg),
         ) {
-            FlowHeader("Accounts & groups", network = store.networkLabel, back = back)
+            FlowHeader("Accounts & groups", network = store.collectNetworkLabel(), back = back)
             ActiveAccountSection(store)
             Eyebrow("Accounts")
             AccountList(store)
@@ -94,10 +97,11 @@ fun ManageAccountsScreen(
 @Composable
 private fun AccountList(store: WalletStore) {
     val scope = rememberCoroutineScope()
+    val accounts by store.accounts.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.xs)) {
-        store.visibleRecords.forEach { record ->
+        accounts.records.visible().forEach { record ->
             Row(verticalAlignment = Alignment.CenterVertically) {
-                AccountRow(record, record.id == store.activeRecord?.id, Modifier.weight(1f)) {
+                AccountRow(record, record.id == accounts.active?.id, Modifier.weight(1f)) {
                     scope.launch { runCatching { store.select(record.id) }.onFailure(store::showError) }
                 }
                 CopyButton(store, record.address, "Copy ${record.displayName} address")
@@ -111,7 +115,7 @@ private fun AccountList(store: WalletStore) {
 @Composable
 private fun ActiveAccountSection(store: WalletStore) {
     val scope = rememberCoroutineScope()
-    val active = store.activeRecord ?: return
+    val active = store.collectAccounts().active ?: return
     var label by remember(active.id) { mutableStateOf(active.label ?: "") }
     Eyebrow("Active account")
     BrambleField(
@@ -122,7 +126,7 @@ private fun ActiveAccountSection(store: WalletStore) {
         kind = SecretKind.ADDRESS,
         hint = "Shown instead of the address. Leave empty to clear.",
     )
-    PillButton("Save name", kind = PillKind.SECONDARY, busy = store.busy) {
+    PillButton("Save name", kind = PillKind.SECONDARY, busy = store.busy.collectAsState().value) {
         scope.launch { store.saveLabel(active.id, label) }
     }
     MenuGroup {
@@ -232,13 +236,13 @@ private fun AddOptions(
     open: (AddStage) -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.md)) {
-        FlowHeader("Add a new account", network = store.networkLabel, back = close)
+        FlowHeader("Add a new account", network = store.collectNetworkLabel(), back = close)
         if (store.hasRecoveryPhrase) {
             OptionCard(
                 BrambleIconName.WALLET,
                 "Regular account",
                 "Create the next account from this wallet’s recovery phrase.",
-                enabled = !store.busy,
+                enabled = !store.busy.collectAsState().value,
             ) {
                 // The store's scope: closing the chooser mid-call must not skip the reload and
                 // toast after the core has added the account.

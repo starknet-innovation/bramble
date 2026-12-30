@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -36,9 +37,10 @@ import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.textStyle
-import org.bramble.wallet.hiddenRecords
+import org.bramble.wallet.hidden
 import org.bramble.wallet.readOnly
 import org.bramble.wallet.setHidden
+import org.bramble.wallet.ui.collectAccounts
 import org.bramble.wallet.unusableAccounts
 import org.bramble.wallet.unusableReasonText
 
@@ -62,7 +64,7 @@ internal fun HideAccountButton(
 /** "Hidden accounts" (`hiddenAccountsSection`): this network's hidden accounts, each with Show. */
 @Composable
 internal fun HiddenAccountsSection(store: WalletStore) {
-    val hidden = store.hiddenRecords
+    val hidden = store.collectAccounts().records.hidden()
     if (hidden.isEmpty()) return
     Eyebrow("Hidden accounts")
     StatusLine("Hidden accounts stay in the wallet, out of the drawer and send pickers.")
@@ -83,7 +85,8 @@ internal fun HiddenAccountsSection(store: WalletStore) {
 @Composable
 internal fun UnusableAccountsSection(store: WalletStore) {
     var accounts by remember { mutableStateOf(emptyList<UnusableAccount>()) }
-    LaunchedEffect(store.records) { accounts = store.unusableAccounts() }
+    val records = store.collectAccounts().records
+    LaunchedEffect(records) { accounts = store.unusableAccounts() }
     if (accounts.isEmpty()) return
     Eyebrow("Not usable on this device")
     StatusLine("These accounts stay in your wallet. Use them in the Bramble extension.")
@@ -124,7 +127,12 @@ internal fun ReadyKeyNoticeCard(
     store: WalletStore,
     moveFunds: () -> Unit,
 ) {
-    if (!ReadyKeyNotice.shows(store.activeRecord)) return
+    if (!ReadyKeyNotice.shows(
+            store.collectAccounts().active,
+        )
+    ) {
+        return
+    }
     val skin = LocalSkin.current
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.xs)) {
         Row(
@@ -140,6 +148,8 @@ internal fun ReadyKeyNoticeCard(
         }
         Text(ReadyKeyNotice.BODY, color = skin.muted, style = textStyle(BrambleTypeScale.caption))
         // `canMoveFunds`: no Move funds while the account is read-only.
-        if (!store.readOnly) PillButton(ReadyKeyNotice.MOVE_FUNDS, kind = PillKind.SECONDARY, onClick = moveFunds)
+        if (!readOnly(store.signability.collectAsState().value)) {
+            PillButton(ReadyKeyNotice.MOVE_FUNDS, kind = PillKind.SECONDARY, onClick = moveFunds)
+        }
     }
 }

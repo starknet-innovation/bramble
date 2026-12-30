@@ -1,6 +1,8 @@
 package org.bramble.wallet.browser
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import org.bramble.core.DappCard
 import org.bramble.core.Strk20NoticeKind
 import org.bramble.wallet.WalletStore
@@ -32,6 +34,7 @@ internal fun DappStrk20Sheet(
     val flow = sink.strk20
     val copy = strk20Copy(card.kind, card.origin) ?: return
     val running = flow.active?.id == card.id
+    val busy by store.busy.collectAsState()
     DappApprovalSheet(card, copy.title) {
         card.kind.strk20Network()?.let { StatusLine(networkName(it)) }
         DappAddress(copy.address)
@@ -41,7 +44,7 @@ internal fun DappStrk20Sheet(
         if (!running) {
             val poisoned = (card.kind as? DappCard.Strk20Invoke)?.addressPoisoning == true
             if (poisoned) StatusLine(DappCopy.signWontSend, StatusTone.DANGER)
-            val allowed = approvalArmed(card.id) && !card.blocked && !poisoned && !store.busy
+            val allowed = approvalArmed(card.id) && !card.blocked && !poisoned && !busy
             DappApprovalActions(copy.action, allowed, { bridge.deliver(sink.deny(card)) }) {
                 flow.approve(card, store.appScope, bridge::deliver)
                 store.scheduleIdleLock()
@@ -68,6 +71,7 @@ private fun Strk20Progress(
     store: WalletStore,
     flow: DappStrk20Decisions,
 ) {
+    val busy by store.busy.collectAsState()
     when (val stage = flow.stage) {
         Strk20Stage.Working -> {
             StatusLine(if (flow.writing) SendCopy.titleConfirming else DappCopy.strk20Working)
@@ -77,7 +81,7 @@ private fun Strk20Progress(
         is Strk20Stage.FeeReview -> {
             reviewRisks(stage.review).forEach { StatusLine(it, StatusTone.DANGER) }
             CostBox(reviewCost(stage.review)) { flow.retryFee(store.appScope) }
-            DappApprovalActions(SendCopy.confirmLabel, stage.review.canConfirm && !store.busy, flow::close) {
+            DappApprovalActions(SendCopy.confirmLabel, stage.review.canConfirm && !busy, flow::close) {
                 flow.confirm(store.appScope)
             }
         }
@@ -90,7 +94,7 @@ private fun Strk20Progress(
             DappAddress(stage.fee.amount)
             StatusLine(DappCopy.strk20RelayRecipient)
             DappAddress(stage.fee.recipient)
-            DappApprovalActions(SendCopy.confirmLabel, !store.busy, flow::close) { flow.confirm(store.appScope) }
+            DappApprovalActions(SendCopy.confirmLabel, !busy, flow::close) { flow.confirm(store.appScope) }
         }
 
         Strk20Stage.Failed -> {

@@ -10,6 +10,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.lifecycle.viewmodel.compose.viewModel
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
@@ -43,6 +44,7 @@ import org.bramble.wallet.send.back
 import org.bramble.wallet.send.close
 import org.bramble.wallet.send.reviewCost
 import org.bramble.wallet.send.startReview
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /** Runs the NFT preflight before handing over to Send's existing plan, confirmation and receipt. */
 @Composable
@@ -53,6 +55,8 @@ internal fun NftSendScreen(
     viewActivity: () -> Unit,
     done: (Boolean) -> Unit,
 ) {
+    // The gallery's own ViewModel in this entry, so a sent NFT leaves the list.
+    val gallery = viewModel { NftGalleryViewModel(store) }
     val model = remember(account.id, item.id) { store.makeSendModel() } ?: return
     val input = remember(model) { NftRecipient(store, item, model) }
     val scope = rememberCoroutineScope()
@@ -62,11 +66,11 @@ internal fun NftSendScreen(
     BackHandler(onBack = back)
     LaunchedEffect(model.stage) {
         if (model.stage == Stage.SUBMITTED) {
-            store.appScope.launch { store.refreshNftGallery(account.id) }
+            gallery.refresh(account.id)
         }
     }
 
-    FlowHeader("Send NFT", network = store.networkLabel, back = back)
+    FlowHeader("Send NFT", network = store.collectNetworkLabel(), back = back)
     when (model.stage) {
         Stage.RECIPIENT, Stage.DETAILS, Stage.ASSET -> {
             NftRecipientForm(input, item, account.address) { scope.launch { input.prepare() } }
@@ -214,7 +218,12 @@ private class NftRecipient(
         )
         currentCoroutineContext().ensureActive()
         if (!canSend) return null
-        return transfer.plan(store.feeBalance.takeIf { store.portfolio.scope?.accountId == account.id })
+        return transfer.plan(
+            store.feeBalance.takeIf {
+                store.portfolio.scope.value
+                    ?.accountId == account.id
+            },
+        )
     }
 
     suspend fun confirm() {

@@ -14,6 +14,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -51,6 +52,7 @@ import org.bramble.wallet.send.DeployFlowModel
 import org.bramble.wallet.send.Outcome
 import org.bramble.wallet.send.ReceiptCard
 import org.bramble.wallet.send.SendFlowModel
+import org.bramble.wallet.ui.collectNetworkInfo
 import org.bramble.wallet.ui.shortAddress
 
 // The create flow's progress and its last two stages, port of iOS `CoordinationControls.swift`
@@ -188,11 +190,12 @@ private fun LocalFunding(
     val scope = rememberCoroutineScope()
     var source by remember { mutableStateOf<String?>(null) }
     var opening by remember { mutableStateOf(false) }
-    val sources = MultisigFunding.fundingSources(store.records)
+    val accounts by store.accounts.collectAsState()
+    val sources = MultisigFunding.fundingSources(accounts.records)
     val selected =
         source?.takeIf { id -> sources.any { it.id == id } }
-            ?: MultisigFunding.defaultFundingSource(sources, store.activeRecord?.id)
-    val strk = store.networkInfo.tokens.any { it.symbol == "STRK" }
+            ?: MultisigFunding.defaultFundingSource(sources, accounts.active?.id)
+    val strk = store.collectNetworkInfo().tokens.any { it.symbol == "STRK" }
     Text(
         MultisigSetupCopy.fundFrom,
         color = skin.muted,

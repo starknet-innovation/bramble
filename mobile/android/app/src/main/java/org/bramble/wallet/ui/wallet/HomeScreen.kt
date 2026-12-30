@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -18,7 +19,6 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.text.style.TextAlign
 import kotlinx.coroutines.launch
 import org.bramble.wallet.FeatureFlagStore
-import org.bramble.wallet.Tab
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleControl
 import org.bramble.wallet.design.BrambleIcon
@@ -42,6 +42,8 @@ import org.bramble.wallet.shieldReadOnly
 import org.bramble.wallet.staking.StakingCopy
 import org.bramble.wallet.stakingAvailable
 import org.bramble.wallet.strkFunded
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectEnabled
 
 /**
  * `homeView()` from `portfolio/home-view.ts`, port of the iOS `HomeView`: hero total, the four
@@ -60,6 +62,8 @@ fun HomeScreen(
 ) {
     val skin = LocalSkin.current
     var menuOpen by remember { mutableStateOf(false) }
+    val accounts by store.accounts.collectAsState()
+    val network by store.network.collectAsState()
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.xl)) {
         Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.xs)) {
             org.bramble.wallet.portfolio
@@ -85,7 +89,7 @@ fun HomeScreen(
                 ) { menuOpen = !menuOpen }
             }
             if (menuOpen) {
-                PortfolioMenu(store, actions.manageTokens) { menuOpen = false }
+                PortfolioMenu(store, actions) { menuOpen = false }
             }
             org.bramble.wallet.portfolio
                 .PortfolioTokenList(
@@ -103,7 +107,7 @@ fun HomeScreen(
             MenuGroup { MenuRow(BrambleIconName.IMAGE, "NFTs", onClick = actions.nfts) }
         }
         // Where the core's staking policy is on (Mainnet): the extension's Staking tab.
-        if (store.stakingAvailable) {
+        if (stakingAvailable(accounts.active, network)) {
             MenuGroup {
                 MenuRow(BrambleIconName.TRENDING_UP, StakingCopy.title, onClick = actions.staking)
             }
@@ -121,29 +125,38 @@ private fun ActionRow(
     store: WalletStore,
     actions: HomeActions,
 ) {
+    val active = store.collectAccounts().active
+    val network by store.network.collectAsState()
+    val signability by store.signability.collectAsState()
+    val deployment by store.deployment.collectAsState()
     HomeActionLayout {
-        val active = store.activeRecord
-        ActionTile("Send", BrambleIconName.SEND, enabled = active != null && !store.readOnly) {
+        ActionTile("Send", BrambleIconName.SEND, enabled = active != null && !readOnly(signability)) {
             actions.send()
         }
         // Hidden while the remote `swap.enabled` kill switch is on for this network.
-        if (store.flags.enabled(FeatureFlagStore.SWAP, store.network)) {
+        if (store.flags.collectEnabled(FeatureFlagStore.SWAP, network)) {
             ActionTile(
                 org.bramble.wallet.swap.SwapCopy.homeAction,
                 BrambleIconName.SWAP,
-                enabled = active != null && !store.readOnly,
+                enabled = active != null && !readOnly(signability),
                 onClick = actions.swap,
             )
         }
         ActionTile("Receive", BrambleIconName.QR_CODE, onClick = actions.receive)
         org.bramble.wallet.privacy.ShieldActionTile(
             org.bramble.core.shieldTile(
-                store.network,
-                store.deployment,
-                store.strkFunded,
-                store.privacy.reading,
+                network,
+                deployment,
+                store.strkFunded(
+                    store.portfolio.balances
+                        .collectAsState()
+                        .value,
+                ),
+                store.privacy.reading
+                    .collectAsState()
+                    .value,
             ),
-            readOnly = store.shieldReadOnly,
+            readOnly = shieldReadOnly(signability),
             journey = actions.privacy,
         )
     }
@@ -160,6 +173,7 @@ private fun ActionRow(
  * @property manageTokens opens the token list (Manage tokens).
  * @property staking opens staking, offered only where the core's policy has it on.
  * @property nfts opens the NFT gallery when preview and display are enabled.
+ * @property settings switches the dock to the Settings tab.
  */
 data class HomeActions(
     val receive: () -> Unit,
@@ -170,6 +184,7 @@ data class HomeActions(
     val manageTokens: () -> Unit,
     val staking: () -> Unit = {},
     val nfts: () -> Unit = {},
+    val settings: () -> Unit = {},
 )
 
 /** A disabled action tile's opacity. */
@@ -217,19 +232,19 @@ internal fun ActionTile(
 @Composable
 private fun PortfolioMenu(
     store: WalletStore,
-    manageTokens: () -> Unit,
+    actions: HomeActions,
     close: () -> Unit,
 ) {
     val scope = rememberCoroutineScope()
     MenuGroup {
         MenuRow(BrambleIconName.COINS, "Manage tokens") {
             close()
-            manageTokens()
+            actions.manageTokens()
         }
         MenuDivider()
         MenuRow(BrambleIconName.SETTINGS, "Wallet settings") {
             close()
-            store.tab = Tab.SETTINGS
+            actions.settings()
         }
         MenuDivider()
         MenuRow(BrambleIconName.REFRESH, "Refresh portfolio", chevron = false) {

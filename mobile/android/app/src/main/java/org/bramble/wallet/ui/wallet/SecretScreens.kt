@@ -10,6 +10,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -33,6 +34,7 @@ import org.bramble.wallet.design.PillButton
 import org.bramble.wallet.design.PillKind
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.revealPhrase
+import org.bramble.wallet.ui.collectNetworkLabel
 import org.bramble.wallet.ui.onboarding.RecoveryWordGrid
 
 private const val REVEAL_WARNING =
@@ -59,7 +61,7 @@ fun RevealScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
     ) {
-        FlowHeader("Reveal secrets", subtitle = "Recovery phrase", network = store.networkLabel, back = back)
+        FlowHeader("Reveal secrets", subtitle = "Recovery phrase", network = store.collectNetworkLabel(), back = back)
         Row(horizontalArrangement = Arrangement.spacedBy(BrambleLayout.pillGap)) {
             BrambleIcon(BrambleIconName.ALERT, skin.danger, BrambleLayout.revealAlertIcon)
             Text(
@@ -84,7 +86,7 @@ fun RevealScreen(
             PillButton(
                 "Reveal secrets",
                 icon = BrambleIconName.LOCK,
-                busy = store.busy,
+                busy = store.busy.collectAsState().value,
                 enabled = passphrase.isNotEmpty(),
             ) {
                 val attempt = passphrase
@@ -116,7 +118,12 @@ fun RemoveWalletScreen(
         Modifier.fillMaxSize().padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
     ) {
-        FlowHeader("Remove wallet", subtitle = "From this device only", network = store.networkLabel, back = back)
+        FlowHeader(
+            "Remove wallet",
+            subtitle = "From this device only",
+            network = store.collectNetworkLabel(),
+            back = back,
+        )
         Text(
             "Your funds stay on Starknet, but you will need your recovery phrase to restore this wallet.",
             color = skin.muted,
@@ -126,7 +133,12 @@ fun RemoveWalletScreen(
             passphrase =
                 it
         })
-        PillButton("Remove wallet", kind = PillKind.DANGER, busy = store.busy, enabled = passphrase.isNotEmpty()) {
+        PillButton(
+            "Remove wallet",
+            kind = PillKind.DANGER,
+            busy = store.busy.collectAsState().value,
+            enabled = passphrase.isNotEmpty(),
+        ) {
             val attempt = passphrase
             passphrase = ""
             scope.launch {

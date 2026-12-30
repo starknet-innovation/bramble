@@ -1,12 +1,16 @@
 package org.bramble.wallet.browser
 
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import kotlinx.coroutines.launch
 import org.bramble.core.CoreException
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.coordination.refreshShared
 import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectNetworkMultisigs
 import org.bramble.wallet.ui.wallet.ActivitySelect
 
 /**
@@ -22,16 +26,17 @@ internal fun PresentedAccountPicker(
     sink: DappRequestSink,
 ) {
     val lane = sink.multisig
-    // Only this network's: just after a switch the list can still hold the last network's.
-    val multisigs = store.coordination.multisigs.filter { it.network == store.network }
+    val multisigs = store.collectNetworkMultisigs()
+    val network by store.network.collectAsState()
+    val activeRecord = store.collectAccounts().active
     val unreadable = lane.presented == DappPresented.Unreadable
-    val loading = lane.presented.multisigLoading(multisigs, store.network)
+    val loading = lane.presented.multisigLoading(multisigs, network)
     if (multisigs.isEmpty() && !unreadable && !loading) return
-    val active = if (loading) "" else store.activeRecord?.displayName ?: DappCopy.connectAccount
+    val active = if (loading) "" else activeRecord?.displayName ?: DappCopy.connectAccount
     val options = listOf<Pair<String, String?>>(active to null) + multisigs.map { multisigName(it) to it.id }
     ActivitySelect(DappCopy.connectAccount, options, lane.presented.presentedMultisig(multisigs)?.id) { id ->
         try {
-            lane.present(id, store.network)
+            lane.present(id, network)
             // A card needs the multisig's signers: read them now (silent on failure).
             if (id != null) store.appScope.launch { store.coordination.refreshShared(id) }
         } catch (ignored: CoreException) {

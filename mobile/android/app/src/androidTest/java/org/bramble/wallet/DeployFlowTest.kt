@@ -50,7 +50,7 @@ class DeployFlowTest {
     fun quotesOnOpenPostsOnce() {
         val node = FixtureNode(deployed = false)
         openPublicWalletOn(node)
-        assertEquals(DeploymentState.UNDEPLOYED, onMainThread { deployment })
+        assertEquals(DeploymentState.UNDEPLOYED, onMainThread { deployment.value })
         show()
         // No press: the fee is quoted as the screen opens.
         waitForText(SendCopy.maximumFeePrefix, substring = true)
@@ -79,7 +79,7 @@ class DeployFlowTest {
     fun alreadyDeployedHasNothingToDo() {
         val node = FixtureNode(deployed = true)
         openPublicWalletOn(node)
-        assertEquals(DeploymentState.DEPLOYED, onMainThread { deployment })
+        assertEquals(DeploymentState.DEPLOYED, onMainThread { deployment.value })
         show()
         waitForText(SendCopy.alreadyDeployed)
         rule.onAllNodes(hasText(SendCopy.alreadyDeployed))[0].assertIsNotEnabled()

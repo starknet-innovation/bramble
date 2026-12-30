@@ -2,6 +2,7 @@ package org.bramble.wallet.browser
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,6 +36,7 @@ import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.send.SendDriver
 import org.bramble.wallet.send.SendFailureText
 import org.bramble.wallet.send.reviewCost
+import org.bramble.wallet.ui.collectAccounts
 
 /**
  * The dapp card opens a core plan. Only the fee review's Confirm can sign and submit. A presented
@@ -62,8 +64,8 @@ internal fun DappInvokeSheet(
         approvalArmed(card.id) &&
             !card.blocked &&
             !poisoned &&
-            !store.busy &&
-            presentsInvoke(store, bridge.sink, invoke)
+            !store.busy.collectAsState().value &&
+            presentsInvoke(store.collectAccounts().active, bridge.sink, invoke)
     DappApprovalSheet(card, DappCopy.invokeTitle) {
         StatusLine(networkName(invoke.network))
         DappAddress(invoke.address)
@@ -163,11 +165,15 @@ private class DappInvokeFlow(
     val lines = invoke.callSummaries + listOfNotNull(DappCopy.invokeProposal.takeIf { proposes })
 
     suspend fun start() {
-        if (stage != InvokeStage.Request || !presentsInvoke(store, bridge.sink, invoke)) return
+        if (stage != InvokeStage.Request || !presentsInvoke(store.activeRecord, bridge.sink, invoke)) return
         val account = invokeSigner(store, invoke)
         if (!multisig && account == null) return
         // ponytail: a multisig's STRK is not read here; null is "unknown" to the core.
-        val feeBalance = store.feeBalance.takeIf { store.portfolio.scope?.accountId == invoke.accountId }
+        val feeBalance =
+            store.feeBalance.takeIf {
+                store.portfolio.scope.value
+                    ?.accountId == invoke.accountId
+            }
         when (val start = bridge.sink.decisions.invoke(card, feeBalance)) {
             is DappInvokeStart.Settled -> {
                 val settled = bridge.sink.decisions.invokeRefused(start)
@@ -222,7 +228,7 @@ private class DappInvokeFlow(
 
     suspend fun confirm() {
         val review = (stage as? InvokeStage.Review)?.review ?: return
-        if (!review.canConfirm || !presentsInvoke(store, bridge.sink, invoke)) return
+        if (!review.canConfirm || !presentsInvoke(store.activeRecord, bridge.sink, invoke)) return
         if (bridge.sink.isBlockedSite(card.origin)) {
             close()
         } else {
@@ -323,16 +329,16 @@ private fun invokeResult(status: TxStatus): InvokeStage.Finished =
 private fun invokeFailure(failure: SendFailure): InvokeStage.Finished =
     InvokeStage.Finished(SendFailureText.message(failure), failed = true)
 
-/** Whether [invoke]'s account is the one sites see: the presented multisig, else the active account. */
+/** Whether [invoke]'s account is the one sites see: the presented multisig, else the [active] account. */
 private fun presentsInvoke(
-    store: WalletStore,
+    active: AccountRecord?,
     sink: DappRequestSink,
     invoke: DappCard.Invoke,
 ): Boolean =
     if (invoke.multisigThreshold != null) {
         sink.multisig.presented == DappPresented.Multisig(invoke.accountId)
     } else {
-        store.activeRecord?.id == invoke.accountId
+        active?.id == invoke.accountId
     }
 
 /**
@@ -345,7 +351,7 @@ private fun invokeSigner(
 ): AccountRecord? {
     if (invoke.multisigThreshold == null) return store.activeRecord?.takeIf { it.network == invoke.network }
     val members =
-        store.coordination.multisigs
+        store.coordination.multisigs.value
             .firstOrNull { it.id == invoke.accountId }
             ?.localSignerAccountIds
             .orEmpty()

@@ -1,6 +1,7 @@
 package org.bramble.wallet.staking
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.async
@@ -161,6 +162,9 @@ class StakingModel internal constructor(
     var pasteError by mutableStateOf<String?>(null)
         private set
 
+    /** The pools' stake and unstake fields, as typed, by row and action; emptied with the pools. */
+    internal val amounts = mutableStateMapOf<String, String>()
+
     private var generation = 0
     private var positionsRead = 0
     private var directoryRead = 0
@@ -283,6 +287,7 @@ class StakingModel internal constructor(
     fun closeValidator() {
         generation++
         validator = null
+        amounts.clear()
         pools = StakingLoad.Loading
     }
 

@@ -14,15 +14,19 @@ fun WalletStore.makeSwapModel(startToken: String? = null): SwapFlowModel? {
     val account = activeRecord ?: return null
     val held =
         portfolio.tracked
-            .mapNotNull { tracked -> portfolio.balance(tracked.token)?.let { tracked.token.id to it.balance } }
-            .toMap()
+            .mapNotNull { tracked ->
+                portfolio.balances.value.balance(tracked.token)?.let {
+                    tracked.token.id to
+                        it.balance
+                }
+            }.toMap()
     return SwapFlowModel(
         walletCore,
         networkInfo,
         account,
         portfolio.preferences,
         held,
-        portfolio.priceView,
+        portfolio.priceView.value,
         startToken,
         http = portfolio.transport,
         rpc = rpc.transport,

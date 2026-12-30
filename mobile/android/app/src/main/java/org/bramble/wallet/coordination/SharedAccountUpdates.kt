@@ -25,7 +25,7 @@ suspend fun CoordinationStore.renameShared(
  * downgrades the stored view. One refresh per account at a time.
  */
 suspend fun CoordinationStore.refreshShared(id: String) {
-    val record = multisigs.firstOrNull { it.id == id } ?: return
+    val record = multisigs.value.firstOrNull { it.id == id } ?: return
     if (!refreshing.add(id)) return
     val started = generation
     try {

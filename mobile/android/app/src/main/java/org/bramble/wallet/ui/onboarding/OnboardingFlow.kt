@@ -1,7 +1,6 @@
 package org.bramble.wallet.ui.onboarding
 
-import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.ContentTransform
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
@@ -10,14 +9,19 @@ import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.IntOffset
+import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.navigation3.runtime.NavEntry
+import androidx.navigation3.ui.NavDisplay
 import kotlinx.coroutines.launch
-import org.bramble.core.LedgerAccountRequest
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.confirmBackup
 import org.bramble.wallet.create
@@ -30,28 +34,10 @@ import org.bramble.wallet.importWallet
 import org.bramble.wallet.revealPendingBackup
 import org.bramble.wallet.ui.ledger.LedgerOnboardingStep
 
-private enum class Step {
-    WELCOME,
-    IMPORT_METHOD,
-    RECOVERY_PHRASE,
-    LEDGER,
-    PASSPHRASE,
-    REVIEW_ACCOUNT,
-    FIND_ACCOUNTS,
-    REVEAL_BACKUP,
-    SAVE_PHRASE,
-    CONFIRM_BACKUP,
-    COMPLETE,
-}
-
 /** The navigation and side effects each step triggers; built by [OnboardingFlow] over its state. */
 private data class StepActions(
-    val push: (Step) -> Unit,
-    val pop: () -> Unit,
-    val replace: (Step) -> Unit,
-    val choose: (OnboardingPath) -> Unit,
+    val flow: OnboardingViewModel,
     val phraseEntered: (String) -> Unit,
-    val ledgerPicked: (List<LedgerAccountRequest>) -> Unit,
     val passphraseAccepted: suspend (String) -> Unit,
     /** Runs [body] in the flow's scope; a failure is shown as the store's error toast. */
     val launch: (suspend () -> Unit) -> Unit,
@@ -64,15 +50,20 @@ private data class StepActions(
  *   import: welcome → method → recovery phrase → passphrase → find your accounts → all set
  *   Ledger: welcome → method → connect and pick → passphrase → all set
  *
- * The vault is written when the passphrase is accepted; after that the stack is replaced, so
- * neither the back control nor the system back gesture returns past it. An imported vault stays
- * recovery pending until discovery restores its accounts, so unlocking one resumes at "Find your
- * accounts" ([resumingDiscovery], `Route.DISCOVERY`). Likewise a created vault stays backup
- * pending until Confirm backup succeeds, so unlocking one resumes at Save phrase
- * ([resumingBackup], `Route.BACKUP`), after a passphrase check when the unlock did not already
- * reveal the words. Steps slide and fade on
- * the out ease over `drawerMs`; Compose scales that by the system animator setting, so it is a
- * cut when animations are off.
+ * The steps are Navigation 3 entries over [OnboardingViewModel.stack], one per route, so a
+ * configuration change keeps the step; the system back gesture pops them. The vault is written
+ * when the passphrase is accepted; after that the stack is replaced, so neither the back control
+ * nor the system back gesture returns past it. An imported vault stays recovery pending until
+ * discovery restores its accounts, so unlocking one resumes at "Find your accounts"
+ * ([resumingDiscovery], `Route.DISCOVERY`). Likewise a created vault stays backup pending until
+ * Confirm backup succeeds, so unlocking one resumes at Save phrase ([resumingBackup],
+ * `Route.BACKUP`), after a passphrase check when the unlock did not already reveal the words.
+ *
+ * Secrets stay in the composition, never in the view model, so a recreation drops them. Each step
+ * then shows its fields empty, and a passphrase step that would import a phrase no longer held goes
+ * back to the recovery phrase step to collect it again. Steps slide and fade on the out ease over
+ * `drawerMs`; Compose scales that by the system animator setting, so it is a cut when animations
+ * are off.
  */
 @Composable
 fun OnboardingFlow(
@@ -81,69 +72,63 @@ fun OnboardingFlow(
     resumingBackup: Boolean = false,
 ) {
     val scope = rememberCoroutineScope()
-    var steps by remember { mutableStateOf(listOf(firstStep(store, resumingDiscovery, resumingBackup))) }
-    var path by remember { mutableStateOf(if (resumingDiscovery) OnboardingPath.RECOVER else OnboardingPath.CREATE) }
-    var forward by remember { mutableStateOf(true) }
+    val first =
+        when {
+            resumingDiscovery -> OnboardingKey.FindAccounts
+            resumingBackup -> OnboardingKey.SavePhrase
+            else -> OnboardingKey.Welcome
+        }
+    val flow = viewModel(key = "onboarding:$first") { OnboardingViewModel(store, first) }
     // Typed on the recovery step, handed to the core at the passphrase step, then cleared.
     var importedPhrase by remember { mutableStateOf("") }
-    // The Ledger accounts picked on the connect step (public keys only), created at the passphrase.
-    var ledgerRequests by remember { mutableStateOf(emptyList<LedgerAccountRequest>()) }
-
-    fun push(step: Step) {
-        forward = true
-        steps = steps + step
-    }
-
-    fun pop() {
-        forward = false
-        if (steps.size > 1) steps = steps.dropLast(1)
-    }
-
-    fun replace(step: Step) {
-        forward = true
-        steps = listOf(step)
+    // A fresh composition (a recreation) holds no phrase: collect it again rather than import none.
+    LaunchedEffect(flow) {
+        if (flow.path == OnboardingPath.RECOVER && importedPhrase.isEmpty()) flow.stack.remove(OnboardingKey.Passphrase)
     }
 
     val actions =
         StepActions(
-            push = ::push,
-            pop = ::pop,
-            replace = ::replace,
-            choose = { path = it },
+            flow = flow,
             phraseEntered = { importedPhrase = it },
-            ledgerPicked = { ledgerRequests = it },
             passphraseAccepted = { passphrase ->
+                val path = flow.path
                 if (path == OnboardingPath.LEDGER) {
-                    store.createLedgerWallet(passphrase, ledgerRequests)
+                    store.createLedgerWallet(passphrase, flow.ledgerRequests)
                 } else {
                     writeVault(store, path, passphrase, importedPhrase) { importedPhrase = "" }
                 }
-                replace(stepAfterVault(path))
+                flow.replace(stepAfterVault(path))
             },
             launch = { body -> scope.launch { runCatching { body() }.onFailure(store::showError) } },
         )
 
-    BackHandler(enabled = steps.size > 1) { pop() }
     Box(Modifier.fillMaxSize()) {
         OnboardingBackdrop()
         OnboardingCard {
-            AnimatedContent(
-                targetState = steps.last(),
-                transitionSpec = {
-                    val spec = brambleTween<androidx.compose.ui.unit.IntOffset>(BrambleMotion.drawerMs)
-                    val fade = brambleTween<Float>(BrambleMotion.drawerMs)
-                    val sign = if (forward) 1 else -1
-                    slideInHorizontally(spec) { sign * it } + fadeIn(fade) togetherWith
-                        slideOutHorizontally(spec) { -sign * it } + fadeOut(fade)
-                },
-                label = "onboarding-step",
+            NavDisplay(
+                backStack = flow.stack,
+                onBack = flow::pop,
+                transitionSpec = { slide(forward = true) },
+                popTransitionSpec = { slide(forward = false) },
+                predictivePopTransitionSpec = { slide(forward = false) },
             ) { step ->
-                StepContent(step, store, path, actions) {
-                    scope.launch { runCatching { store.finishOnboarding() } }
+                NavEntry(step) {
+                    StepContent(step, store, actions) {
+                        scope.launch { runCatching { store.finishOnboarding() } }
+                    }
                 }
             }
         }
     }
+}
+
+/** The step change: the new step slides in from the end ([forward]) or the start, with a fade. */
+private fun slide(forward: Boolean): ContentTransform {
+    val spec = brambleTween<IntOffset>(BrambleMotion.drawerMs)
+    val fade = brambleTween<Float>(BrambleMotion.drawerMs)
+    val sign = if (forward) 1 else -1
+    return slideInHorizontally(spec) { sign * it } + fadeIn(fade) togetherWith
+        slideOutHorizontally(spec) { -sign * it } + fadeOut(fade)
 }
 
 /**
@@ -166,90 +151,73 @@ private suspend fun writeVault(
     }
 }
 
-/** The step the flow opens at: first run, resumed discovery, or a resumed backup. */
-private fun firstStep(
-    store: WalletStore,
-    resumingDiscovery: Boolean,
-    resumingBackup: Boolean,
-): Step =
-    when {
-        resumingDiscovery -> Step.FIND_ACCOUNTS
-        resumingBackup && store.pendingBackup.isEmpty() -> Step.REVEAL_BACKUP
-        resumingBackup -> Step.SAVE_PHRASE
-        else -> Step.WELCOME
-    }
-
 /** Where the flow goes once the vault is written; the stack is replaced so back cannot undo it. */
-private fun stepAfterVault(path: OnboardingPath): Step =
+private fun stepAfterVault(path: OnboardingPath): OnboardingKey =
     when (path) {
-        OnboardingPath.CREATE -> Step.REVIEW_ACCOUNT
-        OnboardingPath.RECOVER -> Step.FIND_ACCOUNTS
-        OnboardingPath.LEDGER -> Step.COMPLETE
+        OnboardingPath.CREATE -> OnboardingKey.ReviewAccount
+        OnboardingPath.RECOVER -> OnboardingKey.FindAccounts
+        OnboardingPath.LEDGER -> OnboardingKey.Complete
     }
 
-/**
- * One step of [OnboardingFlow]; [path] is the branch chosen at the welcome step, and [finish]
- * leaves onboarding from the last step.
- */
+/** One step of [OnboardingFlow]; [finish] leaves onboarding from the last step. */
 @Composable
 private fun StepContent(
-    step: Step,
+    step: OnboardingKey,
     store: WalletStore,
-    path: OnboardingPath,
     actions: StepActions,
     finish: () -> Unit,
 ) {
+    val flow = actions.flow
     when (step) {
-        Step.WELCOME -> {
+        OnboardingKey.Welcome -> {
             WelcomeStep(
                 create = {
-                    actions.choose(OnboardingPath.CREATE)
-                    actions.push(Step.PASSPHRASE)
+                    flow.path = OnboardingPath.CREATE
+                    flow.push(OnboardingKey.Passphrase)
                 },
                 recover = {
-                    actions.choose(OnboardingPath.RECOVER)
-                    actions.push(Step.IMPORT_METHOD)
+                    flow.path = OnboardingPath.RECOVER
+                    flow.push(OnboardingKey.ImportMethod)
                 },
             )
         }
 
-        Step.IMPORT_METHOD, Step.RECOVERY_PHRASE, Step.LEDGER -> {
+        OnboardingKey.ImportMethod, OnboardingKey.RecoveryPhrase, OnboardingKey.Ledger -> {
             ImportStep(step, store, actions)
         }
 
-        Step.PASSPHRASE -> {
-            PassphraseStep(store, path, back = actions.pop, submit = actions.passphraseAccepted)
+        OnboardingKey.Passphrase -> {
+            PassphraseStep(store, flow.path, back = flow::pop, submit = actions.passphraseAccepted)
         }
 
-        Step.REVIEW_ACCOUNT -> {
-            ReviewAccountStep(store) { actions.replace(Step.SAVE_PHRASE) }
+        OnboardingKey.ReviewAccount -> {
+            ReviewAccountStep(store) { flow.replace(OnboardingKey.SavePhrase) }
         }
 
-        Step.FIND_ACCOUNTS -> {
-            FindAccountsStep(store) { actions.replace(Step.COMPLETE) }
+        OnboardingKey.FindAccounts -> {
+            FindAccountsStep(store) { flow.replace(OnboardingKey.Complete) }
         }
 
-        Step.REVEAL_BACKUP -> {
-            RevealBackupStep(store) { password ->
-                store.revealPendingBackup(password)
-                actions.replace(Step.SAVE_PHRASE)
+        OnboardingKey.SavePhrase -> {
+            // A resumed backup whose words are not in memory checks the passphrase first.
+            val words by store.pendingBackup.collectAsState()
+            if (words.isEmpty()) {
+                RevealBackupStep(store) { password -> store.revealPendingBackup(password) }
+            } else {
+                SavePhraseStep(words) { flow.push(OnboardingKey.ConfirmBackup) }
             }
         }
 
-        Step.SAVE_PHRASE -> {
-            SavePhraseStep(store.pendingBackup) { actions.push(Step.CONFIRM_BACKUP) }
-        }
-
-        Step.CONFIRM_BACKUP -> {
-            ConfirmBackupStep(store.pendingBackup, back = actions.pop) {
+        OnboardingKey.ConfirmBackup -> {
+            ConfirmBackupStep(store.pendingBackup.collectAsState().value, back = flow::pop) {
                 actions.launch {
                     store.confirmBackup()
-                    actions.replace(Step.COMPLETE)
+                    flow.replace(OnboardingKey.Complete)
                 }
             }
         }
 
-        Step.COMPLETE -> {
+        OnboardingKey.Complete -> {
             CompleteStep(finish)
         }
     }
@@ -258,40 +226,41 @@ private fun StepContent(
 /** The steps between "Add an existing wallet" and the passphrase: the method, a phrase or a Ledger. */
 @Composable
 private fun ImportStep(
-    step: Step,
+    step: OnboardingKey,
     store: WalletStore,
     actions: StepActions,
 ) {
+    val flow = actions.flow
     when (step) {
-        Step.IMPORT_METHOD -> {
+        OnboardingKey.ImportMethod -> {
             ImportMethodStep(
-                back = actions.pop,
+                back = flow::pop,
                 recoveryPhrase = {
                     // Back from the Ledger choice leaves the path at LEDGER: reset it.
-                    actions.choose(OnboardingPath.RECOVER)
-                    actions.push(Step.RECOVERY_PHRASE)
+                    flow.path = OnboardingPath.RECOVER
+                    flow.push(OnboardingKey.RecoveryPhrase)
                 },
                 ledger = {
-                    actions.choose(OnboardingPath.LEDGER)
-                    actions.push(Step.LEDGER)
+                    flow.path = OnboardingPath.LEDGER
+                    flow.push(OnboardingKey.Ledger)
                 },
             )
         }
 
-        Step.LEDGER -> {
-            LedgerOnboardingStep(store, back = actions.pop) { requests ->
-                actions.ledgerPicked(requests)
-                actions.push(Step.PASSPHRASE)
+        OnboardingKey.Ledger -> {
+            LedgerOnboardingStep(store, back = flow::pop) { requests ->
+                flow.ledgerRequests = requests
+                flow.push(OnboardingKey.Passphrase)
             }
         }
 
-        Step.RECOVERY_PHRASE -> {
+        OnboardingKey.RecoveryPhrase -> {
             RecoveryPhraseStep(
-                back = actions.pop,
+                back = flow::pop,
                 onPaste = { store.showNotice(BrambleCopy.clipboardCleared) },
             ) { phrase ->
                 actions.phraseEntered(phrase)
-                actions.push(Step.PASSPHRASE)
+                flow.push(OnboardingKey.Passphrase)
             }
         }
 

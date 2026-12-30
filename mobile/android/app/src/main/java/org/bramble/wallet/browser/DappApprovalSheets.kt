@@ -16,6 +16,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -42,6 +43,7 @@ import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.portfolio.tokensChanged
 import org.bramble.wallet.refreshAfterDappSwitch
+import org.bramble.wallet.ui.collectAccounts
 
 /** Network and token cards use core's reviewed network and token metadata. */
 @Composable
@@ -53,12 +55,17 @@ internal fun AssetOrNetworkSheet(
 ) {
     val sink = bridge.sink
     val decline = { bridge.deliver(sink.deny(card)) }
-    val allowed = approvalArmed(card.id) && !card.blocked && !store.busy
+    val allowed = approvalArmed(card.id) && !card.blocked && !store.busy.collectAsState().value
     when (val kind = card.kind) {
         is DappCard.SwitchChain -> {
             DappApprovalSheet(card, DappCopy.switchTitle) {
                 StatusLine(networkName(kind.network))
-                DappApprovalActions(DappCopy.switchAction, allowed && store.activeRecord != null, decline) {
+                DappApprovalActions(
+                    DappCopy.switchAction,
+                    allowed &&
+                        store.collectAccounts().active != null,
+                    decline,
+                ) {
                     val replies =
                         sink.decisions.switchChain(card) {
                             store.appScope.launch { store.refreshAfterDappSwitch() }

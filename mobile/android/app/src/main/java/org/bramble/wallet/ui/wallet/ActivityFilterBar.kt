@@ -14,6 +14,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -24,9 +25,12 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import org.bramble.core.AccountRecord
 import org.bramble.core.ActivityContact
 import org.bramble.core.ActivityFilter
 import org.bramble.core.ActivitySort
+import org.bramble.core.Contact
+import org.bramble.core.NetworkId
 import org.bramble.core.TxStatus
 import org.bramble.wallet.WalletStore
 import org.bramble.wallet.design.BrambleControl
@@ -45,16 +49,20 @@ import org.bramble.wallet.portfolio.ActivityFeedState
 import org.bramble.wallet.portfolio.refilter
 
 /**
- * The names the Activity search resolves on the active network (`activityContacts`): the person's
- * labelled accounts, then the address book. The core matches the first contact whose address is
- * the counterparty's, so an account's own label wins, as in the extension.
+ * The names the Activity search resolves on [network] (`activityContacts`): the person's labelled
+ * [records], then the address book's [contacts]. The core matches the first contact whose address
+ * is the counterparty's, so an account's own label wins, as in the extension.
  */
-fun WalletStore.activityContacts(): List<ActivityContact> {
+fun activityContacts(
+    records: List<AccountRecord>,
+    network: NetworkId,
+    contacts: List<Contact>,
+): List<ActivityContact> {
     val accounts =
-        records.filter { it.network == networkInfo.network }.mapNotNull { record ->
+        records.filter { it.network == network }.mapNotNull { record ->
             record.label?.let { ActivityContact(record.address, it) }
         }
-    return accounts + coordination.contacts.map { ActivityContact(it.address, it.label) }
+    return accounts + contacts.map { ActivityContact(it.address, it.label) }
 }
 
 /**
@@ -65,7 +73,7 @@ fun WalletStore.activityContacts(): List<ActivityContact> {
 @Composable
 internal fun ActivityToolbar(store: WalletStore) {
     val portfolio = store.portfolio
-    val feed = portfolio.feed
+    val feed by portfolio.feed.collectAsState()
     val filter = feed.filter
     val apply = { next: ActivityFilter -> portfolio.refilter(filter = next) }
     Column(verticalArrangement = Arrangement.spacedBy(BrambleSpace.sm)) {

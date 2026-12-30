@@ -3,6 +3,7 @@ package org.bramble.wallet.ui.wallet
 import android.content.Context
 import android.content.Intent
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.FileProvider
 import org.bramble.core.ActivityEntry
@@ -23,7 +24,14 @@ internal fun ExportCsvButton(store: WalletStore) {
         BrambleIconName.RECEIVE,
         "Export CSV",
         tint = LocalSkin.current.muted,
-        enabled = store.portfolio.activityEntries.isNotEmpty(),
+        // [PortfolioStore.activityEntries]: a view is only held while a scope is.
+        enabled =
+            store.portfolio.activityView
+                .collectAsState()
+                .value
+                ?.entries
+                .orEmpty()
+                .isNotEmpty(),
     ) { shareActivityCsv(context, store) }
 }
 
@@ -49,7 +57,7 @@ internal fun shareActivityCsv(
             .putExtra(Intent.EXTRA_STREAM, uri)
             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
     context.startActivity(Intent.createChooser(send, null))
-    if (portfolio.activityView?.historyUnavailable == true) {
+    if (portfolio.activityView.value?.historyUnavailable == true) {
         store.showToast(EXPORTED_DEVICE_ONLY)
     } else {
         store.showToast(EXPORTED, positive = true)

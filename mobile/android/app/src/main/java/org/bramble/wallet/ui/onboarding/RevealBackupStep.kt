@@ -2,6 +2,7 @@ package org.bramble.wallet.ui.onboarding
 
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,7 +49,7 @@ fun RevealBackupStep(
             PillButton(
                 "Show recovery phrase",
                 icon = BrambleIconName.BOOK,
-                busy = store.busy,
+                busy = store.busy.collectAsState().value,
                 enabled = passphrase.isNotEmpty(),
             ) {
                 val attempt = passphrase

@@ -99,8 +99,8 @@ fun activityFeedState(
  * the search resolves change.
  */
 fun PortfolioStore.refilter(
-    filter: ActivityFilter = feed.filter,
-    contacts: List<ActivityContact> = feed.contacts,
+    filter: ActivityFilter = feed.value.filter,
+    contacts: List<ActivityContact> = feed.value.contacts,
 ) {
-    feed = activityFeedState(activityEntries, filter, tracked.map { it.token }, contacts, clock())
+    mutableFeed.value = activityFeedState(activityEntries, filter, tracked.map { it.token }, contacts, clock())
 }

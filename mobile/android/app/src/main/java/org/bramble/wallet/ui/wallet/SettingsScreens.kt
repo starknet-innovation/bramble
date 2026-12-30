@@ -12,6 +12,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -54,6 +56,8 @@ import org.bramble.wallet.securityCopy
 import org.bramble.wallet.send.SendCopy
 import org.bramble.wallet.setTheme
 import org.bramble.wallet.switchNetwork
+import org.bramble.wallet.ui.collectNetworkInfo
+import org.bramble.wallet.ui.collectNetworkLabel
 
 /**
  * Settings hub (`settings-views.ts` `settingsScreen`), port of the iOS `SettingsHubView`:
@@ -63,7 +67,7 @@ import org.bramble.wallet.switchNetwork
 @Composable
 fun SettingsHubScreen(
     store: WalletStore,
-    open: (Flow) -> Unit,
+    open: (WalletKey) -> Unit,
 ) {
     val skin = LocalSkin.current
     val info = remember { coreInfo() }
@@ -73,29 +77,33 @@ fun SettingsHubScreen(
         Text("Settings", color = skin.text, style = textStyle(BrambleTypeScale.title, BrambleWeight.bold))
         Eyebrow("Accounts & networks")
         MenuGroup {
-            MenuRow(BrambleIconName.WALLET, "Accounts & groups") { open(Flow.MANAGE_ACCOUNTS) }
+            MenuRow(BrambleIconName.WALLET, "Accounts & groups") { open(WalletKey.ManageAccounts) }
             MenuDivider()
-            MenuRow(BrambleIconName.GLOBE, "Network", value = store.networkInfo.name) { open(Flow.NETWORK) }
+            MenuRow(
+                BrambleIconName.GLOBE,
+                "Network",
+                value = store.collectNetworkInfo().name,
+            ) { open(WalletKey.Network) }
             MenuDivider()
-            MenuRow(BrambleIconName.BOOK, "Address book") { open(Flow.ADDRESS_BOOK) }
+            MenuRow(BrambleIconName.BOOK, "Address book") { open(WalletKey.AddressBook) }
             MenuDivider()
-            MenuRow(BrambleIconName.USERS, "Shared accounts") { open(Flow.SHARED_ACCOUNTS) }
+            MenuRow(BrambleIconName.USERS, "Shared accounts") { open(WalletKey.SharedAccounts) }
         }
         Eyebrow(SendCopy.settingsThisAccount)
         MenuGroup {
-            MenuRow(BrambleIconName.ROCKET, SendCopy.settingsDeployRow) { open(Flow.DEPLOY) }
+            MenuRow(BrambleIconName.ROCKET, SendCopy.settingsDeployRow) { open(WalletKey.Deploy) }
             if (PrivacyWrites.anyWrite) {
-                MenuRow(BrambleIconName.LOCK, PrivacyCopy.unlockTitle) { open(Flow.PRIVACY_UNLOCK) }
+                MenuRow(BrambleIconName.LOCK, PrivacyCopy.unlockTitle) { open(WalletKey.PrivacyUnlock) }
             }
         }
         Eyebrow(AllowanceCopy.settingsSection)
         MenuGroup {
-            MenuRow(BrambleIconName.LINK, DappCopy.sitesTitle) { open(Flow.CONNECTED_SITES) }
+            MenuRow(BrambleIconName.LINK, DappCopy.sitesTitle) { open(WalletKey.ConnectedSites) }
             MenuDivider()
-            MenuRow(BrambleIconName.COINS, AllowanceCopy.settingsRow) { open(Flow.ALLOWANCES) }
+            MenuRow(BrambleIconName.COINS, AllowanceCopy.settingsRow) { open(WalletKey.Allowances) }
             if (shadowAccountsShown) {
                 MenuDivider()
-                MenuRow(BrambleIconName.SHIELD, DappCopy.shadowAccountsTitle) { open(Flow.SHADOW_ACCOUNTS) }
+                MenuRow(BrambleIconName.SHIELD, DappCopy.shadowAccountsTitle) { open(WalletKey.ShadowAccounts) }
             }
         }
         Eyebrow("Preferences")
@@ -105,7 +113,7 @@ fun SettingsHubScreen(
                 "Appearance & currency",
                 value = appearanceSummary(store),
             ) {
-                open(Flow.APPEARANCE)
+                open(WalletKey.Appearance)
             }
         }
         BackupAndSecuritySections(store, open)
@@ -123,14 +131,14 @@ fun SettingsHubScreen(
 @Composable
 private fun BackupAndSecuritySections(
     store: WalletStore,
-    open: (Flow) -> Unit,
+    open: (WalletKey) -> Unit,
 ) {
     val skin = LocalSkin.current
     // A Ledger-only wallet has no phrase to reveal, so it has no backup section.
     if (store.hasRecoveryPhrase) {
         Eyebrow("Backup & recovery")
         MenuGroup {
-            MenuRow(BrambleIconName.LOCK, "Reveal recovery secrets", hint = PASSPHRASE_FIRST) { open(Flow.REVEAL) }
+            MenuRow(BrambleIconName.LOCK, "Reveal recovery secrets", hint = PASSPHRASE_FIRST) { open(WalletKey.Reveal) }
         }
     }
     Eyebrow("Security")
@@ -139,7 +147,7 @@ private fun BackupAndSecuritySections(
             BrambleIconName.SHIELD,
             BrambleCopy.securityTitle,
             value = securityValue(store),
-        ) { open(Flow.SECURITY) }
+        ) { open(WalletKey.Security) }
         MenuDivider()
         MenuRow(BrambleIconName.LOCK_KEYHOLE, "Lock wallet", chevron = false) { store.lock() }
         MenuDivider()
@@ -148,7 +156,7 @@ private fun BackupAndSecuritySections(
             "Remove wallet from this device",
             tone = skin.danger,
             hint = PASSPHRASE_FIRST,
-        ) { open(Flow.REMOVE) }
+        ) { open(WalletKey.Remove) }
     }
 }
 
@@ -156,8 +164,11 @@ private fun BackupAndSecuritySections(
 private const val PASSPHRASE_FIRST = "Asks for your passphrase first"
 
 /** The Security row's value: "Fingerprint on" or "Passphrase only". */
-private fun securityValue(store: WalletStore): String =
-    if (store.security.biometricEnabled) securityCopy(BrambleCopy.securityRowOn) else BrambleCopy.securityRowOff
+@Composable
+private fun securityValue(store: WalletStore): String {
+    val security by store.security.collectAsState()
+    return if (security.biometricEnabled) securityCopy(BrambleCopy.securityRowOn) else BrambleCopy.securityRowOff
+}
 
 /** `network`: the supported networks as an option list, the active one selected. */
 @Composable
@@ -172,11 +183,13 @@ fun NetworkScreen(
         Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = BrambleSpace.lg),
         verticalArrangement = Arrangement.spacedBy(BrambleSpace.md),
     ) {
-        FlowHeader("Network", subtitle = "Choose where the wallet operates", network = store.networkLabel, back = back)
+        val current by store.network.collectAsState()
+        val label = NetworkPreference.label(current)
+        FlowHeader("Network", subtitle = "Choose where the wallet operates", network = label, back = back)
         MenuGroup {
             networks.forEachIndexed { offset, network ->
                 if (offset > 0) MenuDivider()
-                val selected = network.network == store.network
+                val selected = network.network == current
                 Row(
                     Modifier
                         .fillMaxWidth()
@@ -233,13 +246,13 @@ fun AppearanceScreen(
         FlowHeader(
             "Appearance & currency",
             subtitle = "How the wallet looks and values assets",
-            network = store.networkLabel,
+            network = store.collectNetworkLabel(),
             back = back,
         )
         Eyebrow("Theme")
         SegmentedControl(
             listOf("Dark" to ThemeChoice.DARK, "Light" to ThemeChoice.LIGHT),
-            store.theme,
+            store.theme.collectAsState().value,
             onSelect = store::setTheme,
         )
         // The extension's "Values" section of the same screen (`settings-views.ts`).
@@ -251,7 +264,9 @@ fun AppearanceScreen(
                 "EUR" to org.bramble.core.DisplayCurrency.EUR,
                 "GBP" to org.bramble.core.DisplayCurrency.GBP,
             ),
-            store.portfolio.currency,
+            store.portfolio.currency
+                .collectAsState()
+                .value,
         ) { next -> scope.launch { store.portfolio.setCurrency(next) } }
         Text(
             "Prices and portfolio totals use this display currency. Token balances remain unchanged.",
@@ -262,5 +277,8 @@ fun AppearanceScreen(
 }
 
 /** The hub row's value: the theme, then the display currency's code. */
-private fun appearanceSummary(store: WalletStore): String =
-    "${if (store.theme == ThemeChoice.LIGHT) "Light" else "Dark"} · ${store.portfolio.currency.name.uppercase()}"
+@Composable
+private fun appearanceSummary(store: WalletStore): String {
+    val theme = if (store.theme.collectAsState().value == ThemeChoice.LIGHT) "Light" else "Dark"
+    return "$theme · ${store.portfolio.currency.collectAsState().value.name.uppercase()}"
+}

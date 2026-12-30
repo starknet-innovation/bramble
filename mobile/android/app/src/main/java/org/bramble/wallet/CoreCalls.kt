@@ -1,11 +1,11 @@
 package org.bramble.wallet
 
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.bramble.core.SecurityStatus
@@ -24,9 +24,10 @@ internal class CoreCalls(
     private val session: SessionGuard,
     private val relocked: (exists: Boolean, status: SecurityStatus) -> Unit,
 ) {
+    private val _busy = MutableStateFlow(false)
+
     /** True while a core call runs; the screens disable their actions on it. */
-    var busy by mutableStateOf(false)
-        private set
+    val busy: StateFlow<Boolean> = _busy.asStateFlow()
 
     /** The latest lock still running on `Dispatchers.Default`; the next call waits for it. */
     var pendingLock: Job? = null
@@ -37,7 +38,7 @@ internal class CoreCalls(
         body: () -> T,
     ): T {
         pendingLock?.join()
-        busy = true
+        _busy.value = true
         try {
             var finished = false
             try {
@@ -51,7 +52,7 @@ internal class CoreCalls(
                 if (!finished) ensureCurrent(ticket)
             }
         } finally {
-            busy = false
+            _busy.value = false
         }
     }
 

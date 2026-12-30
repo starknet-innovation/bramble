@@ -17,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -40,8 +41,10 @@ import org.bramble.wallet.design.StatusLine
 import org.bramble.wallet.design.StatusTone
 import org.bramble.wallet.design.textStyle
 import org.bramble.wallet.select
+import org.bramble.wallet.ui.collectAccounts
+import org.bramble.wallet.ui.collectNetworkMultisigs
 import org.bramble.wallet.ui.wallet.AccountRow
-import org.bramble.wallet.visibleRecords
+import org.bramble.wallet.visible
 
 // ponytail: the extension has no tap delay; 500 ms against a page timing a tap onto Connect.
 private const val ARM_DELAY_MS = 500L
@@ -71,6 +74,7 @@ internal fun ConnectSheet(
         armed = true
     }
     val shared = sharedAccountId(store, sink)
+    val busy by store.busy.collectAsState()
     ModalBottomSheet(
         onDismissRequest = { /* Only Cancel or Connect closes it. */ },
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true, confirmValueChange = { false }),
@@ -102,7 +106,7 @@ internal fun ConnectSheet(
             PresentedAccount(store, sink)
             StatusLine(DappCopy.connectShares)
             StatusLine(DappCopy.connectNoFee)
-            Decisions(connectable = armed && !card.blocked && shared != null && !store.busy, leave = leave) { connect ->
+            Decisions(connectable = armed && !card.blocked && shared != null && !busy, leave = leave) { connect ->
                 decide(if (connect) shared else null)
             }
         }
@@ -118,14 +122,13 @@ private fun PresentedAccount(
     store: WalletStore,
     sink: DappRequestSink,
 ) {
-    // Only this network's: just after a switch the list can still hold the last network's.
-    val multisigs = store.coordination.multisigs.filter { it.network == store.network }
+    val multisigs = store.collectNetworkMultisigs()
     val presented = sink.multisig.presented
     val multisig = presented.presentedMultisig(multisigs)
     when {
         presented.multisigLoading(
             multisigs,
-            store.network,
+            store.network.collectAsState().value,
         ) -> CircularProgressIndicator(color = LocalSkin.current.muted)
 
         multisig != null -> DappAddress(multisig.address)
@@ -138,14 +141,17 @@ private fun PresentedAccount(
  * The account Connect shares and echoes as `reviewed_account_id`: the presented multisig, else the
  * active account; none while the saved choice cannot be opened.
  */
+@Composable
 private fun sharedAccountId(
     store: WalletStore,
     sink: DappRequestSink,
 ): String? {
     val presented = sink.multisig.presented
-    val multisigs = store.coordination.multisigs.filter { it.network == store.network }
-    if (presented == DappPresented.Unreadable || presented.multisigLoading(multisigs, store.network)) return null
-    return presented.presentedMultisig(multisigs)?.id ?: store.activeRecord?.id
+    val multisigs = store.collectNetworkMultisigs()
+    val network by store.network.collectAsState()
+    val active = store.collectAccounts().active
+    if (presented == DappPresented.Unreadable || presented.multisigLoading(multisigs, network)) return null
+    return presented.presentedMultisig(multisigs)?.id ?: active?.id
 }
 
 /** The accounts on this network; choosing one makes it active, the one the core shares. */
@@ -153,14 +159,16 @@ private fun sharedAccountId(
 private fun AccountChoices(store: WalletStore) {
     val skin = LocalSkin.current
     val scope = rememberCoroutineScope()
-    val active = store.activeRecord
+    val accounts by store.accounts.collectAsState()
+    val active = accounts.active
+    val visible = accounts.records.visible()
     Text(
         DappCopy.connectAccount,
         color = skin.muted,
         style = textStyle(BrambleTypeScale.label, BrambleWeight.semibold),
     )
-    if (store.visibleRecords.isEmpty()) StatusLine(DappCopy.connectSelectAccount)
-    store.visibleRecords.forEach { record ->
+    if (visible.isEmpty()) StatusLine(DappCopy.connectSelectAccount)
+    visible.forEach { record ->
         val selected = record.id == active?.id
         AccountRow(record, selected) {
             if (!selected) scope.launch { store.select(record.id) }
