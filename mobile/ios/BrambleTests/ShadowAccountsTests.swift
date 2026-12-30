@@ -1,6 +1,5 @@
 @testable import Bramble
 import BrambleCore
-import Foundation
 import XCTest
 
 /// Settings › Shadow accounts, twin of Android's `ShadowAccountsTest`: the row's gate, the nonce

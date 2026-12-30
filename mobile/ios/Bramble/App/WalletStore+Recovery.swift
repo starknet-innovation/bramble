@@ -1,5 +1,4 @@
 import BrambleCore
-import Foundation
 
 /// Home's read-only flag and the second-factor recovery it offers (audit A14), on top of
 /// `WalletStore`. The verdict is advisory, as the extension's: it greys Send and Swap and shows

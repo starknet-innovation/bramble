@@ -1,5 +1,4 @@
 @testable import Bramble
-import BrambleCore
 import Foundation
 import XCTest
 

@@ -1,6 +1,5 @@
 @testable import Bramble
 import BrambleCore
-import Foundation
 import XCTest
 
 /// Settings › Shadow accounts' Check balances and Sweep, over a real core and the extension's
