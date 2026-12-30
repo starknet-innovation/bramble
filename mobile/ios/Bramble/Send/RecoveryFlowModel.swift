@@ -1,5 +1,4 @@
 import BrambleCore
-import Foundation
 import Observation
 
 /// The read-only Home flag's recovery action (`bindRecoverAccount` in `recovery-ui.ts`): removing a
