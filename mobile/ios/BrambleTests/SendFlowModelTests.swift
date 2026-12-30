@@ -203,6 +203,8 @@ final class SendFlowModelTests: XCTestCase {
         model.edit()
         XCTAssertEqual(model.stage, .details)
         XCTAssertEqual(node.posts.filter(\.write).count, 1)
+        await model.reviewSend()
+        XCTAssertNil(model.hash, "a new send never shows the last one's hash")
     }
 
     func testAGatewayRefusalReadsAsNotSentAndKeepsNoRecord() async throws {

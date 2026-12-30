@@ -276,14 +276,6 @@ final class SendFlowModel {
         await startReview(plan)
     }
 
-    private func startReview(_ plan: TransferPlan) async {
-        track(plan)
-        let started = SendDriver(plan: plan, network: network, transport: transport, account: account)
-        driver = started
-        stage = .reviewing
-        await settle { try await started.run(from: .start) }
-    }
-
     func retryFee() async {
         guard let driver, stage == .review else { return }
         // A new estimate voids the offers made for the old one.
@@ -417,6 +409,20 @@ final class SendFlowModel {
         }
         driver = nil
         stage = .failed
+    }
+}
+
+extension SendFlowModel {
+    /// Opens a prepared plan, a token's or an NFT's, and runs it to its review.
+    private func startReview(_ plan: TransferPlan) async {
+        track(plan)
+        // An earlier send's: an outcome must never show another transaction.
+        hash = nil
+        explorerURL = nil
+        let started = SendDriver(plan: plan, network: network, transport: transport, account: account)
+        driver = started
+        stage = .reviewing
+        await settle { try await started.run(from: .start) }
     }
 }
 
