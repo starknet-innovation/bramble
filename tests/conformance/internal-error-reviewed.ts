@@ -277,6 +277,18 @@ export const SENSITIVE_COPY_REVIEWED: readonly (readonly [string, string])[] = [
     "That isn't a valid signature. Ask for a fresh copy.",
   ],
   ["invalid argent multisig signing claim", "That signing request couldn't be verified."],
+  [
+    "confirm removal of an argent multisig and its strk20 viewing key",
+    "Removing this multisig deletes its viewing key. If no co-owner has the key, its private balance can't be recovered. Press again to remove it.",
+  ],
+  [
+    "confirm removal of an argent multisig, its strk20 viewing key and terminal history",
+    "Removing this multisig deletes its viewing key and history. If no co-owner has the key, its private balance can't be recovered. Press again to remove it.",
+  ],
+  [
+    "confirm removal of an undeployed argent multisig and its strk20 viewing key",
+    "This multisig isn't deployed. Removing it deletes its viewing key and the setup needed to deploy it. If no co-owner has the key, its private balance can't be recovered. Press again to remove it.",
+  ],
   ["co-signer sync failed", "Couldn't sync with your co-signers. Try again."],
   ["secure co-signer share failed", "Couldn't share that securely. Copy the package instead."],
   [

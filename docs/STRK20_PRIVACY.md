@@ -331,7 +331,7 @@ treated as current. A signer set that cannot be read is left for a later sync. T
 The same key offered again is a no-op. A different key is not stored; the vault keeps a conflict
 mark with no copy of the foreign key, and the section says this wallet kept its own. Dropping the
 key removes it from this wallet only. Removing the multisig removes the key and any conflict mark
-with it. Co-owners who already have it still can see private activity. A conflict wrap, and a wrap
+with it, so removal asks for a second press while this wallet holds a key for it. Co-owners who already have it still can see private activity. A conflict wrap, and a wrap
 refused because the key collection or the vault is full, stays uncheckpointed. The next sync still
 reaches back to that wrap, so dropping a key can accept it while the wrap remains on the relay.
 

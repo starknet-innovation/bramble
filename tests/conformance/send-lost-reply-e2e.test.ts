@@ -88,8 +88,13 @@ const feeEstimate = {
 };
 
 // What the node does with each invoke broadcast, in order of arrival.
-type InvokeMode = "lose-reply" | "mismatched-hash" | "accept";
-type DeployMode = "accept" | "lose-reply";
+type InvokeMode = "lose-reply" | "mismatched-hash" | "duplicate" | "accept";
+type DeployMode = "accept" | "lose-reply" | "duplicate";
+
+const duplicateTx = (): Error =>
+  Object.assign(new Error("A transaction with the same hash already exists in the mempool"), {
+    baseError: { code: 59 },
+  });
 
 const nodeFor = (
   invokeModes: InvokeMode[],
@@ -113,12 +118,14 @@ const nodeFor = (
       if (method === "starknet_addDeployAccountTransaction") {
         chain.push({ hash: last, kind: "deploy" });
         if (deployMode === "lose-reply") throw new Error("fetch failed");
+        if (deployMode === "duplicate") throw duplicateTx();
         return { transaction_hash: last };
       }
       const index = chain.filter((entry) => entry.kind === "invoke").length;
       chain.push({ hash: last, kind: "invoke" });
       const mode = invokeModes[index] ?? "accept";
       if (mode === "lose-reply") throw new Error("fetch failed");
+      if (mode === "duplicate") throw duplicateTx();
       if (mode === "mismatched-hash") return { transaction_hash: "0x1" };
       return { transaction_hash: last };
     },
@@ -178,7 +185,7 @@ const makeStack = (opts: {
   session.unlock(invokeVaultPassphrase);
   const isDeployed = () =>
     !opts.undeployed ||
-    chain.some((entry) => entry.kind === "deploy" && opts.deployMode !== "lose-reply");
+    chain.some((entry) => entry.kind === "deploy" && (opts.deployMode ?? "accept") === "accept");
   const handler = createMessageHandler(invokeWalletStub([account]), testExtension, {
     activity,
     preferencesStore: fixedInvokePreferences(preferences),
@@ -305,7 +312,7 @@ const replay = async (opts: Parameters<typeof makeStack>[0], expectHash: boolean
       `second invoke broadcast without review (review=${calls.review}, submit=${calls.submit}, invokes=${invokesAfterRetry})`,
     );
   }
-  return { invokesAfterFirst, violations };
+  return { invokesAfterFirst, told: `${title} / ${copy}`, violations };
 };
 
 describe("lost Send reply through the full stack (audit #173)", () => {
@@ -325,6 +332,25 @@ describe("lost Send reply through the full stack (audit #173)", () => {
     );
     expect(invokesAfterFirst).toBe(1);
     expect(violations).toEqual([]);
+  });
+
+  test("variation: deployed account, the node already holds the hash (code 59)", async () => {
+    const { invokesAfterFirst, violations } = await replay(
+      { invokeModes: ["duplicate", "accept"] },
+      true,
+    );
+    expect(invokesAfterFirst).toBe(1);
+    expect(violations).toEqual([]);
+  });
+
+  test("variation: undeployed account, the node already holds the deployment (code 59)", async () => {
+    const { invokesAfterFirst, told, violations } = await replay(
+      { deployMode: "duplicate", invokeModes: ["accept"], undeployed: true },
+      false,
+    );
+    expect(invokesAfterFirst).toBe(0);
+    expect(violations).toEqual([]);
+    expect(told).toContain("Account deployment status is unknown");
   });
 
   test("variation: first send from an undeployed account, deploy ok, invoke reply lost", async () => {

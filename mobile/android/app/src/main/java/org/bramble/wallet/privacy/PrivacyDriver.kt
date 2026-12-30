@@ -18,6 +18,7 @@ import org.bramble.core.maxRpcResponseBytes
 import org.bramble.core.rpcVerifyChainId
 import org.bramble.wallet.GatewayAnalytics
 import org.bramble.wallet.RpcClient
+import org.bramble.wallet.postOnce
 import java.net.URL
 import javax.net.ssl.HttpsURLConnection
 
@@ -192,10 +193,9 @@ private fun exchange(
         connection.readTimeout = deadlineMs
         connection.useCaches = false
         connection.instanceFollowRedirects = false
-        connection.doOutput = true
         connection.setRequestProperty("Content-Type", "application/json")
         GatewayAnalytics.apply(connection)
-        connection.outputStream.use { it.write(body) }
+        connection.postOnce(body)
         val status = connection.responseCode
         val stream = if (status in HTTP_SUCCESS) connection.inputStream else connection.errorStream
         return status to (stream?.use { bounded(it, maxBytes) } ?: ByteArray(0))

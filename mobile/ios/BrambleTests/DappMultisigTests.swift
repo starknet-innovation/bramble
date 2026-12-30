@@ -103,7 +103,7 @@ final class DappMultisigTests: XCTestCase {
         XCTAssertEqual(sent, [[], [presented.wallet.address]])
 
         // Removing the multisig drops its grant and the selection; the store's refresh re-reads both.
-        try presented.wallet.core.removeMultisig(id: presented.multisigId)
+        try presented.wallet.core.removeMultisig(id: presented.multisigId, confirmHistoryRemoval: true)
         sink.walletChanged(shown: .sepolia)
         XCTAssertEqual(sink.presented, .active)
         XCTAssertEqual(sent.last, [])

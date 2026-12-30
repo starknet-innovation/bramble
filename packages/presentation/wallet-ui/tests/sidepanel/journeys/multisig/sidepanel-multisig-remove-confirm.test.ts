@@ -60,6 +60,32 @@ describe("Stop watching", () => {
     expect(requests).toEqual([false, true]);
   });
 
+  for (const [reason, prompt] of [
+    [
+      "confirm removal of an Argent multisig and its STRK20 viewing key",
+      "Removing this multisig deletes its viewing key. If no co-owner has the key, its private balance can't be recovered. Press again to remove it.",
+    ],
+    [
+      "confirm removal of an Argent multisig, its STRK20 viewing key and terminal history",
+      "Removing this multisig deletes its viewing key and history. If no co-owner has the key, its private balance can't be recovered. Press again to remove it.",
+    ],
+    [
+      "confirm removal of an undeployed Argent multisig and its STRK20 viewing key",
+      "This multisig isn't deployed. Removing it deletes its viewing key and the setup needed to deploy it. If no co-owner has the key, its private balance can't be recovered. Press again to remove it.",
+    ],
+  ] as const) {
+    test(`says all that goes, then confirms: ${reason}`, async () => {
+      const { app, button, press, requests } = await mountRemoval(reason);
+
+      await press();
+      expect(button.textContent).toBe("Remove anyway");
+      expect(app.querySelector("#multisig-detail-result")?.textContent).toBe(prompt);
+
+      await press();
+      expect(requests).toEqual([false, true]);
+    });
+  }
+
   test("keeps the history prompt for a multisig with saved history", async () => {
     const { button, press, requests } = await mountRemoval(
       "confirm removal of terminal Argent multisig history",

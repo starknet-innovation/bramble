@@ -330,6 +330,22 @@ const forget = async (deps: MultisigOpsDeps, message: unknown): Promise<RuntimeR
 };
 
 /**
+ * Whether removing this multisig would delete a viewing key, under any chain or
+ * pool. A vault that cannot be read throws, so removal stops; a wallet that can
+ * forget keys but not report them counts as holding one.
+ */
+export const holdsStrk20KeyForMultisig = async (
+  deps: MultisigOpsDeps,
+  multisigId: string,
+): Promise<boolean | "locked"> => {
+  const session = unlocked(deps);
+  if ("error" in session) return "locked";
+  const holdsKey = deps.wallet.holdsMultisigStrk20Key;
+  if (!holdsKey) return deps.wallet.forgetMultisigStrk20Keys !== undefined;
+  return holdsKey({ multisigId, vaultPassphrase: session.passphrase });
+};
+
+/**
  * Drops every viewing key and conflict mark for a multisig that was just
  * removed. A lock before the commit starts leaves them stored.
  */

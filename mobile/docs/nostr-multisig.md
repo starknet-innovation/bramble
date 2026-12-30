@@ -243,7 +243,7 @@ fn add_multisig(&self, read: Arc<MultisigAuthorityRead>) -> Result<MultisigRecor
 fn save_multisig_setup(&self, network: NetworkId, name: Option<String>,
                        config: ArgentMultisigConfig, salt: String,
                        deployer_account_id: String) -> Result<MultisigRecord, CoreError>;
-fn remove_multisig(&self, id: String) -> Result<(), CoreError>;
+fn remove_multisig(&self, id: String, confirm_history_removal: bool) -> Result<(), CoreError>;
 fn relay_policy(&self) -> Result<RelayPolicy, CoreError>;
 fn set_nostr_relay_url(&self, raw: String) -> Result<Option<String>, CoreError>;
 fn coordination_sync_begin(&self, multisig_id: String, now: u64)

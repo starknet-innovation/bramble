@@ -72,6 +72,12 @@ export type NewActivityEntry = Omit<
 >;
 
 /**
+ * Whose rows count as already holding a hash: any account's, or only those of
+ * the entry's own account and network.
+ */
+export type ActivityHashHolder = "any-account" | "own-account";
+
+/**
  * Activity log surface used by background message handling.
  */
 export type ActivityLog = {
@@ -86,13 +92,17 @@ export type ActivityLog = {
   ) => Promise<void>;
   readonly record: (entry: NewActivityEntry) => Promise<void>;
   /**
-   * Records `entry` only when no row of any account already carries its hash;
-   * the check and the write are one serialized mutation, so overlapping calls
-   * for one hash write it once. True when it wrote the row, false when a row
+   * Records `entry` only when no row already carries its hash: no row of any
+   * account, or with `own-account` none of the entry's own account. The check
+   * and the write are one serialized mutation, so overlapping calls for one
+   * hash and account write it once. True when it wrote the row, false when a row
    * already held the hash (that row is left untouched). Rejects when the log
    * cannot be read or written.
    */
-  readonly recordIfAbsent: (entry: NewActivityEntry) => Promise<boolean>;
+  readonly recordIfAbsent: (
+    entry: NewActivityEntry,
+    holder?: ActivityHashHolder,
+  ) => Promise<boolean>;
   /**
    * Atomically returns the entries carrying an undelivered failure notice and
    * marks them delivered, so a notice surfaces exactly once even if two panels
@@ -283,9 +293,16 @@ const newEntry = (entry: NewActivityEntry, submittedAt: number): ActivityEntry =
   summary: clampActivitySummary(entry.summary),
 });
 
-// Whether any row, of any account, carries `hash`.
-const holdsHash = (entries: readonly ActivityEntry[], hash: string): boolean =>
-  entries.some((entry) => sameFelt(entry.hash, hash));
+// Whether a row of `holder` already carries the hash of `next`.
+const holdsHash = (
+  entries: readonly ActivityEntry[],
+  next: ActivityEntry,
+  holder: ActivityHashHolder,
+): boolean =>
+  entries.some(
+    (entry) =>
+      sameFelt(entry.hash, next.hash) && (holder === "any-account" || matchesScope(entry, next)),
+  );
 
 /**
  * Creates the persistent activity log.
@@ -317,10 +334,10 @@ export const createActivityLog = ({
         const entries = await readEntries(store);
         await writeEntries(store, entriesAfterRecord(entries, next), next);
       },
-      async recordIfAbsent(entry) {
+      async recordIfAbsent(entry, holder = "any-account") {
         const next = newEntry(entry, now());
         const entries = await readEntries(store);
-        if (!isActivityEntry(next) || holdsHash(entries, next.hash)) {
+        if (!isActivityEntry(next) || holdsHash(entries, next, holder)) {
           return false;
         }
         await writeEntries(store, entriesAfterRecord(entries, next), next);
@@ -385,9 +402,9 @@ export const memoryActivityLog = (now: () => number = () => 0): ActivityLog => {
     async record(entry) {
       entries.splice(0, entries.length, ...entriesAfterRecord(entries, newEntry(entry, now())));
     },
-    async recordIfAbsent(entry) {
+    async recordIfAbsent(entry, holder = "any-account") {
       const next = newEntry(entry, now());
-      if (holdsHash(entries, next.hash)) return false;
+      if (holdsHash(entries, next, holder)) return false;
       entries.splice(0, entries.length, ...entriesAfterRecord(entries, next));
       return true;
     },

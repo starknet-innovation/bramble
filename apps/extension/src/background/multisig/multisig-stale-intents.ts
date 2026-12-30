@@ -92,9 +92,9 @@ const staleSignedIntents = async (
 
 // What the stale versions of these calls say about sending them at this nonce:
 // "sent" when one is on chain, "maybe" when one at another nonce is not.
-// A version this wallet holds with too few signatures counts too: co-signers
-// can complete and send it from their own copies, and its hash is never looked
-// up, so at another nonce it is always a "maybe".
+// Too few signatures count too: co-signers can finish and send the hash from
+// their own copies. This check reads that hash before it will offer a new
+// nonce, so one not-found is not the last word.
 const staleResend = async (
   deps: MultisigOpsDeps,
   accountId: string,
@@ -153,7 +153,9 @@ export const refuseSigningResend = async (
 /**
  * Looks up every fully signed stale intent of one account during a refresh, so
  * one sent by another wallet or forwarded before a fee rejection is corrected
- * without the user acting on it. Failures leave the intent stale.
+ * without the user acting on it. Open intents, and stale ones still short of
+ * the threshold, are resolved by `resolveConsumedNonceIntents` before this
+ * runs. Failures leave the intent stale.
  */
 export const recoverStaleIntentsFor = async (
   deps: MultisigOpsDeps,

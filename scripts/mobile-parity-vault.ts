@@ -20,12 +20,13 @@
  * The imported accounts sit at their family's default class with no salt; an address-picked
  * (`address`) or multi-release (`classHashes`) import is left out (mobile imports neither).
  *
- * Both stay at schema 13, which wallet-core still reads. The service now writes schema 14, which is
- * v13 plus an optional `accountProvenance` map (the 13→14 migration adds nothing else), so the v13
- * payload is the service's v14 without that map and at version 13. `isVaultV13` must accept it and
- * the extension's own encrypted store seals it. This holds only while 13→14 is a version bump
- * (`packages/platform/vault/src/schema/migrations.ts`, the `fromVersion: 13` step); if that step
- * ever reshapes the vault, `asV13` must stop deriving v13 from a v14 payload.
+ * Both stay at schema 13, which wallet-core still reads (G4 is the base its own v13 and v15 tests
+ * build on). The service writes schema 15: v13 plus v14's optional `accountProvenance` and v15's
+ * optional `pqSigners` and `pqPending` (the 13→14 and 14→15 migrations add nothing else), so the
+ * v13 payload is the service's v15 without those maps and at version 13 (`asV13`). `isVaultV13`
+ * must accept it and the extension's own encrypted store seals it. This holds only while both
+ * steps are version bumps (`packages/platform/vault/src/schema/migrations.ts`); if either ever
+ * reshapes the vault, `asV13` must stop deriving v13 from a v15 payload.
  */
 
 import { createKrustyKms } from "@bramble/kms-krusty/adapter";
@@ -37,10 +38,11 @@ import {
   type EncryptedStore,
   isEncryptedEnvelope,
 } from "@bramble/vault/encrypted-store";
-import { isVaultV13, isVaultV14 } from "@bramble/vault/schema";
+import { isVaultV13 } from "@bramble/vault/schema";
 import { createWalletVaultService } from "@bramble/vault/service";
 import { VAULT_MIGRATION_STORE_KEY, VAULT_STORE_KEY } from "@bramble/vault/store-migration";
 import { BRAAVOS_DEPLOYMENT_CLASS_HASH } from "@bramble/wallet-model/account-families";
+import { PQ_SCHEME_SLH_DSA } from "@bramble/wallet-model/post-quantum";
 import { PARITY_MNEMONIC, sealedIsCurrent } from "./mobile-parity";
 
 /** Repository-relative path of the committed fixture the Rust tests read. */
@@ -116,6 +118,16 @@ export const phraseAccount = async (accountIndex: number) =>
     networkId: "SN_MAIN",
   });
 
+/**
+ * The phrase's SLH-DSA public key at ladder `accountIndex`, as the extension's Krusty derives it
+ * (derived without signing the key proof, which takes seconds and is not stored).
+ */
+export const phrasePqKey = async (accountIndex: number): Promise<readonly string[]> => {
+  const { derivePqPublicKey } = await kmsFor();
+  if (!derivePqPublicKey) throw new Error("this Krusty build derives no post-quantum keys");
+  return derivePqPublicKey(mnemonic, PQ_SCHEME_SLH_DSA, accountIndex);
+};
+
 const phraseKey = async (accountIndex: number): Promise<string> =>
   (await phraseAccount(accountIndex)).privateKey;
 
@@ -152,31 +164,26 @@ export type VaultParity = {
   readonly sealed: unknown;
 };
 
+const LATER_KEYS = new Set(["accountProvenance", "pqPending", "pqSigners"]);
+
 /**
- * The schema-14 vault a v15 payload came from: v15 only adds the optional post-quantum
- * `pqSigners` and `pqPending` (issue 1140), which mobile does not read. Throws when either holds
- * an entry, so a fixture never drops a protected account's signer.
+ * The schema-13 vault a v15 payload came from: without v14's `accountProvenance` and v15's
+ * post-quantum `pqSigners` and `pqPending`, key order kept. Throws when either post-quantum map
+ * holds an entry, so a v13 fixture never drops a protected account's signer.
  */
-export const asV14 = (payload: unknown): unknown => {
-  const { pqPending, pqSigners, ...rest } = payload as Record<string, unknown>;
-  for (const map of [pqPending, pqSigners]) {
+export const asV13 = (payload: unknown): unknown => {
+  const record = payload as Record<string, unknown>;
+  for (const map of [record["pqPending"], record["pqSigners"]]) {
     if (map !== undefined && Object.keys(map as object).length > 0) {
-      throw new Error("the vault holds post-quantum signers, which schema 14 cannot carry");
+      throw new Error("the vault holds post-quantum signers, which schema 13 cannot carry");
     }
   }
-  const v14 = { ...rest, schemaVersion: 14 };
-  if (!isVaultV14(v14)) throw new Error("the v15 vault does not reduce to a valid v14 vault");
-  return v14;
-};
-
-/** The schema-13 vault a v15 payload came from: no `accountProvenance`, key order kept. */
-export const asV13 = (payload: unknown): unknown => {
   const v13 = Object.fromEntries(
-    Object.entries(asV14(payload) as Record<string, unknown>)
-      .filter(([key]) => key !== "accountProvenance")
+    Object.entries(record)
+      .filter(([key]) => !LATER_KEYS.has(key))
       .map(([key, value]) => [key, key === "schemaVersion" ? 13 : value]),
   );
-  if (!isVaultV13(v13)) throw new Error("the v14 vault does not reduce to a valid v13 vault");
+  if (!isVaultV13(v13)) throw new Error("the v15 vault does not reduce to a valid v13 vault");
   return v13;
 };
 

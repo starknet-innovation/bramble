@@ -1,6 +1,6 @@
 /** Best-effort activity journaling after a transaction has been broadcast. */
 
-import type { ActivityLog } from "@bramble/transactions/activity";
+import type { ActivityHashHolder, ActivityLog } from "@bramble/transactions/activity";
 import { recipientForFlags } from "@bramble/transactions/verify-decode";
 import { canonicalFelt, isNonZeroStarkFieldElement } from "@bramble/wallet-model/networks";
 import type { Call } from "starknet";
@@ -28,10 +28,11 @@ export const recordSubmittedActivity = async (
 };
 
 /**
- * Records an accepted broadcast only when no Activity row of any account
- * already carries its hash, checked and written as one store mutation, so two
- * overlapping recordings of one hash leave exactly one row and never replace a
- * row (or the fee it holds) that another path wrote. Resolves true when it
+ * Records an accepted broadcast only when no Activity row of any account (or,
+ * with `own-account`, of the entry's account) already carries its hash,
+ * checked and written as one store mutation, so two overlapping recordings of
+ * one hash for one account leave exactly one row and never replace a row (or
+ * the fee it holds) that another path wrote. Resolves true when it
  * wrote the row, false when a row already held the hash; rejects when the log
  * cannot be read or written, which callers must treat as "cannot say". Sets
  * `origin: "wallet"` like {@link recordSubmittedActivity}.
@@ -39,7 +40,8 @@ export const recordSubmittedActivity = async (
 export const recordSubmittedActivityIfAbsent = (
   activity: ActivityLog,
   entry: SubmittedActivity,
-): Promise<boolean> => activity.recordIfAbsent({ ...entry, origin: "wallet" });
+  holder?: ActivityHashHolder,
+): Promise<boolean> => activity.recordIfAbsent({ ...entry, origin: "wallet" }, holder);
 
 /**
  * Runs the bookkeeping that follows a broadcast — allowance rows, the activity

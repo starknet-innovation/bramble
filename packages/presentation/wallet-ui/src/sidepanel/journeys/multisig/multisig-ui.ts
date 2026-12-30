@@ -9,6 +9,7 @@ import {
   sameFelt,
 } from "@bramble/wallet-model/networks";
 import { t } from "../../../i18n/messages";
+import { friendlyError } from "../../runtime/friendly-error";
 import { UNDEPLOYED_REMOVAL_PROMPT } from "../../runtime/friendly-error-copy-multisig";
 import { failureTone } from "../../runtime/runtime-errors";
 import { buttonBusy, errorDetails, errorLine, showToast } from "../../shared/dom";
@@ -107,12 +108,16 @@ const bindAdd = (deps: MultisigUiDeps): void => {
   });
 };
 
-// The second press a removal needs, by why the background asked for it: an
-// undeployed multisig whose setup only this wallet holds (Sherlock 214), or
-// saved transactions and history that go with it.
+// The second press a removal needs, by why the background asked for it: a
+// viewing key that goes with it (the copy table's sentence says what else
+// does), an undeployed multisig whose setup only this wallet holds (Sherlock
+// 214), or saved transactions and history that go with it.
 const removalConfirmation = (
   message: string,
 ): { readonly label: string; readonly prompt: string } | null => {
+  if (/viewing key/i.test(message)) {
+    return { label: "Remove anyway", prompt: friendlyError(message).message };
+  }
   if (/undeployed/i.test(message)) {
     return { label: "Remove anyway", prompt: UNDEPLOYED_REMOVAL_PROMPT };
   }

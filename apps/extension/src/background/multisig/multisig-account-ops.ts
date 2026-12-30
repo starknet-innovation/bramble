@@ -22,7 +22,10 @@ import {
 } from "./multisig-inputs";
 import { readRenameMultisigInput } from "./multisig-name";
 import { resolveArgentDeployment } from "./multisig-operation-recovery";
-import { forgetStrk20KeysForRemovedMultisig } from "./multisig-strk20-key-ops";
+import {
+  forgetStrk20KeysForRemovedMultisig,
+  holdsStrk20KeyForMultisig,
+} from "./multisig-strk20-key-ops";
 
 const removeIntent = async (deps: MultisigOpsDeps, message: unknown): Promise<RuntimeResponse> => {
   const input = readRemoveIntentInput(message);
@@ -66,13 +69,27 @@ const holdsUndeployedCommitment = async (
   return !deployed;
 };
 
-// Why an unconfirmed removal must wait for a second press, if it must.
+// Why an unconfirmed removal must wait for a second press, if it must. The
+// viewing key comes from a throwaway phrase and can never be derived again.
+// One press then removes everything, so a held key's reason also names what
+// else goes. wallet-core's `remove_multisig` uses the same strings.
 const unconfirmedRemoval = async (
   deps: MultisigOpsDeps,
   context: ArgentMultisigContext,
   hasHistory: boolean,
 ): Promise<string | null> => {
-  if (await holdsUndeployedCommitment(deps, context)) return UNDEPLOYED_REMOVAL_UNCONFIRMED;
+  const undeployed = await holdsUndeployedCommitment(deps, context);
+  const holdsKey = await holdsStrk20KeyForMultisig(deps, context.record.id);
+  if (holdsKey === "locked") return "wallet locked";
+  if (holdsKey) {
+    if (undeployed) {
+      return "confirm removal of an undeployed Argent multisig and its STRK20 viewing key";
+    }
+    return hasHistory
+      ? "confirm removal of an Argent multisig, its STRK20 viewing key and terminal history"
+      : "confirm removal of an Argent multisig and its STRK20 viewing key";
+  }
+  if (undeployed) return UNDEPLOYED_REMOVAL_UNCONFIRMED;
   return hasHistory ? "confirm removal of terminal Argent multisig history" : null;
 };
 

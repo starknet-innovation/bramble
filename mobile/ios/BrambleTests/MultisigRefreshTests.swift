@@ -46,10 +46,40 @@ final class MultisigRefreshTests: XCTestCase {
         XCTAssertEqual(try wallet.stored().first { $0.id == id }?.state, .stale)
     }
 
+    /// Removal waits for an open intent, then asks for a second press before dropping its history.
+    func testRemovalIsGuarded() async throws {
+        let wallet = try wallet()
+        let core = wallet.core, id = wallet.multisigId
+        _ = try await refresh(wallet, via: wallet.node)
+        guard case .proposed = try await wallet.propose() else {
+            XCTFail("proposed")
+            return
+        }
+        for confirmed in [false, true] {
+            XCTAssertThrowsError(try core.removeMultisig(id: id, confirmHistoryRemoval: confirmed)) { error in
+                XCTAssertEqual(
+                    describeRefusal(error),
+                    "This multisig already has a transaction in flight. Wait for it to settle."
+                )
+            }
+        }
+        wallet.node.threshold = 1
+        _ = try await refresh(wallet, via: wallet.node)
+        XCTAssertThrowsError(try core.removeMultisig(id: id, confirmHistoryRemoval: false)) { error in
+            guard case .MultisigRemovalUnconfirmed? = error as? CoreError else {
+                XCTFail("asks for a second press")
+                return
+            }
+            XCTAssertEqual(describeRefusal(error), "Press again to delete this multisig's history.")
+        }
+        try core.removeMultisig(id: id, confirmHistoryRemoval: true)
+        XCTAssertTrue(try core.multisigs(network: .sepolia).isEmpty)
+    }
+
     func testLockedOrMissingRecordThrows() async throws {
         let wallet = try wallet()
         let authority = try await ChainReads.authority(of: wallet.address, on: wallet.network, via: wallet.node)
-        try wallet.core.removeMultisig(id: wallet.multisigId)
+        try wallet.core.removeMultisig(id: wallet.multisigId, confirmHistoryRemoval: true)
         XCTAssertThrowsError(try wallet.core.refreshMultisig(read: authority, signers: nil, stale: nil))
         wallet.core.lock()
         XCTAssertThrowsError(try wallet.core.refreshMultisig(read: authority, signers: nil, stale: nil)) { error in

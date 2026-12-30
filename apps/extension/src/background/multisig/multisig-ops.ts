@@ -36,6 +36,7 @@ import {
   reconcileArgentCurrentConfig,
   storedArgentPublicConfig,
 } from "./multisig-config-reconcile";
+import { resolveConsumedNonceIntents } from "./multisig-consumed-nonce";
 import { type ArgentMultisigContext, contextFor } from "./multisig-context";
 import { handleMultisigDeployOps } from "./multisig-deploy-ops";
 import { type MultisigOpsDeps, multisigRpc } from "./multisig-deps";
@@ -449,6 +450,7 @@ const refreshMultisig = async (
     config,
     context.rpcUrls,
   );
+  await resolveConsumedNonceIntents(deps, refreshed.record, context.rpcUrls);
   await recoverStaleIntentsFor(deps, refreshed.record.id);
   await markObservedArgentIntentOutcomes(deps, refreshed.record);
   await markChangedIntentsStale(deps.multisigStore, context.record.id, config);

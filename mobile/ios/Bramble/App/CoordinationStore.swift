@@ -182,9 +182,12 @@ final class CoordinationStore {
         return record
     }
 
-    func removeShared(_ id: String) async throws {
+    /// Removes a shared account. Without `confirmed` the core refuses with
+    /// `MultisigRemovalUnconfirmed` when that would lose an undeployed setup or stored history; it
+    /// refuses a pending operation either way.
+    func removeShared(_ id: String, confirmed: Bool) async throws {
         let walletCore = core
-        try await work { try walletCore.removeMultisig(id: id) }
+        try await work { try walletCore.removeMultisig(id: id, confirmHistoryRemoval: confirmed) }
         wallet.refreshPageAccounts()
         await refresh()
     }

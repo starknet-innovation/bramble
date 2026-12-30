@@ -128,6 +128,13 @@ describe("multisig STRK20 viewing key service", () => {
     await service.createMultisigStrk20Key(removed);
     await service.acceptMultisigStrk20Key({ ...removed, key: "0x111" });
     expect(await service.multisigStrk20KeyStatus(removed)).toBe("conflict");
+    expect(await service.holdsMultisigStrk20Key(removed)).toBe(true);
+    expect(await service.holdsMultisigStrk20Key({ ...removed, multisigId: "SN_MAIN:0x1" })).toBe(
+      false,
+    );
+    await expect(
+      service.holdsMultisigStrk20Key({ ...removed, vaultPassphrase: "wrong passphrase" }),
+    ).rejects.toThrow();
     let checks = 0;
     await expect(
       service.forgetMultisigStrk20Keys({
@@ -140,6 +147,7 @@ describe("multisig STRK20 viewing key service", () => {
     ).rejects.toThrow("wallet locked");
     expect(await service.multisigStrk20KeyStatus(removed)).toBe("conflict");
     expect(await service.forgetMultisigStrk20Keys(removed)).toBe(true);
+    expect(await service.holdsMultisigStrk20Key(removed)).toBe(false);
     expect(await service.multisigStrk20KeyStatus(removed)).toBe("absent");
     expect(await service.multisigStrk20KeyStatus(kept)).toBe("held");
     expect(await service.forgetMultisigStrk20Keys(removed)).toBe(false);

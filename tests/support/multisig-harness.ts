@@ -154,6 +154,8 @@ export type MultisigHarnessOptions = {
   readonly nostrCoordinationStore?: NostrCoordinationStore;
   /** Caps the in-memory viewing-key collection so a test can fill it. */
   readonly strk20KeyCapacity?: number;
+  /** Replaces the in-memory viewing keys, so a test can seed or break them. */
+  readonly strk20Wallet?: ReturnType<typeof multisigStrk20WalletMethods>;
   /** Privacy service used by multisig STRK20 sessions. Absent, those sessions fail closed. */
   readonly strk20?: RuntimeRpc["strk20"];
   readonly now?: () => number;
@@ -194,7 +196,7 @@ export const makeMultisigHarness = async (options: MultisigHarnessOptions = {}) 
   };
   let activeAccountId = harnessAccountA.id;
   const wallet = {
-    ...multisigStrk20WalletMethods(options.strk20KeyCapacity),
+    ...(options.strk20Wallet ?? multisigStrk20WalletMethods(options.strk20KeyCapacity)),
     async addDerivedAccount() {
       return harnessAccountA;
     },
