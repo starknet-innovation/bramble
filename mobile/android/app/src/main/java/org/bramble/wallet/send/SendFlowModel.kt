@@ -181,7 +181,7 @@ class SendFlowModel(
         internal set
 
     /**
-     * The failure is an unknown outcome (a gasless execute whose answer was lost): "Status
+     * The failure is an unknown outcome (a write whose answer was lost or says it may have landed): "Status
      * unknown", and Activity rather than a re-send.
      */
     var outcomeUnknown by mutableStateOf(false)
@@ -421,7 +421,7 @@ class SendFlowModel(
     private fun fail(failure: SendFailure) {
         failureMessage = SendFailureText.message(failure)
         hash = failure.hash ?: hash
-        if (nftSend && SendFailureText.mayHaveReachedChain(failure.code)) outcomeUnknown = true
+        if (SendFailureText.mayHaveReachedChain(failure.code)) outcomeUnknown = true
         driver = null
         stage = Stage.FAILED
     }

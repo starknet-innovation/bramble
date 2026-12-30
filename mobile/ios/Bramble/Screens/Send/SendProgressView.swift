@@ -167,13 +167,15 @@ struct SendOutcomeView: View {
             }
 
         case .failed where model.outcomeUnknown:
-            // A lost gasless execute: not a failure, so no re-send; Activity settles it.
+            // A write that may be on chain: not a failure, so no re-send; Activity settles it.
             SendOutcomeLayout(
                 icon: .alert,
                 tint: skin.warning,
                 title: SendCopy.statusUnknownTitle,
                 message: model.failureMessage,
-                copyMessageLabel: SendCopy.copyError
+                copyMessageLabel: SendCopy.copyError,
+                hash: model.hash,
+                explorerURL: model.explorerURL
             ) {
                 PillButton(SendCopy.viewActivity, icon: .activity, action: viewActivity)
                 PillButton(SendCopy.back, kind: .secondary, action: done)

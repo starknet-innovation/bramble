@@ -9,6 +9,8 @@ enum SendFailureText {
     /// A Ledger signature that did not verify (`deviceRefused`) is the Ledger catalogue's sentence
     /// for its code. A node's own refusal (`nodeError` with a `detail`, audit A12) reads as the
     /// core's "The network rejected this transaction: …".
+    /// A write that may be on chain is never called "not sent" (`mayHaveReachedChain`): its
+    /// sentence stands alone, as the extension's `outcomeUnknownReason` leaves it.
     static func message(_ failure: SendFailure) -> String {
         if failure.code == .deviceRefused { return FriendlyError.message(failure.detail ?? "signature-verify-failed") }
         if failure.code == .nodeError, let detail = failure.detail {
@@ -23,7 +25,7 @@ enum SendFailureText {
             return sentence.map { SendCopy.failurePrefix + $0 } ?? SendCopy.failureDefault
         }
         guard let reason = reason(failure.code) else { return SendCopy.failureDefault }
-        return SendCopy.failurePrefix + reason
+        return (mayHaveReachedChain(failure.code) ? "" : SendCopy.failurePrefix) + reason
             .replacingOccurrences(of: "{hash}", with: failure.hash ?? "")
             .replacingOccurrences(of: "{label}", with: failure.detail ?? "")
     }

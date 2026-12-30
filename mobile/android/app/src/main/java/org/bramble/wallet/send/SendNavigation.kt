@@ -46,6 +46,9 @@ internal suspend fun SendFlowModel.startReview(
     nft: Boolean = false,
 ) {
     nftSend = nft
+    // An earlier send's: an outcome must never show another transaction.
+    hash = null
+    explorerUrl = null
     hooks.track(plan)
     val fresh = SendDriver(plan, network, transport, account)
     driver = fresh

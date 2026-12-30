@@ -58,7 +58,7 @@ final class SendFlowModel {
     private(set) var failureMessage: String?
     /// The tokens the core offers to pay the network fee in, when the review found STRK short.
     private(set) var gaslessOffers: [GaslessOffer] = []
-    /// The failure is an unknown outcome (a gasless execute whose answer was lost): "Status
+    /// The failure is an unknown outcome (a write whose answer was lost or says it may have landed): "Status
     /// unknown", and Activity rather than a re-send.
     private(set) var outcomeUnknown = false
     /// Opened to fund a multisig deployment (`completeTo: "multisig-deploy"`): the receipt finishes
@@ -276,14 +276,6 @@ final class SendFlowModel {
         await startReview(plan)
     }
 
-    private func startReview(_ plan: TransferPlan) async {
-        track(plan)
-        let started = SendDriver(plan: plan, network: network, transport: transport, account: account)
-        driver = started
-        stage = .reviewing
-        await settle { try await started.run(from: .start) }
-    }
-
     func retryFee() async {
         guard let driver, stage == .review else { return }
         // A new estimate voids the offers made for the old one.
@@ -413,10 +405,24 @@ final class SendFlowModel {
         failureMessage = SendFailureText.message(failure)
         if SendFailureText.mayHaveReachedChain(failure.code) {
             hash = failure.hash ?? hash
-            if nftSend { outcomeUnknown = true }
+            outcomeUnknown = true
         }
         driver = nil
         stage = .failed
+    }
+}
+
+extension SendFlowModel {
+    /// Opens a prepared plan, a token's or an NFT's, and runs it to its review.
+    private func startReview(_ plan: TransferPlan) async {
+        track(plan)
+        // An earlier send's: an outcome must never show another transaction.
+        hash = nil
+        explorerURL = nil
+        let started = SendDriver(plan: plan, network: network, transport: transport, account: account)
+        driver = started
+        stage = .reviewing
+        await settle { try await started.run(from: .start) }
     }
 }
 

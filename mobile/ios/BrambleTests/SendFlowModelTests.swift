@@ -196,12 +196,15 @@ final class SendFlowModelTests: XCTestCase {
         XCTAssertEqual(model.stage, .failed)
         XCTAssertEqual(node.posts.filter(\.write).count, 1)
         let hash = try XCTUnwrap(try core.activity(accountId: try ozRecord(core, .sepolia).id).first?.hash)
-        XCTAssertEqual(model.failureMessage, SendCopy.failurePrefix + SendCopy.failureIndeterminate)
+        XCTAssertEqual(model.failureMessage, SendCopy.failureIndeterminate)
+        XCTAssertTrue(model.outcomeUnknown, "Status unknown, never a retry")
         XCTAssertEqual(model.hash, hash, "the pending record's hash stays visible")
         // "Edit transaction" returns to the details; the write is never retried from there.
         model.edit()
         XCTAssertEqual(model.stage, .details)
         XCTAssertEqual(node.posts.filter(\.write).count, 1)
+        await model.reviewSend()
+        XCTAssertNil(model.hash, "a new send never shows the last one's hash")
     }
 
     func testAGatewayRefusalReadsAsNotSentAndKeepsNoRecord() async throws {
@@ -215,6 +218,7 @@ final class SendFlowModelTests: XCTestCase {
         XCTAssertEqual(node.posts.filter(\.write).count, 1)
         let refusal = try XCTUnwrap(gatewayRefusalMessage(code: "address_not_allowed"))
         XCTAssertEqual(model.failureMessage, SendCopy.failurePrefix + refusal)
+        XCTAssertFalse(model.outcomeUnknown)
         XCTAssertTrue(try core.activity(accountId: try ozRecord(core, .sepolia).id).isEmpty, "nothing was sent")
     }
 
@@ -225,7 +229,8 @@ final class SendFlowModelTests: XCTestCase {
         await model.confirm()
         XCTAssertEqual(model.stage, .failed)
         let hash = try XCTUnwrap(try core.activity(accountId: try ozRecord(core, .sepolia).id).first?.hash)
-        XCTAssertEqual(model.failureMessage, SendCopy.failurePrefix + SendCopy.failureIndeterminate)
+        XCTAssertEqual(model.failureMessage, SendCopy.failureIndeterminate)
+        XCTAssertTrue(model.outcomeUnknown, "Status unknown, never a retry")
         XCTAssertEqual(model.hash, hash, "the hash of the write that may be on chain stays visible")
     }
 
